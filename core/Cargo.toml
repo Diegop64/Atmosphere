@@ -12,5 +12,3 @@ workspace = true
 rusqlite = { version = "0.43", features = ["bundled"] }
 thiserror = "2.0.21"
 
-[dev-dependencies]
-tempfile = "3.27.0"

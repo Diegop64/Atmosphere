@@ -140,8 +140,8 @@ fn crea_las_tres_bases_desde_el_esquema() {
 
 #[test]
 fn en_disco_usa_wal_y_reabrir_no_cambia_nada() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("space.sqlite");
+    let dir = atmosphere_core::pruebas::CarpetaDePrueba::nueva("db-wal").unwrap();
+    let path = dir.ruta().join("space.sqlite");
     {
         let conn = db::open(&path, DbKind::Space).unwrap();
         let mode: String = conn

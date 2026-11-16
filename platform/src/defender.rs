@@ -435,7 +435,7 @@ Resources               : 1 total\r\n\
 
     #[test]
     fn sin_defender_es_no_analizado_nunca_limpio() {
-        let carpeta = std::env::temp_dir();
+        let carpeta = atmosphere_core::pruebas::raiz();
         // Defender no instalado o sin MpCmdRun.exe (otro antivirus lo ha retirado).
         let inf = analizar_con(None, &carpeta, Modo::SoloInformar);
         assert!(

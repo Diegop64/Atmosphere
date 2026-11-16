@@ -20,6 +20,15 @@ avisos: []
 - [ ] Incluye los casos límite que importan (qué pasa si falla, si ya existe, si está en uso).
 - [ ] Si hay un objetivo de rendimiento, con su cifra.
 
+## Pruebas automáticas
+
+Se rellena al desarrollar (D-57). Cada línea, con el nombre del test.
+
+- [ ] Funcionamiento: el camino normal.
+- [ ] Funcionamiento: cada caso límite de "Cómo se comprueba".
+- [ ] Seguridad: un test que intenta romper cada `INV`, `SEC` o `H` de las referencias (con `Cubre: …`).
+- [ ] Largas o de sistema, si las hay: en la batería de la fase, con `#[ignore]`.
+
 ## Referencias
 
 - ARQ x.y · D-nn · INV-nn
@@ -37,4 +46,5 @@ Antes de darla por escrita, comprueba:
 - Se comprueba por sí sola, sin esperar a otra historia posterior.
 - Usa las palabras de la interfaz (carpeta compartida, no espacio).
 - Todo lo que cita existe: secciones, decisiones, pantallas, avisos e historias.
+- Al terminarla: el apartado "Pruebas automáticas" está completo y todos los tests pasan (D-57).
 -->

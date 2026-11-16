@@ -9,3 +9,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+# Carpeta de trabajo común de los tests (`atm-pruebas\`).
+atmosphere-core.workspace = true
+
+# D-56: llamadas directas a Windows (vigilancia de carpetas y diario USN).
+# Ya estaba en Cargo.lock a través de Tauri; no entra ningún paquete nuevo.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_Threading",
+] }

@@ -1,7 +1,18 @@
 //! Lo específico de cada sistema operativo: almacén de claves, vigilancia de carpetas,
 //! operaciones de disco, antivirus del sistema y rutas.
 //!
-//! Por ahora solo contiene la prueba de concepto del análisis con Microsoft Defender
-//! (TT-0.09). Las de disco y claves son los sets C y E de la fase 0.
+//! Por ahora contiene las pruebas de concepto de la fase 0:
+//!
+//! - [`defender`]: análisis con Microsoft Defender (TT-0.09, set B).
+//! - [`sustitucion`]: sustituir un archivo de forma atómica (TT-0.03, set C).
+//! - [`vigilancia`]: vigilar una carpeta bajo avalancha y reescanear (TT-0.04, set C).
+//! - [`usn`]: leer el diario USN de NTFS para saber qué cambió con la app cerrada
+//!   (TT-0.04, set C).
+//!
+//! Las llamadas directas a Windows usan `windows-sys` y van en módulos aparte con `unsafe`
+//! permitido solo allí (D-56).
 
 pub mod defender;
+pub mod sustitucion;
+pub mod usn;
+pub mod vigilancia;

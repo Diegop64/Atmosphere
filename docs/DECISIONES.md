@@ -724,6 +724,38 @@ Como las versiones anteriores se conservan en cualquier caso, un umbral mal pues
 
 ---
 
+## Parte 11 — Lo que sale de las pruebas de la fase 0
+
+### D-56 — Llamadas directas al sistema en `platform`, con `windows-sys` · Decidido (set C, pendiente de revisión)
+
+**Problema.** La vigilancia de la carpeta (TT-0.04) tiene que saber cuándo Windows ha perdido avisos, porque ese es el momento de reescanear (6.5, ESC-10). La librería habitual en Rust para vigilar carpetas, `notify` 8.2, usa en Windows un búfer fijo de 16 KB y, cuando ese búfer se desborda, **no lo comunica**: los avisos se pierden en silencio. Además su licencia (CC0-1.0) no está en la lista permitida. El diario USN de NTFS tampoco tiene ninguna librería mantenida que encaje.
+
+**Opciones.** Usar `notify` y reescanear siempre por si acaso; o llamar directamente a `ReadDirectoryChangesW` y `DeviceIoControl` con `windows-sys`.
+
+**Elegido y por qué.** Llamadas directas con `windows-sys` 0.61 (de Microsoft, MIT o Apache-2.0, ya presente en `Cargo.lock` a través de Tauri, así que no entra ningún paquete nuevo). Permite elegir el tamaño del búfer, distinguir las dos formas de desbordamiento que documenta Microsoft (lectura vacía y `ERROR_NOTIFY_ENUM_DIR`) y medirlas.
+
+**Lo que cuesta.** Código `unsafe` en `platform`. Se acota así: solo en los módulos que hablan con Windows (`vigilancia::windows`, `usn`), cada bloque con un comentario `SEGURIDAD:` que explica por qué es correcto, y todo lo demás (lista, generador, comparación) en código normal y probado en cualquier sistema. El resto de módulos sigue con `unsafe_code = "deny"`.
+
+### D-57 — Las pruebas crecen con cada historia · Decidido
+
+**Problema.** Si los tests se escriben "de lo que se pueda" y al final, la cobertura depende de quién haga cada historia, y la seguridad, que es la prioridad del proyecto, es lo primero que se queda sin probar: un test de "funciona" es fácil; uno que intenta romper una protección, no.
+
+**Elegido y por qué.** Cada historia entrega, junto con su código, los tests que cubren **todo** lo que añade, en tres grupos:
+
+1. **Funcionamiento:** el camino normal y cada caso límite de "Cómo se comprueba" (qué pasa si falla, si ya existe, si está en uso, si se corta a mitad).
+2. **Seguridad:** por cada invariante (`INV-nn`), hallazgo de seguridad (`SEC-nn`) o riesgo (`H-nn`) que cite la historia, al menos un test que **intente romperlo** y compruebe que no se rompe (rutas con `..`, nombres reservados, mensajes alterados, claves ajenas, carreras…). El test lleva el identificador en su nombre o en un comentario `Cubre: INV-05, SEC-07`, para poder buscarlo.
+3. **Pruebas largas o de sistema:** lo que tarda minutos o necesita hardware (avalanchas, muertes a mitad, chip de seguridad, red) va como test marcado `#[ignore]` en una batería por set o por fase, que se lanza con un script y deja un registro.
+
+Además:
+
+- **Un error corregido trae su test:** primero un test que lo reproduce y falla; después la corrección.
+- **Ningún test se borra ni se afloja** (quitar un `assert`, subir un límite, marcarlo `#[ignore]`) sin escribir el motivo en las notas de la historia. Si un test falla porque su expectativa era errónea, se corrige la expectativa y se explica, como pasó con el desbordamiento de TT-0.04.
+- **Antes de dar por terminada una historia**, pasan todos los tests anteriores, no solo los suyos.
+
+**Lo que cuesta.** Cada historia tarda algo más. Se acepta: es más barato que descubrir un fallo de seguridad con datos reales.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -783,3 +815,5 @@ Como las versiones anteriores se conservan en cualquier caso, un umbral mal pues
 | D-53 | Registro que no cuadra | Decidido | 10 |
 | D-54 | Reglas sobre lo existente | Decidido | 10 |
 | D-55 | Restaurar una carpeta entera | Decidido | 10 |
+| D-56 | Llamadas directas al sistema en `platform` | Decidido | 11 |
+| D-57 | Las pruebas crecen con cada historia | Decidido | 11 |

@@ -4,3 +4,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+# Los .cmd de Windows, con sus finales de linea propios.
+*.cmd text eol=crlf

@@ -1,0 +1,4 @@
+# Lo que crean los tests es temporal y no se sube. La carpeta y este archivo, sí.
+*
+!.gitignore
+!LEEME.md

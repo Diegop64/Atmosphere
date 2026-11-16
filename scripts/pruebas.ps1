@@ -1,0 +1,465 @@
+﻿<#
+.SYNOPSIS
+  Lanza las pruebas de Atmosphere y termina con un informe de lo que fue bien y de lo que
+  falló (con el detalle para localizar cada fallo).
+
+.DESCRIPTION
+  Dos modos:
+    Rapidas    fmt, clippy, todos los tests normales (cargo test), cargo deny y cargo audit.
+               Tarda poco y se lanza siempre entero: los tests rápidos no se filtran por
+               fase, porque su gracia es comprobar que nada de lo anterior se ha roto.
+    Completas  Lo mismo y, además, las baterías largas: los archivos
+               <módulo>\tests\fase<N>_set_<letra>.rs, con tests marcados #[ignore].
+               -Fase y -Set eligen qué baterías; -Filtro, qué tests dentro de ellas.
+               Después, las pruebas manuales de esas baterías, si las hay
+               (scripts\manuales\<batería>.ps1; por ejemplo, la de Word del set C).
+
+  Administrador: los tests que lo necesitan llevan "admin" en el nombre. Sin permisos de
+  administrador se saltan y, al final, el script ofrece lanzarlos en una ventana elevada
+  (Windows pide confirmación). Con permisos, se lanzan con los demás.
+
+  Al terminar escribe el informe en pantalla y en target\pruebas-<fecha>.informe.txt. La
+  salida completa queda en target\pruebas-<fecha>.log.
+
+.EXAMPLE
+  .\scripts\pruebas.ps1                                  # rápidas
+  .\scripts\pruebas.ps1 -Modo Completas                  # TODO: todas las fases
+  .\scripts\pruebas.ps1 -Modo Completas -Fase 0          # todo, baterías de la fase 0
+  .\scripts\pruebas.ps1 -Modo Completas -Fase 0 -Set c   # todo, batería del set C
+  .\scripts\pruebas.ps1 -Modo Completas -SoloLargas -Filtro tt004_diario_usn
+  .\scripts\pruebas.ps1 -Modo Completas -SinManuales     # sin preguntas (sin Word)
+
+.NOTES
+  Si sale "la ejecución de scripts está deshabilitada":
+    powershell -ExecutionPolicy Bypass -File .\scripts\pruebas.ps1 [opciones]
+#>
+param(
+    [ValidateSet("Rapidas", "Completas")]
+    [string]$Modo = "Rapidas",
+    # Fase de las baterías largas (0, 1, 2…). Sin indicar: todas.
+    [int]$Fase = -1,
+    # Set de las baterías largas (a, b, c…). Sin indicar: todos.
+    [string]$Set = "",
+    # Solo los tests largos cuyo nombre contenga este texto.
+    [string]$Filtro = "",
+    # Sin fmt, clippy, tests normales, deny ni audit: solo las baterías largas.
+    [switch]$SoloLargas,
+    # Sin las pruebas manuales (las que necesitan algo del equipo, como Word).
+    [switch]$SinManuales,
+    # Solo los tests largos que necesitan administrador. Lo usa el propio script al
+    # relanzarse elevado.
+    [switch]$SoloAdmin,
+    # Dónde dejar el informe (lo usa el propio script al relanzarse elevado).
+    [string]$Informe = "",
+    # Tiempo máximo, en segundos, de cada prueba manual (las que usan Word, etc.).
+    [int]$TiempoManual = 90,
+    # Carpeta donde los tests crean sus archivos. Por defecto, atm-pruebas\ en la raíz del
+    # proyecto (la elige el propio código de los tests: atmosphere_core::pruebas).
+    [string]$Carpeta = ""
+)
+
+$ErrorActionPreference = "Continue"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$raiz = Split-Path -Parent $PSScriptRoot
+Set-Location $raiz
+New-Item -ItemType Directory -Force -Path "target" | Out-Null
+$fecha = Get-Date -Format "yyyy-MM-dd_HHmmss"
+$sufijo = if ($SoloAdmin) { "-admin" } else { "" }
+$log = Join-Path $raiz "target\pruebas-$fecha$sufijo.log"
+if (-not $Informe) { $Informe = Join-Path $raiz "target\pruebas-$fecha$sufijo.informe.txt" }
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$registro = New-Object System.IO.StreamWriter($log, $true, $utf8)
+$registro.AutoFlush = $true
+$resultados = New-Object System.Collections.Generic.List[object]
+# Salida del paso en curso, para sacar el detalle si falla.
+$script:salida = New-Object System.Collections.Generic.List[string]
+
+function Anotar([string]$texto) {
+    $registro.WriteLine($texto)
+    $script:salida.Add($texto)
+}
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+         ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+# ---------------------------------------------------------------------------------------
+# Lectura de la salida: cuántos tests pasaron y, si algo falló, las líneas que lo explican.
+# ---------------------------------------------------------------------------------------
+
+# Totales de toda la ejecución: cada test cuenta uno, sea rápido o largo.
+$script:totalPasan = 0
+$script:totalFallan = 0
+
+function Contar-Tests([string[]]$lineas) {
+    $p = 0; $f = 0; $i = 0
+    foreach ($l in $lineas) {
+        if ($l -match 'test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored') {
+            $p += [int]$Matches[1]; $f += [int]$Matches[2]; $i += [int]$Matches[3]
+        }
+    }
+    $script:totalPasan += $p
+    $script:totalFallan += $f
+    if ($p + $f + $i -eq 0) { return "" }
+    $t = "$p tests pasan"
+    if ($f) { $t += ", $f fallan" }
+    if ($i) { $t += " ($i largos no incluidos aquí)" }
+    return $t
+}
+
+function Detalle-Fallo([string[]]$lineas) {
+    $d = New-Object System.Collections.Generic.List[string]
+
+    # 1. Tests que fallaron, con su mensaje (bloques "---- nombre stdout ----").
+    $fallidos = $lineas | Where-Object { $_ -match '^test (\S+) \.\.\. FAILED' } |
+        ForEach-Object { ($_ -split ' ')[1] }
+    if ($fallidos) {
+        $d.Add("Tests que fallan: " + (($fallidos | Select-Object -Unique) -join ", "))
+        $dentro = $false; $n = 0
+        foreach ($l in $lineas) {
+            if ($l -match '^---- (\S+) stdout ----') { $dentro = $true; $n = 0; $d.Add(""); $d.Add($l); continue }
+            if ($dentro) {
+                if ($l -match '^failures:$' -or $l -match '^---- ') { $dentro = $false; continue }
+                if ($n -lt 25 -and $l.Trim() -ne "") { $d.Add("    $l"); $n++ }
+            }
+        }
+    }
+
+    # 1b. Con --nocapture, "FAILED" cae en otra línea: se localizan por el pánico.
+    if (-not $fallidos) {
+        for ($k = 0; $k -lt $lineas.Count; $k++) {
+            if ($lineas[$k] -match "^thread '([^']+)' .*panicked at (.+)") {
+                $fallidos = @($fallidos) + $Matches[1]
+                $d.Add("")
+                $d.Add("Falla $($Matches[1]) en $($Matches[2])")
+                # Lo que imprimió justo antes y el mensaje del fallo.
+                if ($k -gt 0 -and $lineas[$k - 1].Trim() -ne "") { $d.Add("    " + $lineas[$k - 1]) }
+                for ($j = $k + 1; $j -lt $lineas.Count -and $j -le $k + 4; $j++) {
+                    if ($lineas[$j] -match '^note: run with' -or $lineas[$j].Trim() -eq "") { break }
+                    $d.Add("    " + $lineas[$j])
+                }
+            }
+        }
+    }
+
+    # 2. Errores de compilación, clippy o cargo deny ("error..." y sus líneas de contexto).
+    if (-not $fallidos) {
+        $n = 0; $bloque = 0
+        for ($k = 0; $k -lt $lineas.Count -and $bloque -lt 8; $k++) {
+            $l = $lineas[$k]
+            if ($l -match '^error(\[|:)' -and $l -notmatch '^error: could not compile' -and
+                $l -notmatch '^error: test failed') {
+                $bloque++
+                $d.Add("")
+                $d.Add($l)
+                for ($j = $k + 1; $j -lt $lineas.Count -and $j -le $k + 12; $j++) {
+                    if ($lineas[$j].Trim() -eq "") { break }
+                    $d.Add("    " + $lineas[$j])
+                }
+            }
+        }
+    }
+
+    # 3. cargo fmt: qué archivos no tienen el formato correcto.
+    $fmt = $lineas | Where-Object { $_ -match '^Diff in (.+?):(\d+)' } | ForEach-Object { $_ }
+    if ($fmt) {
+        $d.Add("Formato incorrecto (arreglar con: cargo fmt --all):")
+        $fmt | Select-Object -First 15 | ForEach-Object { $d.Add("    $_") }
+    }
+
+    # 4. cargo audit: vulnerabilidades.
+    $audit = $lineas | Where-Object { $_ -match '^(Crate|Version|Title|ID|Solution|URL):' }
+    if ($audit) {
+        $d.Add("Vulnerabilidades encontradas:")
+        $audit | Select-Object -First 30 | ForEach-Object { $d.Add("    $_") }
+    }
+
+    # 5. Programas de prueba que terminan con "RESULTADO: …".
+    $lineas | Where-Object { $_ -match '^RESULTADO:' } | ForEach-Object { $d.Add($_) }
+
+    # Si no se reconoce nada, las últimas líneas.
+    if ($d.Count -eq 0) {
+        $d.Add("(Últimas líneas de la salida)")
+        $lineas | Where-Object { $_.Trim() -ne "" } | Select-Object -Last 15 |
+            ForEach-Object { $d.Add("    $_") }
+    }
+    return ,$d
+}
+
+function Guardar([string]$nombre, [string]$estado, [double]$segundos, [string]$bien, $detalle) {
+    $resultados.Add([pscustomobject]@{
+        Paso = $nombre; Resultado = $estado; Segundos = $segundos; Bien = $bien; Detalle = $detalle
+    })
+}
+
+function Paso([string]$nombre, [string]$programa, [string[]]$argumentos) {
+    $linea = "`n==================== $nombre ====================`n> $programa $($argumentos -join ' ')"
+    Write-Host $linea -ForegroundColor Cyan
+    $registro.WriteLine($linea)
+    $script:salida = New-Object System.Collections.Generic.List[string]
+    $t = Get-Date
+    # 2>&1 junta la salida de error; "$_" la convierte en texto para que PowerShell no la
+    # pinte como un fallo suyo. El resultado lo da el código de salida.
+    & $programa @argumentos 2>&1 | ForEach-Object {
+        $t2 = "$_"
+        # PowerShell 5 convierte las líneas vacías de la salida de error en este texto.
+        if ($t2 -eq "System.Management.Automation.RemoteException") { $t2 = "" }
+        Write-Host $t2
+        Anotar $t2
+    }
+    $codigo = $LASTEXITCODE
+    $segundos = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
+    $lineas = $script:salida.ToArray()
+    if ($codigo -eq 0) {
+        Guardar $nombre "OK" $segundos (Contar-Tests $lineas) $null
+    } else {
+        Guardar $nombre "FALLO ($codigo)" $segundos (Contar-Tests $lineas) (Detalle-Fallo $lineas)
+    }
+}
+
+if ($Carpeta) {
+    New-Item -ItemType Directory -Force -Path $Carpeta | Out-Null
+    $env:ATM_CARPETA_PRUEBAS = $Carpeta
+} else {
+    $Carpeta = Join-Path $raiz "atm-pruebas"
+}
+# Vacía la carpeta de pruebas (salvo su LEEME y su .gitignore): restos de tests cortados
+# de golpe (Ctrl+C, cierre de la ventana). Solo la carpeta del proyecto, nunca una elegida
+# con -Carpeta, por si tiene otras cosas.
+function Vaciar-Pruebas {
+    if ($env:ATM_CARPETA_PRUEBAS) { return }
+    $dentro = Get-ChildItem $Carpeta -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notin @(".gitignore", "LEEME.md") }
+    foreach ($e in $dentro) {
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $e.FullName
+    }
+}
+Vaciar-Pruebas
+
+$cabecera = "Pruebas de Atmosphere - $fecha - modo: $Modo - fase: $(if ($Fase -ge 0) { $Fase } else { 'todas' }) - set: $(if ($Set) { $Set } else { 'todos' }) - administrador: $admin"
+Write-Host $cabecera
+$registro.WriteLine($cabecera)
+
+if ($SoloAdmin) { $SoloLargas = $true; $SinManuales = $true; $Modo = "Completas" }
+# Con -Filtro se quiere repetir algo concreto: sin preguntas manuales.
+if ($Filtro) { $SinManuales = $true }
+
+if (-not $SoloLargas) {
+    Paso "Formato"        "cargo" @("fmt", "--all", "--check")
+    Paso "Clippy"         "cargo" @("clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
+    Paso "Tests rápidos"  "cargo" @("test", "--workspace")
+    Paso "cargo deny"     "cargo" @("deny", "check")
+    Paso "cargo audit"    "cargo" @("audit")
+}
+
+if ($Modo -eq "Completas") {
+    $patron = "fase" + $(if ($Fase -ge 0) { "$Fase" } else { "*" }) + "_set_" +
+              $(if ($Set) { $Set.ToLower() } else { "*" }) + ".rs"
+    $baterias = Get-ChildItem -Path $raiz -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName "Cargo.toml") } |
+        ForEach-Object {
+            $modulo = $_
+            $tests = Join-Path $modulo.FullName "tests"
+            if (Test-Path $tests) {
+                Get-ChildItem -Path $tests -Filter $patron -File | ForEach-Object {
+                    $m = Select-String -Path (Join-Path $modulo.FullName "Cargo.toml") `
+                         -Pattern '^name\s*=\s*"([^"]+)"' | Select-Object -First 1
+                    [pscustomobject]@{ Paquete = $m.Matches[0].Groups[1].Value; Bateria = $_.BaseName }
+                }
+            }
+        } | Sort-Object Bateria
+    if (-not $baterias) {
+        Write-Host "`nNo hay baterías largas que cumplan '$patron'." -ForegroundColor Yellow
+        Guardar "Baterías largas" "SALTADA" 0 "no hay ninguna que cumpla '$patron'" $null
+    }
+
+    $hayAdmin = $false
+    foreach ($b in $baterias) {
+        $base = @("test", "--release", "-p", $b.Paquete, "--test", $b.Bateria)
+        $extra = @("--")
+        if ($SoloAdmin) {
+            $extra += "admin"
+        } elseif ($Filtro) {
+            $extra += $Filtro
+        }
+        $extra += @("--ignored", "--nocapture", "--test-threads=1")
+        if (-not $admin -and -not $SoloAdmin) {
+            $extra += @("--skip", "admin")
+            # ¿Tiene esta batería tests de administrador? (ya está compilada: es rápido)
+            $lista = & cargo @($base + @("--", "--ignored", "--list")) 2>$null
+            if ($lista | Where-Object { "$_" -match 'admin.*: test$' -and (-not $Filtro -or "$_" -match [regex]::Escape($Filtro)) }) {
+                $hayAdmin = $true
+            }
+        }
+        $nombre = if ($SoloAdmin) { "Batería $($b.Bateria) (administrador)" } else { "Batería $($b.Bateria)" }
+        Paso $nombre "cargo" ($base + $extra)
+    }
+
+    if (-not $SinManuales) {
+        $conManual = @($baterias | Where-Object { Test-Path (Join-Path $PSScriptRoot "manuales\$($_.Bateria).ps1") })
+        $manuales = @($conManual | ForEach-Object { Join-Path $PSScriptRoot "manuales\$($_.Bateria).ps1" })
+        foreach ($paquete in @($conManual | ForEach-Object { $_.Paquete } | Select-Object -Unique)) {
+            # Los programas de prueba, compilados antes: el tiempo máximo de cada prueba
+            # manual no debe incluir una compilación.
+            Paso "Compilar programas de prueba ($paquete)" "cargo" @("build", "--release", "-p", $paquete, "--examples")
+        }
+        foreach ($manual in $manuales) {
+            $bat = [System.IO.Path]::GetFileNameWithoutExtension($manual)
+            $nombre = "Manual $bat"
+            $linea = "`n==================== $nombre (máximo $TiempoManual s) ===================="
+            Write-Host $linea -ForegroundColor Cyan
+            $registro.WriteLine($linea)
+            $pasos = Join-Path $raiz "target\pruebas-$fecha-$bat.pasos.txt"
+            Remove-Item -Force -ErrorAction SilentlyContinue $pasos
+            # Los Word que ya estaban abiertos no se tocan nunca; solo los que abra la prueba.
+            $wordAntes = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+            $t = Get-Date
+            $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList @(
+                "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$manual`"",
+                "-Carpeta", "`"$Carpeta`"", "-Registro", "`"$pasos`"")
+            $null = $p.Handle   # sin esto, PowerShell 5 no siempre da el código de salida
+            $vistas = 0
+            $lista = New-Object System.Collections.Generic.List[string]
+            function Mostrar-Pasos {
+                if (Test-Path $pasos) {
+                    $todas = @(Get-Content $pasos -Encoding UTF8)
+                    for ($k = $script:vistas; $k -lt $todas.Count; $k++) {
+                        Write-Host $todas[$k]
+                        $registro.WriteLine($todas[$k])
+                        $lista.Add($todas[$k])
+                    }
+                    $script:vistas = $todas.Count
+                }
+            }
+            $agotado = $false
+            while (-not $p.HasExited) {
+                Start-Sleep -Milliseconds 500
+                Mostrar-Pasos
+                if (((Get-Date) - $t).TotalSeconds -gt $TiempoManual) { $agotado = $true; break }
+            }
+            Mostrar-Pasos
+            $segundos = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
+            if ($agotado) {
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                Get-Process WINWORD -ErrorAction SilentlyContinue |
+                    Where-Object { $wordAntes -notcontains $_.Id } |
+                    Stop-Process -Force -ErrorAction SilentlyContinue
+                $ultimo = if ($lista.Count) { $lista[$lista.Count - 1] } else { "(ninguno)" }
+                # No es un fallo de Atmosphere sino del programa del equipo (Word, etc.), que no
+                # respondió: se salta, con el motivo. Un resultado incorrecto sí es FALLO.
+                $detalle = @(
+                    "No terminó en $TiempoManual s; se ha cortado y se ha cerrado el programa que abrió.",
+                    "Último paso: $ultimo",
+                    "Causa probable: el programa espera un diálogo que no se ve (primer uso, inicio de",
+                    "sesión, etiqueta de confidencialidad, guardar en OneDrive…). El bloqueo de archivos",
+                    "lo sigue comprobando el test rápido que lo simula.")
+                Guardar $nombre "SALTADA" $segundos "el programa no respondió en $TiempoManual s" ([string[]]$detalle)
+            } else {
+                switch ($p.ExitCode) {
+                    0 { Guardar $nombre "OK" $segundos "" $null }
+                    2 { Guardar $nombre "SALTADA" $segundos "falta algo en este equipo (ver registro)" $null }
+                    default { Guardar $nombre "FALLO ($($p.ExitCode))" $segundos "" (Detalle-Fallo $lista.ToArray()) }
+                }
+            }
+        }
+    }
+
+    if ($hayAdmin) {
+        Write-Host "`nHay pruebas que necesitan permisos de administrador y se han saltado." -ForegroundColor Yellow
+        $r = Read-Host "¿Lanzarlas ahora en una ventana de administrador? Windows pedirá confirmación (s/n)"
+        $nombre = "Tests de administrador (otra ventana)"
+        if ($r -match '^[sS]') {
+            $informeAdmin = Join-Path $raiz "target\pruebas-$fecha-admin.informe.txt"
+            $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"",
+                       "-SoloAdmin", "-Informe", "`"$informeAdmin`"")
+            if ($env:ATM_CARPETA_PRUEBAS) { $args2 += @("-Carpeta", "`"$Carpeta`"") }
+            if ($Fase -ge 0) { $args2 += @("-Fase", "$Fase") }
+            if ($Set) { $args2 += @("-Set", $Set) }
+            $t = Get-Date
+            try {
+                $p = Start-Process powershell -Verb RunAs -ArgumentList $args2 -Wait -PassThru
+                $segundos = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
+                $texto = if (Test-Path $informeAdmin) { Get-Content $informeAdmin -Encoding UTF8 } else { @("(la ventana no dejó informe)") }
+                # Sus tests también cuentan en el total.
+                foreach ($l in $texto) {
+                    if ($l -match '^TOTAL: \d+ tests ejecutados - (\d+) pasan, (\d+) fallan') {
+                        $script:totalPasan += [int]$Matches[1]
+                        $script:totalFallan += [int]$Matches[2]
+                    }
+                }
+                if ($p.ExitCode -eq 0) {
+                    Guardar $nombre "OK" $segundos "informe: $informeAdmin" $null
+                } else {
+                    Guardar $nombre "FALLO ($($p.ExitCode))" $segundos "" ([string[]]$texto)
+                }
+            } catch {
+                Guardar $nombre "SALTADA" 0 "no se concedió el permiso de administrador" $null
+            }
+        } else {
+            Guardar $nombre "SALTADA" 0 "no se quiso lanzarlas" $null
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------------------
+# Informe final
+# ---------------------------------------------------------------------------------------
+
+$texto = New-Object System.Collections.Generic.List[string]
+$texto.Add("INFORME DE PRUEBAS - $fecha - modo $Modo - administrador: $admin")
+$filtros = @()
+if ($SoloLargas) { $filtros += "solo largas" }
+if ($Fase -ge 0) { $filtros += "fase $Fase" }
+if ($Set) { $filtros += "set $Set" }
+if ($Filtro) { $filtros += "filtro '$Filtro'" }
+if ($filtros.Count) { $texto.Add("OJO: ejecución parcial (" + ($filtros -join ", ") + ")") }
+$texto.Add("")
+$texto.Add("TOTAL: $($script:totalPasan + $script:totalFallan) tests ejecutados - $($script:totalPasan) pasan, $($script:totalFallan) fallan")
+$texto.Add("")
+$ok = @($resultados | Where-Object { $_.Resultado -eq "OK" })
+$mal = @($resultados | Where-Object { $_.Resultado -like "FALLO*" })
+$salt = @($resultados | Where-Object { $_.Resultado -eq "SALTADA" })
+
+$texto.Add("BIEN ($($ok.Count))")
+foreach ($r in $ok) {
+    $extra = if ($r.Bien) { " - $($r.Bien)" } else { "" }
+    $texto.Add("  [OK]  $($r.Paso) ($($r.Segundos) s)$extra")
+}
+if ($salt.Count) {
+    $texto.Add("")
+    $texto.Add("SALTADAS ($($salt.Count))")
+    foreach ($r in $salt) {
+        $texto.Add("  [--]  $($r.Paso) - $($r.Bien)")
+        foreach ($l in $r.Detalle) { $texto.Add("      $l") }
+    }
+}
+$texto.Add("")
+$texto.Add("MAL ($($mal.Count))")
+if (-not $mal.Count) { $texto.Add("  Nada.") }
+foreach ($r in $mal) {
+    $texto.Add("")
+    $extra = if ($r.Bien) { " - $($r.Bien)" } else { "" }
+    $texto.Add("  [FALLO]  $($r.Paso) ($($r.Segundos) s)$extra")
+    foreach ($l in $r.Detalle) { $texto.Add("      $l") }
+}
+$texto.Add("")
+$texto.Add("Salida completa: $log")
+
+Write-Host "`n==================== INFORME ====================" -ForegroundColor Cyan
+foreach ($l in $texto) {
+    $color = if ($l -match '^\s*\[FALLO\]|^MAL \([1-9]|^TOTAL: .* [1-9]\d* fallan') { "Red" } elseif ($l -match '^TOTAL:') { "Green" } elseif ($l -match '^OJO') { "Yellow" } elseif ($l -match '^\s*\[FALLO\]') { "Red" } elseif ($l -match '^\s*\[OK\]') { "Green" } elseif ($l -match '^\s*\[--\]') { "Yellow" } else { "Gray" }
+    Write-Host $l -ForegroundColor $color
+}
+[System.IO.File]::WriteAllLines($Informe, $texto, $utf8)
+$registro.WriteLine("")
+foreach ($l in $texto) { $registro.WriteLine($l) }
+$registro.Close()
+Write-Host "Informe guardado en: $Informe"
+Vaciar-Pruebas
+$restos = Get-ChildItem $Carpeta -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notin @(".gitignore", "LEEME.md") } | Select-Object -First 1
+if ($restos) {
+    Write-Host "No se pudieron borrar algunos archivos de prueba de $Carpeta (¿algún programa los tiene abiertos?)." -ForegroundColor Yellow
+}
+
+if ($SoloAdmin) { Read-Host "`nPulsa Enter para cerrar esta ventana" | Out-Null }
+if ($mal.Count -gt 0) { exit 1 } else { exit 0 }

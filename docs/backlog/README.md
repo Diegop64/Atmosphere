@@ -42,10 +42,33 @@ Plan vigente: [planes/FASE-0.md](planes/FASE-0.md).
 ## Cuándo una historia está hecha
 
 - Todos los puntos de "Cómo se comprueba" están marcados y los ha repetido otra persona.
-- Tiene pruebas automáticas de lo que se pueda automatizar, y pasan en la integración continua.
+- Tiene sus tests (D-57): de **funcionamiento** (camino normal y casos límite), de **seguridad** (al menos uno que intente romper cada `INV`, `SEC` o `H` que cite) y, si hace falta, **largos** en la batería de su fase. Están listados y marcados en su apartado "Pruebas automáticas".
+- Pasan todos los tests, los suyos y los anteriores, en la integración continua y en la batería larga de la fase.
+- No se ha borrado ni aflojado ningún test sin escribir el motivo en sus notas.
 - No rompe ninguna historia ya hecha (las comprobaciones anteriores siguen pasando).
 - Cumple los invariantes citados en sus referencias.
 - Si al hacerla hubo que cambiar algo del diseño, la arquitectura y el documento de decisiones están actualizados.
+
+## Cómo se lanzan las pruebas
+
+Todo con `scripts\pruebas.ps1`, o con el atajo `pruebas` desde la raíz del repositorio (`.\pruebas -Modo Completas`), que no necesita cambiar la configuración de PowerShell. Al terminar muestra un **informe**: lo que fue bien (con cuántos tests pasaron), lo saltado y lo que falló, con el detalle para localizarlo (tests que fallan y su mensaje, errores de compilación, archivos sin formato, vulnerabilidades). El informe queda en `target\pruebas-<fecha>.informe.txt` y la salida completa en `target\pruebas-<fecha>.log`.
+
+| Orden | Qué lanza | Cuándo |
+|---|---|---|
+| `.\pruebas` | **Rápidas:** fmt, clippy, todos los tests normales, `cargo deny` y `cargo audit` | Siempre, antes de dar nada por terminado. Unos minutos. |
+| `.\pruebas -Modo Completas` | **Todo:** las rápidas, todas las baterías largas y sus pruebas manuales | Antes de cerrar una fase. |
+| `… -Modo Completas -Fase 0` | Las rápidas y las baterías de la fase 0 | Al cerrar la fase 0. |
+| `… -Modo Completas -Fase 0 -Set c` | Las rápidas y la batería del set C | Al cerrar un set. |
+| `… -SoloLargas -Filtro <texto>` | Solo los tests largos cuyo nombre contenga el texto | Para repetir uno. |
+| `… -SinManuales` | Sin las pruebas que piden algo (como abrir un archivo en Word) | Para dejarlo corriendo solo. |
+
+Los tests rápidos no se filtran por fase: se lanzan siempre todos, porque tardan poco y son los que avisan si algo ya hecho se ha roto.
+
+**Dónde va cada test** (D-57): los rápidos, junto al código (`#[cfg(test)]`) o en `<módulo>\tests\`. Los largos o de sistema, en `<módulo>\tests\fase<N>_set_<letra>.rs`, marcados `#[ignore]` y con el identificador de la historia al principio del nombre (`tt004_…`, `hu112_…`). El script encuentra las baterías por ese nombre de archivo.
+
+- **Carpeta de trabajo de los tests:** todos crean sus archivos en `atm-pruebas\`, en la raíz del proyecto. La carpeta está en el repositorio (quien lo descargue la tiene); lo que los tests crean dentro es temporal y no se sube, por su propio `.gitignore`. En código: `atmosphere_core::pruebas::CarpetaDePrueba::nueva("nombre")`, que crea una carpeta vacía y única y la borra al terminar, o `atmosphere_core::pruebas::raiz()`. La variable `ATM_CARPETA_PRUEBAS` (o `-Carpeta` en el script) la cambia de sitio. Excepción justificada: la prueba del diario USN con administrador usa la carpeta temporal de Windows porque necesita el volumen del sistema.
+- **Tests que necesitan administrador:** llevan `admin` en el nombre (`tt004_admin_diario_usn`). Si no sois administradores, el script los salta y al final ofrece lanzarlos en una ventana elevada (Windows pide confirmación; esa ventana deja su propio registro).
+- **Pruebas manuales** (las que necesitan algo del equipo, como Word; mejor automatizadas, como la de Word del set C, que abre el documento ella sola): un script `scripts\manuales\<batería>.ps1` con los parámetros `-Carpeta` (dónde trabajar) y `-Registro` (archivo donde apunta cada paso). El script principal lo lanza después de su batería, **en un proceso aparte y con tiempo máximo** (`-TiempoManual`, 90 s por defecto): si se pasa, lo corta, cierra solo los programas que abrió la prueba y la marca como **SALTADA** con el último paso apuntado (es un problema del programa del equipo, no de Atmosphere). Un resultado incorrecto sí cuenta como fallo. Sale con 0 si va bien, 2 si falta algo en el equipo (se salta) y otro código si falla.
 
 ## Tamaño y avance
 
