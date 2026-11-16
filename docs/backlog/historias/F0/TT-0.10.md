@@ -5,7 +5,7 @@ fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: L
 estado: pendiente
-depende_de: []
+depende_de: [TT-0.06, TT-0.07, TT-0.08]
 vistas: []
 avisos: []
 ---
@@ -24,6 +24,8 @@ avisos: []
 ## Referencias
 
 - ARQ 7.2, 7.3, 7.6, 9.2 · D-29, D-42 · SEC-38, DUD-11
+
+- Depende de: TT-0.06, TT-0.07, TT-0.08 (el protocolo se escribe con los resultados de esas pruebas; plan de la fase 0, set H)
 
 ## Notas de desarrollo
 

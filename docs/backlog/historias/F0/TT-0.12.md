@@ -4,7 +4,7 @@ titulo: Esquema de datos v1 y sistema de migraciones
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: M
-estado: en_revision
+estado: hecha
 depende_de: [TT-0.01]
 vistas: []
 avisos: []
@@ -31,3 +31,5 @@ Hecho en la sesión del set A (2026-11-15). Resultado: [docs/pruebas/TT-0.12.md]
 
 - Comprobado en Linux. Para pasar a `hecha`: repetir `cargo test` en Windows.
 - Los tests destaparon dos consultas lentas en el esquema del documento; corregidas (MODELO-DATOS v1.1).
+
+**Comprobado en Windows por los autores (2026-11-16)**: tests, formato, linter, `cargo deny` y `cargo audit` en local, e integración continua en verde en GitHub (commit d1a4d38).

@@ -1,8 +1,8 @@
 # TT-0.01 — Repositorio, integración continua y auditoría de dependencias
 
-**Estado:** funciona en local. **Falta ver la integración continua en verde en GitHub**, que solo se puede comprobar al subir los cambios.
+**Estado:** funciona. Comprobado en Windows y con la integración continua en verde en GitHub (2026-11-16, commit d1a4d38).
 
-**Equipo de la prueba:** entorno Linux de la sesión, Rust 1.97.0. No se ha ejecutado en Windows.
+**Equipo de la prueba:** entorno Linux de la sesión y PC de Windows de los autores, Rust 1.97.0.
 
 ## Qué se ha hecho
 
@@ -45,9 +45,6 @@ cargo audit --deny warnings   (instalar antes con: cargo install cargo-audit --l
 
 Nada.
 
-## Pendiente (para dar la tarea por hecha)
+## Pendiente
 
-1. Ejecutar los cinco comandos de arriba en el PC de Windows.
-2. Subir los cambios y comprobar que los dos trabajos de la integración continua terminan en verde.
-3. Introducir un fallo a propósito en un test, subirlo y comprobar que se pone en rojo. Deshacerlo.
-4. Fijar las acciones de GitHub por huella.
+- Fijar las acciones de GitHub por huella en vez de por versión (SEC-29). No bloquea; se hará cuando se toque la integración continua.

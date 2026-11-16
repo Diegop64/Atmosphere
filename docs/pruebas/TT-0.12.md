@@ -1,6 +1,6 @@
 # TT-0.12 — Esquema de datos v1 y sistema de migraciones
 
-**Estado:** funciona. Probado en Linux; falta repetir `cargo test` en Windows.
+**Estado:** funciona. Comprobado en Linux y en Windows (2026-11-16).
 
 **Equipo de la prueba:** entorno Linux de la sesión, Rust 1.97.0, SQLite incluido en `rusqlite` 0.43.0.
 
@@ -53,4 +53,4 @@ cargo test -p atmosphere-core
 
 ## Pendiente
 
-- Repetir `cargo test` en Windows.
+Nada.
