@@ -15,13 +15,23 @@ targets = [
 # Cualquier dependencia con una vulnerabilidad conocida, o sin mantenimiento, hace fallar la comprobación.
 yanked = "deny"
 unmaintained = "all"
-ignore = []
+ignore = [
+    # Los dos llegan solo a través de gtk-rs 0.18, que Tauri usa únicamente en Linux.
+    # Atmosphere no se distribuye para Linux (D-10: Windows, macOS e iPhone); en esas
+    # plataformas ninguno de los dos se compila (comprobado con `cargo tree --target`).
+    # Revisar al subir de Tauri: si dejan de aparecer, quitar estas líneas.
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error sin mantenimiento; solo en Linux, vía glib-macros (set B, TT-0.02)" },
+    { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter; solo en Linux, vía gtk (set B, TT-0.02)" },
+]
 
 [licenses]
 # Licencias permitidas. Añadir una nueva es una decisión consciente, no un trámite.
 allow = [
     "MIT",
     "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",  # target-lexicon (set B, Tauri)
+    "BSD-3-Clause",                    # brotli y sus asignadores (set B, Tauri)
+    "MPL-2.0",                         # cssparser, selectors, option-ext (set B, Tauri)
     "Unicode-3.0",
     "Zlib",
 ]

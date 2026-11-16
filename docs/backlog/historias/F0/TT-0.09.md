@@ -4,7 +4,7 @@ titulo: Prueba de concepto: análisis con Microsoft Defender desde la app
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: S
-estado: pendiente
+estado: en_curso
 depende_de: []
 vistas: []
 avisos: []
@@ -25,4 +25,4 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-16, set B: `platform/src/defender.rs` y el programa `cargo run -p atmosphere-platform --example defender`. Falta ejecutarlo en Windows. Resultado: [docs/pruebas/TT-0.09.md](../../../pruebas/TT-0.09.md).

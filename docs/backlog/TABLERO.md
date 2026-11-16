@@ -1,17 +1,17 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-11-15 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-11-16 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 0 %
+## Avance global: 2 %
 
-`░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 0 de 232 puntos · 0 de 123 historias
+`█░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 4 de 232 puntos · 2 de 123 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
-| 0 · Cimientos | 13 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
+| 0 · Cimientos | 13 | 2 | 4/26 | `███░░░░░░░░░░░░░░░░░` 15 % |
 | 1 · Motor local (Windows) | 53 | 0 | 0/95 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 2 · Identidad y enlace | 13 | 0 | 0/24 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -24,7 +24,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
-| E0.1 Cimientos técnicos | 13 | 0 | `░░░░░░░░░░` 0 % |
+| E0.1 Cimientos técnicos | 13 | 2 | `██░░░░░░░░` 15 % |
 | E1.1 Esqueleto de la app | 9 | 0 | `░░░░░░░░░░` 0 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 0 | `░░░░░░░░░░` 0 % |
 | E1.3 Versiones | 10 | 0 | `░░░░░░░░░░` 0 % |
@@ -47,14 +47,14 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 
 ## En curso
 
-Ninguna.
+| Historia | Título | Tamaño | Épica |
+|---|---|---|---|
+| [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | M | E0.1 Cimientos técnicos |
+| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | S | E0.1 Cimientos técnicos |
 
 ## En revisión
 
-| Historia | Título | Tamaño | Épica |
-|---|---|---|---|
-| [TT-0.01](historias/F0/TT-0.01.md) | Repositorio, integración continua y auditoría de dependencias | M | E0.1 Cimientos técnicos |
-| [TT-0.12](historias/F0/TT-0.12.md) | Esquema de datos v1 y sistema de migraciones | M | E0.1 Cimientos técnicos |
+Ninguna.
 
 ## Bloqueadas
 
@@ -64,15 +64,12 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | M | E0.1 Cimientos técnicos |
 | [TT-0.03](historias/F0/TT-0.03.md) | Prueba de concepto: sustituir un archivo de forma atómica en Windows | S | E0.1 Cimientos técnicos |
 | [TT-0.04](historias/F0/TT-0.04.md) | Prueba de concepto: vigilancia de carpetas bajo avalancha | M | E0.1 Cimientos técnicos |
 | [TT-0.05](historias/F0/TT-0.05.md) | Prueba de concepto: almacén por bloques en paquetes | L | E0.1 Cimientos técnicos |
 | [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | L | E0.1 Cimientos técnicos |
 | [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | M | E0.1 Cimientos técnicos |
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | M | E0.1 Cimientos técnicos |
-| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | S | E0.1 Cimientos técnicos |
-| [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | L | E0.1 Cimientos técnicos |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
 
@@ -82,7 +79,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 
 **Fase 0 · Cimientos**
 
-1. [ ] [TT-0.01](historias/F0/TT-0.01.md) Repositorio, integración continua y auditoría de dependencias (M)
+1. [x] [TT-0.01](historias/F0/TT-0.01.md) Repositorio, integración continua y auditoría de dependencias (M)
 2. [ ] [TT-0.02](historias/F0/TT-0.02.md) Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone (M)
 3. [ ] [TT-0.03](historias/F0/TT-0.03.md) Prueba de concepto: sustituir un archivo de forma atómica en Windows (S)
 4. [ ] [TT-0.04](historias/F0/TT-0.04.md) Prueba de concepto: vigilancia de carpetas bajo avalancha (M)
@@ -93,7 +90,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 9. [ ] [TT-0.09](historias/F0/TT-0.09.md) Prueba de concepto: análisis con Microsoft Defender desde la app (S)
 10. [ ] [TT-0.10](historias/F0/TT-0.10.md) Especificación del protocolo, escrita y revisada (L)
 11. [ ] [TT-0.11](historias/F0/TT-0.11.md) Confirmar límites, objetivos y parámetros con mediciones (M)
-12. [ ] [TT-0.12](historias/F0/TT-0.12.md) Esquema de datos v1 y sistema de migraciones (M)
+12. [x] [TT-0.12](historias/F0/TT-0.12.md) Esquema de datos v1 y sistema de migraciones (M)
 13. [ ] [TT-0.13](historias/F0/TT-0.13.md) Pasada de coherencia de la documentación (S)
 
 **Fase 1 · Motor local (Windows)**
@@ -335,16 +332,16 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-5.09](historias/F5/HU-5.09.md) | Actualizar desde una versión anterior sin perder nada | 5 | M | Pendiente | HU-5.05 |
 | [HU-5.10](historias/F5/HU-5.10.md) | Revisión de seguridad de la implementación | 5 | L | Pendiente | HU-5.07 |
 | [HU-5.11](historias/F5/HU-5.11.md) | Devolver una carpeta entera a como estaba en una fecha | 5 | L | Pendiente | HU-1.33, HU-5.02 |
-| [TT-0.01](historias/F0/TT-0.01.md) | Repositorio, integración continua y auditoría de dependencias | 0 | M | En revisión | — |
-| [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | 0 | M | Pendiente | — |
+| [TT-0.01](historias/F0/TT-0.01.md) | Repositorio, integración continua y auditoría de dependencias | 0 | M | Hecha | — |
+| [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | 0 | M | En curso | — |
 | [TT-0.03](historias/F0/TT-0.03.md) | Prueba de concepto: sustituir un archivo de forma atómica en Windows | 0 | S | Pendiente | — |
 | [TT-0.04](historias/F0/TT-0.04.md) | Prueba de concepto: vigilancia de carpetas bajo avalancha | 0 | M | Pendiente | — |
 | [TT-0.05](historias/F0/TT-0.05.md) | Prueba de concepto: almacén por bloques en paquetes | 0 | L | Pendiente | — |
 | [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | 0 | L | Pendiente | — |
 | [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | 0 | M | Pendiente | — |
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Pendiente | — |
-| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | Pendiente | — |
-| [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | 0 | L | Pendiente | — |
+| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | En curso | — |
+| [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | 0 | L | Pendiente | TT-0.06, TT-0.07, TT-0.08 |
 | [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | 0 | M | Pendiente | TT-0.04, TT-0.05 |
-| [TT-0.12](historias/F0/TT-0.12.md) | Esquema de datos v1 y sistema de migraciones | 0 | M | En revisión | TT-0.01 |
+| [TT-0.12](historias/F0/TT-0.12.md) | Esquema de datos v1 y sistema de migraciones | 0 | M | Hecha | TT-0.01 |
 | [TT-0.13](historias/F0/TT-0.13.md) | Pasada de coherencia de la documentación | 0 | S | Pendiente | TT-0.10, TT-0.11 |

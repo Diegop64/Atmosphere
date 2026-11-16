@@ -1,0 +1,8 @@
+# Configuración de `cargo audit`, la misma en local y en la integración continua.
+# Mantener sincronizada con [advisories].ignore de deny.toml, que explica el motivo.
+
+[advisories]
+ignore = [
+    "RUSTSEC-2024-0370",  # proc-macro-error: solo Linux, vía gtk-rs (Tauri)
+    "RUSTSEC-2024-0429",  # glib 0.18: solo Linux, vía gtk-rs (Tauri)
+]

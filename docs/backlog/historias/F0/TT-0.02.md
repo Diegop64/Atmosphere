@@ -4,7 +4,7 @@ titulo: Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: M
-estado: pendiente
+estado: en_curso
 depende_de: []
 vistas: []
 avisos: []
@@ -26,4 +26,4 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-16, set B: app mínima en `app/` (Tauri 2.12.5, comando `cmd_info_nucleo`). Funciona en Linux; falta la comprobación en Windows. macOS e iPhone en el set G. Resultado: [docs/pruebas/TT-0.02.md](../../../pruebas/TT-0.02.md).

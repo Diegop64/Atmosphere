@@ -20,7 +20,15 @@ cargo deny check                                        # política de dependenc
 cargo audit --deny warnings                             # vulnerabilidades conocidas
 ```
 
-Las dos últimas se instalan una vez con `cargo install cargo-deny cargo-audit --locked`. La integración continua ejecuta las cinco en cada subida.
+Probar la ventana y el análisis con Defender (set B de la fase 0, solo en Windows):
+
+```
+cargo run -p atmosphere-app                                          # ventana mínima de Tauri
+cargo run -p atmosphere-platform --example defender -- estado        # estado de Defender
+cargo run -p atmosphere-platform --example defender -- analizar <carpeta>
+```
+
+Las dos últimas comprobaciones de la lista anterior se instalan una vez con `cargo install cargo-deny cargo-audit --locked`. La integración continua ejecuta las cinco en cada subida.
 
 ## Estructura
 
@@ -30,6 +38,6 @@ Las dos últimas se instalan una vez con `cargo install cargo-deny cargo-audit -
 | `sync/` | Sincronización entre equipos |
 | `net/` | Identidad, emparejamiento, transporte y descubrimiento |
 | `platform/` | Lo específico de cada sistema operativo |
-| `app/` | Interfaz |
+| `app/` | Interfaz (Tauri 2; la ventana está en `app/ui/`) |
 | `daemon/` | Ejecución sin interfaz |
 | `docs/` | Arquitectura, decisiones, modelo de datos, interfaz y backlog |

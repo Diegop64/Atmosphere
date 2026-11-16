@@ -103,3 +103,8 @@ pub fn configure(conn: &Connection) -> Result<(), DbError> {
     conn.busy_timeout(Duration::from_secs(5))?;
     Ok(())
 }
+
+/// Versión del SQLite incluido en el programa (por ejemplo, `3.51.0`).
+pub fn sqlite_version() -> &'static str {
+    rusqlite::version()
+}

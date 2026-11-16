@@ -132,7 +132,7 @@ A ──┬── B ──┐
 2. Anotad el tamaño del ejecutable y el tiempo de arranque.
 3. El programa de Defender, sobre una carpeta limpia, dice "sin detecciones".
 4. Cread en una carpeta el archivo de prueba EICAR (una cadena de texto inofensiva que todos los antivirus detectan a propósito): el programa debe informar de la detección. Es posible que Defender lo borre antes; anotad qué ocurre.
-5. Desactivad temporalmente la protección en tiempo real y repetid: el programa debe indicar que no pudo analizar, no "sin detecciones".
+5. **Sin Defender disponible:** el programa debe indicar que no pudo analizar, nunca "sin detecciones". Esto ocurre con otro antivirus instalado (Defender queda en modo pasivo o desactivado) o con Defender deshabilitado por directiva. Desactivar solo la protección en tiempo real **no** sirve de prueba: un análisis lanzado a mano funciona igual y dirá "sin detecciones", que en ese caso es lo correcto. Si no tenéis un equipo con otro antivirus, este caso queda verificado por el test del programa que simula la ausencia de Defender, y se anota así en el resultado.
 
 ---
 
