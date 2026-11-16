@@ -1,8 +1,8 @@
 # TT-0.09 — Análisis de una carpeta con Microsoft Defender
 
-**Estado:** la detección funciona en Windows (2026-11-16): Defender encuentra el EICAR y el programa lee la amenaza y el archivo. Faltan el resto de pruebas de la tabla.
+**Estado:** funciona. Comprobado en Windows el 2026-11-16: carpeta limpia sin detecciones, EICAR detectado con amenaza y archivo, sin permisos de administrador.
 
-**Equipo de la prueba:** PC de Windows de Diego, plataforma de Defender 4.18.26100.4-0 (`C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MpCmdRun.exe`). _(rellenar: modelo y versión de Windows)_.
+**Equipo de la prueba:** PC de sobremesa con placa Gigabyte B650 EAGLE AX, Windows 11 Pro N (10.0.26200). Microsoft Defender 4.18.26100.4 en modo Normal, único antivirus registrado.
 
 ## Qué se ha hecho
 
@@ -36,13 +36,13 @@ Termina con código 0 (sin detecciones), 2 (detecciones) o 1 (no se pudo analiza
 
 | Prueba | Resultado en Windows |
 |---|---|
-| `estado` (modo, tiempo real, antivirus registrados) | _(rellenar)_ |
-| Carpeta limpia | _(rellenar: resultado, código, segundos, nº de archivos)_ |
-| EICAR con tiempo real activo | _(rellenar: ¿se borró al escribirlo?)_ |
-| EICAR con tiempo real desactivado | Detectado: código 2, `Virus:DOS/EICAR_Test_File` en `%TEMP%\atmosphere-prueba-eicar\eicar.com`, análisis de 0,03 s. Con `-DisableRemediation` el archivo **sigue en la carpeta** tras el análisis: Defender solo informa, como se quería. _(confirmar que el tiempo real estaba desactivado: el archivo sobrevivió 3 s tras escribirlo)_ |
-| EICAR con `--remediar` | _(rellenar: ¿lo pone en cuarentena?)_ |
-| Sin Defender disponible (otro antivirus o directiva) | _(rellenar, o "sin equipo para probarlo: cubierto por los tests `sin_defender_…` y `cualquier_otro_codigo_…`")_ |
-| Sin permisos de administrador | _(rellenar)_ |
+| `estado` (modo, tiempo real, antivirus registrados) | Modo Normal, antivirus activo, tiempo real activo, versión 4.18.26100.4, único antivirus registrado: Windows Defender. `MpCmdRun.exe` encontrado en `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\`. |
+| Carpeta limpia | Sin detecciones (código 0) en `F:\Atmosphere\docs`, 156 archivos, 0,07 s. |
+| EICAR con tiempo real activo | **Defender no lo borró** (configurado para detectar sin eliminar automáticamente): el archivo seguía ahí 3 s después de escribirlo, y también tras el análisis. El análisis sí lo detecta (código 2, `Virus:DOS/EICAR_Test_File`, archivo correcto, 0,03 s). Ver limitaciones. |
+| EICAR con tiempo real desactivado | Primera ejecución (estado del tiempo real sin anotar): mismo resultado, detectado y el archivo se queda. No hace falta repetirla: con el tiempo real activo el análisis se comporta igual. |
+| EICAR con `--remediar` | No probado. No bloquea: la app usará el modo solo informar. |
+| Sin Defender disponible (otro antivirus o directiva) | Sin equipo para probarlo. Cubierto por los tests `sin_defender_es_no_analizado_nunca_limpio` y `cualquier_otro_codigo_es_no_analizado_nunca_limpio` (paso 5 del plan). |
+| Sin permisos de administrador | Funciona: todas las pruebas se lanzaron desde una PowerShell sin administrador. |
 | ¿La salida real coincide con el formato que espera el programa? | Sí, exactamente: `Threat : …` y `file : …` dentro del bloque `LIST OF DETECTED THREATS`, en texto normal (no UTF-16). El programa extrae amenaza y ruta sin errores. |
 
 ## Limitaciones encontradas
@@ -51,10 +51,13 @@ Termina con código 0 (sin detecciones), 2 (detecciones) o 1 (no se pudo analiza
 - El análisis bloquea hasta que termina y no tiene tope de tiempo. En la app irá en segundo plano y cancelable (HU-1.08).
 - macOS no tiene una forma pública de pedir un análisis (ARQ 6.11); allí este paso no existe.
 
+- **Con la protección en tiempo real activa, Defender no eliminó el EICAR recién escrito** en `%TEMP%`, ni a los 3 s ni después del análisis. Motivo: en este equipo Defender está configurado para detectar las amenazas pero no eliminarlas automáticamente. El análisis lo detecta igual. No afecta a Atmosphere: no depende de lo que haga el tiempo real, sino del análisis bajo demanda, y en modo solo informar el resultado es el mismo con cualquier configuración. Además, `-DisableRemediation` ignora las exclusiones, así que al compartir se analiza todo.
+- En PowerShell 5.1, redirigir la salida de `cargo` con `2>&1` muestra un falso `NativeCommandError` aunque termine bien. Es cosa de PowerShell, no del programa.
+
 ## Qué cambia en el diseño
 
-Pendiente de la ejecución en Windows. Si se confirma, nada; si `MpCmdRun` no se puede lanzar sin administrador o no funciona, se aplica el plan B del plan de la fase: el análisis al compartir se queda sin este paso en Windows.
+Nada. El paso del antivirus de ARQ 6.11 se puede hacer tal como está escrito: en modo solo informar, sin administrador, y con "no se pudo analizar" si Defender no está.
 
 ## Pendiente
 
-- Ejecutar los pasos 3, 4 y 6 en Windows (y el 5 si hay un equipo con otro antivirus) y rellenar la tabla.
+- Opcional: probar en un equipo con otro antivirus (paso 5) y el modo `--remediar`.

@@ -1,8 +1,8 @@
 # TT-0.02 — Ventana Tauri 2 que habla con el núcleo
 
-**Estado:** funciona en Linux (entorno de la sesión). **Falta confirmarlo en Windows** con los pasos de abajo; macOS e iPhone son el set G.
+**Estado:** funciona en Windows (2026-11-16) y en Linux: la ventana muestra los datos del núcleo y cambia al cambiar el dato en Rust. Queda pendiente medir el arranque con la versión `--release`; macOS e iPhone son el set G.
 
-**Equipo de la prueba:** entorno Linux de la sesión (Ubuntu 24.04, WebKitGTK 2.52, pantalla virtual), Rust 1.97.0, Tauri 2.12.5. En Windows: _(rellenar: modelo, Windows, versión de WebView2)_.
+**Equipo de la prueba:** entorno Linux de la sesión (Ubuntu 24.04, WebKitGTK 2.52, pantalla virtual), Rust 1.97.0, Tauri 2.12.5. En Windows: PC de sobremesa con placa Gigabyte B650 EAGLE AX, Windows 11 Pro N (10.0.26200), WebView2 157.0.4341.46.
 
 ## Qué se ha hecho
 
@@ -34,11 +34,11 @@ Windows 10 y 11 traen WebView2; si faltara, la app no abre ventana y el error lo
 
 | Medida | Linux (sesión) | Windows |
 |---|---|---|
-| Compila sin avisos (`clippy -D warnings`) | Sí | _(rellenar)_ |
-| La ventana muestra el dato del núcleo | Sí (captura comprobada) | _(rellenar)_ |
-| Cambiar el dato en Rust cambia la ventana | — | _(rellenar)_ |
-| Tamaño del ejecutable `--release` | — | _(rellenar)_ MB |
-| Arranque hasta la primera respuesta | 956 ms (depuración, pantalla virtual sin aceleración: no es representativo) | _(rellenar)_ ms en frío · _(rellenar)_ ms en caliente |
+| Compila sin avisos (`clippy -D warnings`) | Sí | Sí |
+| La ventana muestra el dato del núcleo | Sí (captura comprobada) | Sí: versión de la app, SQLite 3.54.1 y versión 1 en las tres bases |
+| Cambiar el dato en Rust cambia la ventana | — | Sí: con `version_app: "prueba"` la ventana muestra "prueba" |
+| Tamaño del ejecutable `--release` | — | 10,02 MB |
+| Arranque hasta la primera respuesta | 956 ms (depuración, pantalla virtual sin aceleración: no es representativo) | 286 ms con la versión de depuración (`cargo run`). Sin medir con `--release` |
 | Dependencias que añade Tauri para Windows | 270 paquetes en el árbol de `atmosphere-app` | — |
 
 ## Limitaciones encontradas
@@ -49,11 +49,13 @@ Windows 10 y 11 traen WebView2; si faltara, la app no abre ventana y el error lo
 - Compilar la app por primera vez tarda unos 3–4 minutos; la caché de la integración continua lo amortigua.
 - El empaquetado (instalador) está desactivado (`bundle.active: false`). No hace falta hasta tener algo que distribuir.
 
+- El ejecutable `--release` ocupa 10 MB sin ninguna optimización de tamaño. Se puede reducir (`opt-level = "s"`, `lto`, `strip`) cuando haya que distribuirlo; ahora no hace falta.
+
 ## Qué cambia en el diseño
 
 Nada en la arquitectura. Cambia la política de dependencias (licencias y dos avisos ignorados), explicada arriba y en `deny.toml`.
 
 ## Pendiente
 
-- Rellenar la columna de Windows (pasos 1 a 4).
+- Windows: medir el arranque con `target\release\atmosphere.exe`, en caliente (varias veces seguidas) y en frío (lo primero tras reiniciar). Los milisegundos se leen en la última fila de la ventana.
 - macOS e iPhone: set G.

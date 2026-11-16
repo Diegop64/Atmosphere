@@ -50,11 +50,12 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | M | E0.1 Cimientos técnicos |
-| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | S | E0.1 Cimientos técnicos |
 
 ## En revisión
 
-Ninguna.
+| Historia | Título | Tamaño | Épica |
+|---|---|---|---|
+| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | S | E0.1 Cimientos técnicos |
 
 ## Bloqueadas
 
@@ -340,7 +341,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | 0 | L | Pendiente | — |
 | [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | 0 | M | Pendiente | — |
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Pendiente | — |
-| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | En curso | — |
+| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | En revisión | — |
 | [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | 0 | L | Pendiente | TT-0.06, TT-0.07, TT-0.08 |
 | [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | 0 | M | Pendiente | TT-0.04, TT-0.05 |
 | [TT-0.12](historias/F0/TT-0.12.md) | Esquema de datos v1 y sistema de migraciones | 0 | M | Hecha | TT-0.01 |
