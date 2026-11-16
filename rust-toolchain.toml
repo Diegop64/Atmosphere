@@ -1,0 +1,5 @@
+# Versión de Rust fijada para que todos los equipos y la integración continua compilen igual.
+# Para subirla: cambiar el número, ejecutar los tests y confirmar el cambio.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]

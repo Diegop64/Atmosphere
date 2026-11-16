@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["core", "sync", "net", "platform", "app", "daemon"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+atmosphere-core = { path = "core" }
+
+# Reglas comunes a todos los módulos. Cada uno las adopta con `[lints] workspace = true`.
+[workspace.lints.rust]
+unsafe_code = "deny"            # platform podrá permitirlo en puntos concretos, justificándolo
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"            # en código de producción los errores se propagan; en tests se permite
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+overflow-checks = true          # un desbordamiento aritmético aborta en vez de dar un valor silencioso

@@ -1,0 +1,6 @@
+# Finales de línea iguales en Windows y macOS, para que los archivos incrustados
+# en el programa (el esquema SQL) sean idénticos en todos los equipos.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary

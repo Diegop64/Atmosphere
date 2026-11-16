@@ -1,0 +1,785 @@
+# Atmosphere — El porqué de cada decisión
+
+| | |
+|---|---|
+| **Para qué sirve** | Explicar por qué se tomó cada decisión de arquitectura: qué problema resolvía, qué alternativas había y qué se paga por ella. |
+| **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.9 |
+| **Documentos hermanos** | [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) (ejemplos) · [FASES-DESARROLLO.md](FASES-DESARROLLO.md) |
+| **Fecha** | 2026-11-14 |
+
+**Cómo leerlo.** La parte 1 cuenta cómo cambió el diseño, porque varias decisiones solo se entienden sabiendo de dónde venían. Las partes 2 a 7 recorren las decisiones por temas, en el orden en que una depende de otra. Cada una tiene la misma ficha:
+
+- **Problema**: qué había que resolver.
+- **Opciones**: qué se pudo hacer.
+- **Elegido y por qué**.
+- **Lo que cuesta**: toda decisión renuncia a algo.
+- **Revisar si**: qué tendría que cambiar para reabrirla.
+
+Los identificadores `D-xx` son los del registro de decisiones de la arquitectura (sección 13). Al final hay un índice.
+
+---
+
+## Parte 1 — Cómo llegó el diseño hasta aquí
+
+El diseño dio tres giros. Cada uno invalidó parte del anterior.
+
+### Giro 1: de servidor central a equipos iguales
+
+**Punto de partida.** Un servidor en la red local con una aplicación web, una base de datos, usuarios con contraseña y los archivos guardados por hash. Era lo natural para la primera descripción: "una aplicación con base de datos que recibe archivos y guarda sus versiones".
+
+**Qué lo cambió.** Dos aclaraciones: los archivos deben verse en el disco como carpetas normales, y no hay un servidor sino varios ordenadores que se comparten carpetas entre sí.
+
+**Qué se descartó y por qué:**
+
+| Descartado | Motivo |
+|---|---|
+| Servidor central con API web | No hay un equipo que sea "el servidor". Cada PC ofrece sus carpetas. |
+| Usuarios con contraseña (Argon2, sesiones, 2FA) | No hay personas iniciando sesión en un servicio; hay equipos que se reconocen. Ver D-06. |
+| PostgreSQL | Estaba pensado para muchos usuarios a la vez. Aquí cada equipo gestiona sus propios datos. |
+| Docker, proxy inverso, autoridad certificadora propia | Infraestructura de servidor que ya no existe. |
+| Archivos guardados solo por hash, ilegibles en disco | Se pidió ver el árbol real de carpetas. Ver D-02. |
+
+**Qué sobrevivió:** identificar el archivo por su identidad y no por su checksum (D-03), el checksum para detectar cambios, restaurar sin borrar historial (D-07) y calcular los diffs al momento.
+
+### Giro 2: de replicar a compartir espacio
+
+**Punto de partida.** Sincronización al estilo Syncthing: cada equipo con copia completa de las carpetas compartidas, vectores de versión para ordenar cambios, modos "solo enviar" y "solo recibir".
+
+**Qué lo cambió.** La aclaración de que tener acceso a un archivo no significa tener una copia: el objetivo es compartir espacio de almacenamiento.
+
+**Qué se descartó y por qué:**
+
+| Descartado | Motivo |
+|---|---|
+| Copia completa en cada equipo | Contradice el objetivo. Ver D-01. |
+| Vectores de versión | Sirven para ordenar cambios cuando varios equipos pueden modificar su propia copia. Con una sola copia y un solo equipo que decide, basta un contador. Ver D-04. |
+| Modos enviar / recibir | Describían la dirección de la réplica. Se sustituyen por permisos. |
+| "No hace falta ninguna cola" | Era cierto replicando estado en ambos sentidos. Con un equipo que manda, los cambios de los demás tienen que esperar en algún sitio. Ver D-05. |
+
+**Qué sobrevivió:** la identidad por dispositivo, el canal cifrado, sincronizar estado en vez de pasos, la papelera y las protecciones.
+
+### Giro 3: correcciones al revisar
+
+Tres fallos encontrados al contrastar el diseño con las respuestas:
+
+- El historial no podía versionar cambios hechos en el Explorador (corregido en D-21).
+- El emparejamiento comparando códigos era más débil de lo que parecía (corregido en D-06).
+- Cada versión se guardaba como archivo completo (corregido en D-24).
+
+---
+
+## Parte 2 — Dónde viven los archivos
+
+### D-01 — El contenido vive en un único equipo por carpeta · Decidido
+
+**Problema.** Varios equipos necesitan acceder a los mismos archivos.
+
+**Opciones.**
+1. Replicar: cada equipo guarda su copia.
+2. Una sola copia en un equipo (el anfitrión); los demás acceden bajo demanda.
+
+**Elegido y por qué.** La opción 2, porque el objetivo declarado es compartir espacio de almacenamiento. Replicar multiplica el espacio por el número de equipos.
+
+Tiene además un efecto que simplifica todo lo demás: con una sola copia hay un solo sitio donde se decide qué es lo actual. La mayoría de los problemas difíciles de la sincronización (dos copias que divergen, archivos borrados que reaparecen) dejan de existir.
+
+**Lo que cuesta.**
+- Con el anfitrión apagado, nadie accede a sus archivos salvo a lo que ya tuviera descargado.
+- No hay redundancia: si el disco del anfitrión falla, se pierde todo. Hace falta copia de seguridad externa.
+
+**Revisar si** la disponibilidad pasa a importar más que el espacio. La salida prevista no es replicar en todos los equipos, sino añadir un nodo siempre encendido (D-09).
+
+### D-02 — Árbol legible en disco e historial aparte · Decidido
+
+**Problema.** Dónde y cómo se guardan los archivos en el anfitrión.
+
+**Opciones.**
+1. Todo por hash en una carpeta interna, como hace Git por dentro. Solo la app sabe leerlo.
+2. El árbol real de carpetas, y las versiones antiguas como `informe_v3.md` al lado.
+3. El árbol real para lo actual, y el historial en una zona interna aparte.
+
+**Elegido y por qué.** La opción 3. Se pidió expresamente que los archivos estén "físicamente en el PC" como en una carpeta normal: se pueden abrir sin la app, y si Atmosphere desaparece, los archivos siguen ahí. La opción 2 se descartó porque las versiones antiguas ensucian las carpetas y se descolocan al renombrar o mover.
+
+**Lo que cuesta.**
+- Las rutas que envían otros equipos acaban en el disco, así que hay que validarlas con mucho cuidado (alguien podría enviar `..\..\Windows\...`).
+- Cualquier programa puede modificar los archivos sin que la app lo sepa, lo que obliga a vigilar la carpeta y complica el versionado (D-21).
+- La app no puede cifrar esos archivos (D-16).
+
+**Revisar si** se acepta que los archivos solo se puedan tocar a través de la app. Simplificaría mucho, pero dejaría de ser "una carpeta normal".
+
+### D-03 — El archivo se identifica por un identificador propio, no por su ruta ni su checksum · Decidido
+
+**Problema.** Cómo sabe el sistema que dos subidas son "el mismo archivo" para encadenar su historial.
+
+**Opciones.**
+1. Por checksum.
+2. Por ruta.
+3. Por un identificador interno que se asigna al crear el archivo.
+
+**Elegido y por qué.** La opción 3.
+- El checksum no sirve: cambia en cuanto cambia el contenido, así que una versión nueva nunca coincidiría con la anterior. Y dos archivos distintos con el mismo contenido se confundirían.
+- La ruta funciona hasta que se renombra o se mueve el archivo; entonces se pierde el historial.
+- Con un identificador propio, el archivo puede cambiar de nombre, de carpeta y de contenido y seguir siendo el mismo.
+
+El checksum se queda con lo que sí hace bien: detectar si hubo cambios, comprobar que una transferencia llegó entera y no guardar dos veces lo mismo.
+
+**Lo que cuesta.** Cuando el cambio se hace fuera de la app (en el Explorador), no hay identificador que seguir y hay que deducir qué pasó. Si un archivo se renombra y se modifica a la vez fuera de la app, se pierde el vínculo y aparece como un borrado y un alta.
+
+### D-11 — El historial está en el mismo disco que la carpeta · Decidido
+
+**Problema.** Dónde poner la zona interna de historial y papelera.
+
+**Opciones.** En la carpeta de datos de la app (normalmente en `C:`) o en el mismo volumen que la carpeta compartida.
+
+**Elegido y por qué.** En el mismo volumen. Mover un archivo dentro de un mismo disco es instantáneo y no puede quedar a medias; entre discos distintos es una copia lenta que sí puede interrumpirse. Enviar un vídeo de 4 GB a la papelera debe ser inmediato.
+
+**Lo que cuesta.** El historial ocupa espacio en el mismo disco que los datos, y comparte su suerte: si ese disco falla, se pierden ambos.
+
+---
+
+## Parte 3 — Cómo se guardan las versiones
+
+### D-07 — Borrar manda a la papelera; restaurar no reescribe el pasado · Decidido
+
+**Problema.** Qué significa borrar, y qué significa volver a una versión anterior.
+
+**Opciones.**
+1. Borrar destruye; volver atrás elimina las versiones posteriores.
+2. Borrar marca como borrado y conserva; volver atrás crea una versión nueva con el contenido antiguo.
+
+**Elegido y por qué.** La opción 2. El principio es que ninguna acción normal destruye contenido. Si "restaurar la versión 3" borrase la 4 y la 5, un error al restaurar sería irreversible. Creando una versión 6 con el contenido de la 3, siempre se puede deshacer. Es lo que hace `git revert`.
+
+**Lo que cuesta.** El espacio no se libera al borrar. Destruir de verdad es una acción aparte ("purgar") reservada al dueño del equipo anfitrión.
+
+### D-12 — Se conservan todas las versiones · Decidido, revisable
+
+**Problema.** Cuánto historial guardar.
+
+**Opciones.** Todo; las últimas N versiones; por antigüedad (todo 30 días, luego una por semana).
+
+**Elegido y por qué.** Todo, por decisión expresa: es lo más simple y no obliga a decidir ahora una política que no se sabe si hará falta.
+
+**Lo que cuesta.** El historial solo crece. Por eso la app muestra desde la primera fase cuánto ocupa cada carpeta: para que el problema se vea venir.
+
+**Revisar si** el espacio empieza a apretar. El diseño no impide añadir una política después.
+
+### D-24 — Las versiones se guardan como bloques compartidos, no como archivos completos · Decidido
+
+**Problema.** Guardar una copia entera por versión hace que el historial crezca con el tamaño del archivo, no con el tamaño del cambio.
+
+**Opciones.**
+1. Copias completas.
+2. Parches encadenados entre versiones consecutivas.
+3. Trocear el contenido en bloques y guardar cada bloque una sola vez.
+
+**Elegido y por qué.** La opción 3.
+- Frente a las copias completas, solo se guarda lo que cambió.
+- Frente a los parches, cada versión se reconstruye sola leyendo sus bloques. Con parches, un parche dañado inutiliza todas las versiones que dependen de él, y recuperar una versión antigua obliga a aplicar toda la cadena.
+- Los cortes entre bloques los decide el contenido y no la posición, para que insertar algo al principio no descoloque todos los demás.
+
+**Lo que cuesta.**
+- Es más complejo que copiar archivos.
+- En formatos ya comprimidos (Office, PDF, zip) casi no ahorra: un cambio pequeño altera casi todo el archivo. Le pasa igual a Git.
+
+**Revisar si** se versionan muchos documentos de Office grandes: existe una mejora posible (trocearlos por dentro), anotada en la sección 15 de la arquitectura.
+
+Explicación detallada con ejemplos: GUIA-CONCEPTOS.md, apartado 2.
+
+### D-21 — El historial guarda también la versión actual, por debajo de 50 MB · Decidido
+
+**Problema.** Si alguien modifica un archivo directamente en el Explorador, el programa sobrescribe el contenido antes de que Atmosphere se entere. La versión anterior ya no existe en ningún sitio y no se puede archivar.
+
+**Opciones.**
+1. Prohibir los cambios fuera de la app.
+2. Aceptar que los cambios hechos fuera no se versionan.
+3. Guardar por adelantado una copia de la versión actual.
+4. Lo mismo, pero solo para archivos por debajo de cierto tamaño.
+
+**Elegido y por qué.** La opción 4.
+- La 1 contradice D-02.
+- La 2 deja sin versionar justo el uso más natural: abrir un documento y guardarlo.
+- La 3 funciona, pero un documento de 1 GB ocuparía 2 GB.
+- La 4 protege lo habitual (textos, documentos, código) sin castigar los archivos enormes.
+
+Es lo mismo que hace Git: cada archivo está en la carpeta de trabajo y, además, comprimido dentro de `.git`.
+
+**Lo que cuesta.** Una copia comprimida de cada archivo de texto o documento. Y una regla que hay que recordar: por encima del umbral, solo están protegidos los cambios hechos a través de Atmosphere.
+
+**Revisar si** el umbral de 50 MB resulta corto o largo en el uso real. Es configurable por carpeta.
+
+### D-13 — Las fotos y archivos pesados no se versionan; si chocan, se pregunta · Decidido
+
+**Problema.** Qué hacer cuando llega una foto con el nombre de otra que ya existe pero con contenido distinto.
+
+**Opciones.**
+1. Tratarla como una versión nueva de la misma foto.
+2. Sustituir sin más.
+3. Preguntar.
+
+**Elegido y por qué.** La opción 3, por una observación sobre el uso real: una foto que "cambia" casi nunca es una edición. Suele ser otra foto distinta con el mismo nombre (`IMG_0001.jpg` de dos cámaras), o la misma foto con otro nombre. Versionarla mezclaría en un mismo historial dos fotos que no tienen nada que ver, y sustituirla en silencio puede hacer desaparecer una foto.
+
+Detalles que se decidieron con ella:
+- "Sustituir" manda la anterior a la papelera, por coherencia con D-07.
+- La respuesta viaja con la subida, para que funcione aunque el equipo de destino esté apagado.
+- Si al llegar la subida la situación ya no es la que vio el usuario, se conservan las dos.
+
+**Lo que cuesta.** Una pregunta más al subir. Para subidas de muchos archivos hay "aplicar a todos".
+
+### D-22 — Un asset o archivo grande sobrescrito en el Explorador no es recuperable · Decidido
+
+**Problema.** Consecuencia directa de D-13 y D-21: de esos archivos no hay copia anticipada.
+
+**Elegido y por qué.** Aceptarlo y dejarlo por escrito. La alternativa es duplicar las fotos y los vídeos, que es justo lo que más espacio ocupa y lo que el proyecto quiere evitar.
+
+**Lo que cuesta.** Es la única excepción a "nada se destruye". Queda el registro de que ocurrió, pero no el contenido.
+
+---
+
+## Parte 4 — Cómo se coordinan los equipos
+
+### D-04 — El anfitrión es la única autoridad; los demás proponen · Decidido
+
+**Problema.** Quién decide el resultado cuando varios equipos quieren cambiar la misma carpeta.
+
+**Opciones.**
+1. Cualquiera aplica cambios y luego se reconcilian.
+2. Solo el equipo que tiene los archivos aplica cambios; los demás se los piden.
+
+**Elegido y por qué.** La opción 2. Como los archivos están en un solo equipo (D-01), es el único que puede cambiarlos de verdad. Hacerlo además la única autoridad trae tres ventajas:
+
+- **Orden sin ambigüedad.** Un solo contador numera los cambios. No hace falta que los relojes de los equipos coincidan.
+- **Conflictos fáciles de detectar.** Una pregunta: "¿la versión sobre la que trabajaste sigue siendo la actual?".
+- **Seguridad en un solo punto.** Los permisos se comprueban donde están los datos. Da igual lo que haga el programa de otro equipo, aunque esté manipulado.
+
+**Lo que cuesta.** Los cambios de los demás no son definitivos hasta que el anfitrión los acepta, y si está apagado tienen que esperar (D-05).
+
+### D-05 — Se sincroniza el estado con un contador; los cambios de los miembros esperan en una bandeja de salida · Decidido
+
+**Problema.** Cómo se pone al día un equipo que ha estado apagado, y dónde esperan sus cambios si el anfitrión no está.
+
+**Opciones para ponerse al día.**
+1. Guardar para cada equipo la lista de operaciones que se perdió y reproducirla.
+2. Numerar los cambios y que cada equipo pida "todo lo posterior a mi número", recibiendo el estado final.
+
+**Elegido y por qué.** La opción 2.
+- Una lista de operaciones es frágil: si se pierde o se desordena una, el equipo queda con una imagen equivocada y no hay forma fácil de notarlo.
+- Con estado, no hay pasos intermedios. Si un archivo cambió diez veces, se recibe una vez, como quedó.
+- Se puede cortar y reanudar en cualquier punto, y recibir algo dos veces no hace daño.
+- No hay que guardar nada por cada equipo ausente: lo pendiente es una resta entre dos números.
+
+Se añade un identificador de "época" por si el anfitrión se restaura desde una copia antigua: sin él, los demás equipos creerían estar al día y perderían cambios en silencio.
+
+**Para los cambios de los miembros** sí hace falta guardar algo: su contenido nuevo no puede estar en otro sitio mientras el anfitrión está apagado. Cada petición lleva un identificador único para que, si se envía dos veces por un corte, se aplique una sola.
+
+**Lo que cuesta.** Un cambio pendiente de entregar existe solo en el equipo que lo hizo. Si ese equipo falla antes, se pierde.
+
+### D-19 — En un conflicto se guardan las dos versiones · Decidido
+
+**Problema.** Dos equipos modifican el mismo archivo sin saber el uno del otro.
+
+**Opciones.**
+1. Gana el último que llega.
+2. Fusionar automáticamente.
+3. Guardar ambas y avisar.
+
+**Elegido y por qué.** La opción 3.
+- "Gana el último" cambia el archivo sin avisar a nadie; el contenido no se pierde (está en el historial), pero nadie sabe que hay que ir a buscarlo.
+- Fusionar automáticamente solo es posible con texto, falla en casos difíciles y es impensable con un Excel.
+- Guardar las dos, con el conflicto a la vista en la carpeta, es lo único que no puede hacer daño.
+
+Regla añadida: si uno borra y otro modifica, gana la modificación.
+
+**Lo que cuesta.** El usuario tiene que resolver el conflicto a mano. Con un solo usuario habitual será raro.
+
+### D-15 — Sin aviso de "lo estoy editando" · Descartado por ahora
+
+**Problema.** Reducir conflictos en documentos que no se pueden fusionar.
+
+**Elegido y por qué.** No hacerlo. Con un usuario habitual los conflictos serán raros y D-19 ya los resuelve sin pérdida. Añadir bloqueos trae sus propios problemas (un equipo que se apaga con un archivo "bloqueado").
+
+**Revisar si** varias personas empiezan a editar los mismos documentos a menudo.
+
+### D-23 — Cada equipo guarda copia de los cambios que hace en otros · Decidido
+
+**Problema.** Se pidió que cada equipo conserve constancia de lo que cambia en otros y de lo que otros cambian en el suyo.
+
+**Opciones.** Guardar solo el registro (quién, qué, cuándo), que ya existe; o guardar también el contenido de los cambios enviados.
+
+**Propuesto y por qué.** Guardar también el contenido, con límite de tamaño y solo para archivos pequeños. Además de dejar constancia, da una segunda copia de lo último editado: si falla el disco del anfitrión, las ediciones recientes sobreviven en el equipo desde el que se hicieron.
+
+**Lo que cuesta.** Espacio en cada equipo, que va algo en contra de D-01. Por eso tiene límite.
+
+**Decidido:** el contenido. Las revisiones añadieron un motivo más: si el anfitrión se restaura desde una copia antigua, cada equipo puede ver qué cambios suyos se perdieron y reenviarlos.
+
+### D-20 — Para editar un archivo de otro equipo, carpeta de trabajo primero · Decidido
+
+**Problema.** Word solo abre archivos del propio disco. Cómo se edita un documento que vive en otro PC.
+
+**Opciones.**
+1. La app descarga el archivo a una carpeta local, lo abre y vigila cuándo se guarda.
+2. Integrarse con el sistema para que las carpetas remotas aparezcan en el Explorador como una unidad, igual que OneDrive.
+
+**Elegido y por qué.** Empezar por la 1 y dejar la 2 para después. La 2 es mucho más cómoda, pero usa mecanismos distintos en Windows, macOS e iOS: es casi un proyecto por plataforma. La 1 funciona igual en todas y permite tener el sistema completo antes.
+
+**Lo que cuesta.** Al principio hay que abrir los archivos desde la ventana de Atmosphere.
+
+### D-25 — Descarga independiente: llevarse una copia suelta · Decidido
+
+**Problema.** A veces no se quiere trabajar sobre la carpeta de otro equipo, sino tener una copia propia para hacer cambios libremente, sin versiones, sin pendientes y sin afectar al original.
+
+**Opciones.**
+1. No ofrecerlo: quien lo quiera, que abra los archivos uno a uno y los guarde en otro sitio.
+2. Una descarga que deja la copia vinculada al original (para poder "devolver" los cambios después).
+3. Una descarga totalmente desvinculada.
+
+**Elegido y por qué.** La opción 3. Es justo lo que se pidió: una copia sin control de versiones "ni nada". La opción 2 parece más potente, pero reintroduce por la puerta de atrás el problema que D-01 evita: dos copias vivas del mismo contenido que divergen y que alguien espera que se reconcilien. Una copia sin vínculo es fácil de entender: es tuya y ya está.
+
+Dos detalles que la hacen fiable:
+- La copia corresponde a un estado concreto de la carpeta, no a una mezcla de archivos de momentos distintos.
+- Queda anotada en el registro del equipo de origen, porque es contenido que sale de su control.
+
+**Lo que cuesta.**
+- Ocupa su tamaño completo en el equipo que descarga.
+- No hay vuelta automática: si luego se quieren devolver los cambios, se suben como archivos nuevos y nunca sobrescriben el original.
+
+### D-14 — Solo nombres de archivo válidos en todos los sistemas · Decidido
+
+**Problema.** Un Mac admite `informe: final?.txt`; Windows no puede crear ese archivo. En Windows, `Foto.jpg` y `foto.jpg` son el mismo archivo; en otros sistemas pueden ser dos.
+
+**Opciones.**
+1. Admitir lo que admita el equipo anfitrión y traducir los nombres al descargar en otro sistema.
+2. Admitir solo nombres válidos en todos.
+
+**Elegido y por qué.** La opción 2. Traducir nombres crea un problema peor: el mismo archivo se llama distinto según desde dónde se mire, y al subirlo de vuelta ya no se sabe cuál es. Con un conjunto común, un archivo se llama igual en todas partes. Si un nombre no vale, la app propone uno corregido.
+
+**Lo que cuesta.** Algún nombre que el sistema permitiría no se admite.
+
+---
+
+## Parte 5 — Seguridad
+
+### D-18 — Uso doméstico de alta confianza, sin rebajar la seguridad técnica · Decidido
+
+**Problema.** Cuánto debe desconfiar un equipo de otro. De ello depende cuánta maquinaria de permisos hace falta.
+
+**Elegido y por qué.** Los equipos emparejados son de la familia o de alta confianza, normalmente de una sola persona. Eso permite simplificar la gestión: permisos por carpeta compartida y no por subcarpeta, y límites de uso desactivados por defecto.
+
+Pero se separan dos cosas que suelen confundirse: confiar en las **personas** no es confiar en los **equipos** ni en la **red**. Un equipo de confianza puede estar infectado o ser robado, y en la red de casa hay televisores, enchufes inteligentes e invitados. Por eso el cifrado, la autenticación, la validación de todo lo que llega y la posibilidad de deshacer cualquier cambio no se relajan.
+
+**Revisar si** entran personas de menor confianza. Haría falta control más fino dentro de cada carpeta.
+
+### D-06 — Identidad por dispositivo con claves; emparejar tecleando un código · Decidido
+
+**Problema.** Cómo sabe un equipo que el otro es quien dice ser.
+
+**Opciones para la identidad.**
+1. Usuario y contraseña.
+2. Una contraseña compartida por toda la red.
+3. Un par de claves por dispositivo.
+
+**Elegido y por qué.** La opción 3.
+- Una contraseña se puede adivinar probando desde la red; una clave no.
+- No hay un secreto común que, si se filtra, lo comprometa todo.
+- Se puede retirar el acceso a un solo equipo (un portátil robado) sin tocar los demás.
+- Cada acción queda firmada, así que el registro demuestra qué equipo hizo qué.
+- Donde el equipo tiene chip de seguridad, la clave vive dentro y no se puede copiar.
+
+**Opciones para emparejar.**
+1. Comparar un código mostrado en las dos pantallas.
+2. Teclear en un equipo el código que muestra el otro.
+
+**Elegido y por qué.** La opción 2. Comparar se salta con facilidad (se pulsa "sí" sin mirar), y un código corto se puede forzar si el protocolo no se diseña con cuidado. Tecleándolo, el código pasa de verdad de un equipo al otro, nunca viaja por la red y quien intente interponerse tiene un solo intento.
+
+Se añadió pedir Windows Hello, Touch ID o la contraseña del sistema para emparejar, revocar y cambiar permisos: un equipo desatendido con la sesión abierta no debe poder dar acceso a un tercero.
+
+**Principio de fondo.** No inventar criptografía: se usan piezas estándar y ya probadas (TLS 1.3, un intercambio PAKE conocido). Lo propio es solo cómo se combinan, y eso se revisa en la fase 5.
+
+**Lo que cuesta.** Si un equipo se reinstala, pierde su identidad y hay que emparejarlo de nuevo (ver D-31).
+
+### D-08 — Protecciones: archivos protegidos, freno de cambios masivos, cuotas · Decidido
+
+**Problema.** Un equipo con permiso de escritura puede hacer mucho daño, por error o porque está infectado.
+
+**Elegido y por qué.** Tres mecanismos, cada uno contra un riesgo distinto:
+
+- **Archivos protegidos.** Hay cosas que no deberían borrarse sin que el dueño lo vea. Los borrados propuestos por otros equipos esperan su aprobación.
+- **Freno de cambios masivos.** El ransomware cifra todo lo que alcanza. Sin freno, un equipo infectado "actualizaría" todos los archivos del anfitrión con sus versiones cifradas. Si un equipo modifica o borra demasiado en poco tiempo, sus cambios quedan retenidos. Las versiones anteriores siguen intactas.
+- **Cuotas.** Para que un equipo no llene el disco de otro. Desactivadas por defecto en casa (D-18).
+
+**Lo que cuesta.** El freno puede saltar en usos legítimos (reorganizar una carpeta grande) y pedir una confirmación de más. Sus umbrales están por ajustar.
+
+### D-16 — Cifrado de disco del sistema, sin cifrado propio de la app · Decidido
+
+**Problema.** Proteger los datos guardados si alguien accede al disco.
+
+**Opciones.**
+1. Exigir el cifrado de disco del sistema (BitLocker, FileVault).
+2. Además, cifrar desde la app el historial, la caché y los cambios pendientes.
+
+**Elegido y por qué.** La opción 1. Como los archivos deben ser legibles en su carpeta (D-02), la versión actual de cada uno está en claro justo al lado del historial. Cifrar solo el historial protegería una parte de lo mismo que queda expuesto en la otra, y a cambio habría que gestionar claves: si se pierden, se pierde el historial.
+
+El cifrado de disco cubre el caso realista, que es el robo o la pérdida del equipo apagado. La app comprueba que está activo y avisa si no.
+
+**Lo que cuesta.** No protege de un programa malicioso que se ejecute con la sesión abierta. Ningún cifrado en reposo lo hace; para eso están D-08 y las copias externas.
+
+**Revisar si** aparece una carpeta con datos muy sensibles para la que se acepte renunciar al árbol legible.
+
+---
+
+## Parte 6 — Topología: P2P y nodo siempre encendido
+
+### D-09 — P2P primero; el nodo 24/7 queda pendiente pero previsto · Decidido
+
+**Problema.** Con solo PCs, un archivo está disponible únicamente mientras su anfitrión esté encendido.
+
+**Opciones.**
+1. Solo P2P.
+2. Exigir un equipo siempre encendido.
+3. P2P, con el nodo como opción futura.
+
+**Elegido y por qué.** La opción 3. Exigir un nodo obliga a comprar y mantener un equipo más para empezar. Pero ignorarlo ahora obligaría a rehacer el diseño después.
+
+La clave es que el nodo no es "otro modo de la aplicación": es un equipo más con un papel distinto en cada carpeta. Por eso se prepara desde ya lo que necesitará: papeles por carpeta en vez de dados por supuestos, peticiones firmadas por su autor (para que un intermediario las transporte sin poder falsificarlas) y una base de datos por carpeta (para que mover una carpeta de equipo sea mover unos archivos).
+
+**Lo que cuesta.** Algo de generalidad en el diseño que al principio no se usa.
+
+### D-17 — El nodo ve los archivos en claro, con condiciones · Decidido
+
+**Problema.** Si el nodo guarda carpetas, ¿puede leer su contenido?
+
+**Opciones.**
+1. Sí: funciona como un equipo más.
+2. No ("nodo ciego"): el contenido va cifrado y solo los PCs tienen la clave.
+
+**Elegido y por qué.** La opción 1, por sencillez: el nodo ciego exige cifrado por carpeta y renunciar al árbol legible en el nodo.
+
+Pero un equipo que reúne los datos de todos, está siempre encendido y nadie mira es el objetivo más valioso de la red. Por eso la decisión va condicionada a las medidas de la sección 5.2 de la arquitectura: elegir carpeta por carpeta qué va al nodo, que los demás equipos vigilen su estado y detecten si reescribe el pasado, y copia de seguridad externa obligatoria.
+
+**Lo que cuesta.** Si el nodo se ve comprometido, queda expuesto todo lo que aloja.
+
+**Revisar si** al llegar a la fase 6 ese riesgo no se acepta.
+
+---
+
+## Parte 7 — Tecnología
+
+### D-10 — Rust con Tauri 2 · Decidido
+
+**Problema.** Un mismo programa debe funcionar en Windows, macOS y, más adelante, iPhone.
+
+**Opciones.**
+1. Python: rápido de escribir, pero difícil de distribuir como app de escritorio e inviable en iPhone.
+2. Electron: una interfaz para todo el escritorio, pero pesado y sin iPhone.
+3. Go con Wails: sencillo y con Syncthing como referencia en el mismo lenguaje, pero el iPhone exige rehacer la interfaz aparte.
+4. Rust con Tauri 2: un núcleo para las tres plataformas y una interfaz común.
+
+**Elegido y por qué.** La opción 4.
+- Es la única que cubre iPhone sin duplicar trabajo.
+- Rust impide por diseño la clase de errores de memoria que causa buena parte de los fallos de seguridad en programas que aceptan conexiones de red, y la seguridad es la prioridad del proyecto.
+- No necesita instalar nada más en el equipo.
+
+**Lo que cuesta.** Rust es más difícil de aprender y se avanza más despacio al principio.
+
+**Revisar si** la fase 0 descubre que el soporte de iPhone no está maduro.
+
+### Decisiones técnicas sin número
+
+No están en el registro porque no se discutieron como alternativas, pero conviene saber por qué están ahí.
+
+| Elección | Por qué |
+|---|---|
+| **SQLite, una base de datos por carpeta compartida** | No necesita servidor ni administración. Y al ir una por carpeta, un fallo en una no afecta a las demás, y mover una carpeta a otro equipo es mover su archivo. |
+| **BLAKE3 como checksum** | Varias veces más rápido que SHA-256 en archivos grandes, y se calcula por bloques, que es como se guardan y se transfieren los archivos. Cada registro anota el algoritmo usado, por si hay que cambiarlo. |
+| **Tipo de archivo por contenido, no por extensión** | La extensión la pone cualquiera: un `.exe` renombrado a `.jpg` se saltaría las reglas. Se miran los primeros bytes. |
+| **Tres categorías (texto, binario, asset) en vez de dos** | Un `.docx` es técnicamente un binario pero cambia a menudo y conviene versionarlo; una foto no. Hacía falta distinguirlos. |
+| **Los diffs se calculan al pedirlos** | Guardarlos ocuparía espacio y obligaría a decidir de antemano entre qué versiones. Calcularlos es rápido y permite comparar dos versiones cualesquiera. |
+| **Todos los cambios pasan por una sola cola por carpeta** | Dos cambios simultáneos sobre el mismo archivo son una fuente clásica de corrupción. Con un único punto que aplica cambios de uno en uno, no pueden pisarse. |
+| **Se anota la intención antes de tocar el disco** | El disco y la base de datos no se actualizan en el mismo instante. Si se va la luz entre uno y otro, la nota permite terminar o deshacer al arrancar. |
+| **Vigilar la carpeta y, además, escanearla periódicamente** | Los avisos de cambio del sistema operativo se pueden perder. El escaneo los recupera. |
+| **Descubrimiento automático en la red, con alternativa manual** | Lo cómodo es que los equipos se encuentren solos, pero algunas redes lo impiden. |
+| **Permisos por carpeta compartida, no por archivo** | Más simple de entender y de comprobar. Si dos grupos de archivos necesitan accesos distintos, son dos carpetas. |
+| **Registro encadenado y firmado** | Cada entrada incluye el hash de la anterior, así que no se puede alterar ni borrar una sin que se note. La firma demuestra qué equipo la escribió. |
+| **Sin carpetas compartidas dentro de otras** | Habría dos autoridades sobre los mismos archivos, que es justo lo que D-04 evita. |
+
+---
+
+## Parte 8 — Lo que cambió con las revisiones externas (v0.7)
+
+Dos revisiones independientes (seguridad, y escalabilidad con resolución de dudas) encontraron fallos en el diseño. Estas son las decisiones que salieron de ellas y de vuestras respuestas. El estado de cada hallazgo está en `revisiones/SEGUIMIENTO.md`.
+
+### D-26 — Analizar la carpeta antes de compartirla · Decidido
+
+**Problema.** Al compartir una carpeta existente se comparte todo lo que hay dentro, también lo que no se recuerda que estaba.
+
+**Elegido y por qué.** Un análisis informativo antes de crear el espacio: inventario, archivos sensibles (claves, contraseñas, `.env`), enlaces que apuntan fuera, nombres problemáticos, ubicación dentro de carpetas de la nube, y en Windows un análisis con Microsoft Defender. Lo que más protege la privacidad no es buscar virus, sino no compartir por accidente una clave privada.
+
+**Lo que cuesta.** Unos segundos al crear un espacio. En macOS no hay análisis antivirus porque el sistema no ofrece una forma pública de pedirlo.
+
+### D-27 — Cada equipo valida lo que recibe, en los dos sentidos · Decidido
+
+**Problema.** El diseño solo protegía al anfitrión de los miembros. Como cada PC es a la vez anfitrión y miembro, un PC con un fallo o infectado podía escribir archivos fuera de sus carpetas en los demás.
+
+**Elegido y por qué.** El miembro aplica las mismas validaciones que el anfitrión a todo lo que le llega. No es desconfiar de la familia: es lo que evita que un fallo de programación o un dato corrupto escriba donde no debe.
+
+### D-28 — Sin bloqueo de ejecutables · Descartado por ahora
+
+**Problema.** Un archivo ejecutable subido desde un equipo infectado podría abrirse en otro.
+
+**Por qué no.** En este uso casi no hay ejecutables, y la vía que preocupa (alguien ajeno metiendo un `.exe` en la red) ya está cerrada: para escribir en un espacio hay que estar emparejado y tener permiso de escritura. Queda como posible mejora.
+
+### D-29 — Firma ligada al destino y registro en los dos lados · Decidido
+
+**Problema.** Una propuesta firmada no decía para qué equipo ni para qué archivo era, así que se podía reenviar a otro sitio. Y un anfitrión podía reescribir su propio log sin que nadie lo notara.
+
+**Elegido y por qué.** La firma cubre ahora el destino y un contador del autor, así que ni se reenvía ni se repite. Y, siguiendo vuestra idea de que cada uno es responsable de sus cambios, **los dos equipos anotan cada intercambio** y cada uno guarda un justificante firmado por el otro. Para manipular la historia habría que poner de acuerdo a los dos.
+
+**Lo que cuesta.** Algo más de espacio en los logs.
+
+### D-30 — Autenticación con tres claves por equipo · Decidido
+
+**Problema.** El emparejamiento estaba descrito a grandes rasgos, y la clave en el chip de seguridad no impedía que un programa malicioso con la sesión abierta diera acceso a un tercero.
+
+**Elegido y por qué.** Tres claves con usos separados:
+- **Identidad**, en el chip: es el equipo y no se puede copiar.
+- **Administración**, que exige Windows Hello o Touch ID: solo con ella se empareja, se revoca o se dan permisos. Un programa malicioso no puede usarla sin el usuario delante.
+- **Operación**, en memoria y renovada cada día: firma los cambios, porque firmar en el chip es demasiado lento para subir miles de fotos.
+
+El emparejamiento usa CPace (estándar) atado al canal cifrado, con confirmación en ambos sentidos. Sin contraseñas en ningún momento.
+
+**Lo que cuesta.** Más piezas que una sola clave. Lo que soporta de verdad el hardware se comprueba en la fase 0.
+
+### D-31 — Equipo reinstalado: identidad nueva y sustitución · Decidido
+
+**Problema.** La v0.6 prometía a la vez claves imposibles de copiar y una "copia de recuperación" de esas claves. Las dos cosas no pueden ser ciertas: quien robara la copia se haría pasar por el equipo.
+
+**Elegido y por qué.** Como describisteis: un equipo reinstalado se empareja de nuevo. Para no tener que rehacer los permisos a mano, desde otro equipo se indica "este equipo sustituye a PC2" y hereda sus permisos. Si se reinstala un anfitrión y su disco de datos sigue intacto, la app encuentra sus espacios y los **readopta**. No hay ninguna copia de claves que robar, y en casa siempre hay otro equipo a mano.
+
+**Lo que cuesta.** Si se pierden a la vez todos los equipos emparejados, hay que empezar de cero (los archivos siguen en los discos).
+
+### D-32 — Revocar avisa a los demás · Decidido
+
+**Problema.** Revocar un portátil robado en un equipo no afectaba a los demás, y uno apagado nunca se enteraba.
+
+**Elegido y por qué.** El equipo que revoca envía un aviso firmado que los demás se pasan entre sí al conectar. Quien lo recibe suspende al equipo señalado y pregunta al usuario. No revoca solo, para que un equipo comprometido no pueda echar a los demás con avisos falsos.
+
+### D-33 — El historial vive en el disco de la carpeta, en paquetes · Decidido
+
+**Problema.** El documento ponía el historial en la carpeta de la app (normalmente en `C:`) y a la vez exigía que estuviera en el mismo disco que la carpeta compartida. Además, guardar millones de bloques como archivos sueltos es lento en NTFS, y la papelera de fotos no tenía dónde vivir.
+
+**Elegido y por qué.** Todo lo de un espacio va en `<disco>\.atmosphere\`, con los bloques agrupados en paquetes grandes y una zona aparte para archivos enteros (papelera de fotos y archivos grandes). No se puede compartir un disco entero, para que esa carpeta no quede dentro del espacio. Los permisos, en cambio, se quedan en el equipo: llevarse el disco no se lleva los accesos.
+
+### D-34 — Reglas por espacio y plantilla para código · Decidido
+
+**Problema.** Una sola carpeta `node_modules` tiene cientos de miles de archivos que no tiene sentido versionar ni compartir.
+
+**Elegido y por qué.** Tres políticas por patrón (versionar, sin historial, excluir) y una plantilla que la app ofrece si detecta un proyecto de código. Se ofrece, no se impone.
+
+### D-35 — Solo discos NTFS y APFS · Decidido
+
+**Problema.** exFAT y FAT32 (memorias USB, algunos discos externos) no tienen permisos ni cifrado, y FAT32 no admite archivos de más de 4 GB.
+
+**Elegido y por qué.** Solo NTFS en Windows y APFS en macOS. Coherente con que la seguridad va primero.
+
+**Revisar si** se necesita compartir un disco externo formateado en exFAT.
+
+### D-36 — Autoguardado: una versión cada 10 minutos · Decidido
+
+**Problema.** Programas que guardan solos cada pocos segundos llenarían el historial de versiones casi idénticas, sobre todo en Office, donde cada versión ocupa casi el tamaño completo.
+
+**Elegido y por qué.** Para cambios hechos en disco, de las versiones de un mismo archivo dentro de 10 minutos solo se conserva la última. Desactivable por espacio. Lo que se cambia desde la app o desde otro equipo siempre crea versión.
+
+### D-37 — Solo en la red de casa · Decidido
+
+**Problema.** Un portátil en una cafetería anunciaría su presencia en una red ajena, y el identificador del anuncio permitiría seguirlo de red en red.
+
+**Elegido y por qué.** La app solo funciona en redes marcadas como casa, y el anuncio no lleva un identificador fijo: solo vuestros equipos se reconocen entre sí.
+
+### D-38 — Actualizaciones firmadas, única salida a Internet · Decidido
+
+**Problema.** La forma de actualizar la app no estaba diseñada, y es una vía clásica para colar código malicioso.
+
+**Elegido y por qué.** La única conexión a Internet de la app es comprobar actualizaciones, firmadas, sin aceptar versiones anteriores. La clave de firma se guarda fuera de línea.
+
+### D-39 — La puesta al día se muestra de golpe · Decidido
+
+**Problema.** Aplicando los cambios por lotes, un equipo podía mostrar durante un instante estados imposibles, como un archivo cuya carpeta aún no había llegado.
+
+**Elegido y por qué.** La puesta al día se monta aparte y se publica entera al terminar. Si se corta, se continúa sin que se vea nada a medias.
+
+### D-40 — Historia de dónde estaba cada archivo · Decidido
+
+**Problema.** Con el esquema anterior no se podía reconstruir cómo estaba una carpeta en el pasado: se sabía qué contenido tenía cada archivo, pero no dónde estaba ni cómo se llamaba.
+
+**Elegido y por qué.** Una tabla que guarda cada cambio de nombre y ubicación con el intervalo en que fue válido. Va desde la fase 1 porque añadirla después no recuperaría la historia ya perdida.
+
+### D-41 — El freno congela, no deja a medias · Decidido
+
+**Problema.** Si el freno de cambios masivos saltaba por cambios hechos en el disco, los miembros podían ver una mezcla de antes y después.
+
+**Elegido y por qué.** Los miembros siguen viendo el estado anterior a la ráfaga hasta que el propietario acepta o revierte.
+
+---
+
+## Parte 9 — Protocolo, archivos grandes, interfaz y forma de trabajo (v0.8)
+
+### D-35, D-36 y D-37 — Confirmadas
+
+Solo discos NTFS y APFS, una versión cada 10 minutos en el autoguardado y funcionamiento solo en la red de casa: confirmadas por los autores.
+
+### D-42 — TLS 1.3 sobre TCP, con varios flujos · Decidido
+
+**Problema.** Sobre qué transporte viajan los mensajes y los archivos.
+
+**Opciones.** TLS sobre TCP con varios flujos en una conexión, o QUIC.
+
+**Elegido y por qué.** TLS sobre TCP. Es lo más probado y lo más fácil de depurar; la identidad con claves en el chip se integra directamente con la librería TLS; y los routers y cortafuegos domésticos lo tratan sin sorpresas. Las ventajas de QUIC (flujos que no se esperan entre sí cuando se pierde un paquete, reconexión al cambiar de red) pesan en Internet; en una red local, donde casi no se pierden paquetes, apenas se notan. QUIC va sobre UDP, que algunas redes Wi-Fi tratan peor.
+
+El protocolo se define sobre "flujos" sin depender del transporte, así que cambiar a QUIC más adelante no tocaría los mensajes.
+
+**Lo que cuesta.** Si se pierde un paquete, todas las transferencias de esa conexión esperan un instante.
+
+**Revisar si** la prueba de la fase 0 muestra que las transferencias simultáneas se estorban de forma apreciable en Wi-Fi.
+
+### D-43 — Los archivos grandes se transfieren, con avisos · Decidido
+
+**Problema.** El umbral de 50 MB podía entenderse como un límite de tamaño.
+
+**Elegido y por qué.** No lo es: solo decide si se guarda la copia anticipada. Cualquier archivo se puede guardar, descargar y enviar (probado hasta 100 GB). Lo que se añade son avisos: tamaño y tiempo estimado antes de mover más de 1 GB, y una explicación, la primera vez, de que un archivo grande solo queda protegido si se cambia desde la app. En red local la velocidad acompaña, y las transferencias se reanudan si se cortan.
+
+### D-44 — Umbral del freno de cambios masivos · Decidido
+
+**Problema.** El freno necesita números: cuántos cambios en cuánto tiempo.
+
+**Elegido y por qué.** Más de 100 archivos borrados o modificados en 5 minutos por un mismo origen. El número es un ajuste de la app que se puede cambiar (con 0, el freno se desactiva). En el uso previsto no se modifican tantos archivos de golpe, así que un valor bajo protege sin molestar; quien reorganice mucho puede subirlo. La regla del porcentaje se ha quitado: un solo número es más fácil de entender y de ajustar.
+
+Como las versiones anteriores se conservan en cualquier caso, un umbral mal puesto cuesta molestias, no datos.
+
+### D-45 — Interfaz tipo explorador de archivos · Decidido
+
+**Problema.** Cómo se presenta la app.
+
+**Elegido y por qué.** Como un explorador de archivos: lista en el centro, menús arriba y panel de detalles a la derecha. Es un modelo que todo el mundo conoce, encaja con que los espacios son carpetas reales, y deja sitio previsto para lo que llega en fases posteriores. El detalle está en INTERFAZ.md.
+
+### D-46 — Desarrollo por historias comprobables y tablero · Decidido
+
+**Problema.** Las fases eran bloques grandes: difíciles de repartir, de probar y de medir.
+
+**Elegido y por qué.** 123 historias pequeñas, cada una con su comprobación desde la app, sus dependencias y sus referencias a la arquitectura. La primera historia de la fase 1 es la ventana vacía, para que siempre haya algo que abrir. Un tablero generado desde los propios archivos muestra el porcentaje de avance, así no puede desviarse de la realidad.
+
+**Lo que cuesta.** Mantener el estado de cada historia al día.
+
+---
+
+## Parte 10 — Lo que salió al definir la interfaz (v0.9)
+
+### D-47 — "Carpeta compartida" en la interfaz · Decidido
+
+**Problema.** La palabra "espacio" choca con "espacio libre" y "espacio ocupado", que también salen en pantalla.
+
+**Elegido y por qué.** El usuario ve "carpeta compartida". "Espacio" se queda como término del diseño y del código, donde hace falta una palabra corta y sin ambigüedad. Las historias del backlog usan las palabras de la interfaz.
+
+### D-48 — Segundo plano, con cierre por inactividad · Decidido
+
+**Problema.** Si la app solo trabaja con la ventana abierta, lo que se guarda desde Word con ella cerrada no se versiona al momento, y el equipo deja de ofrecer sus carpetas a los demás. Pero tampoco se quiere una app abierta para siempre sin motivo.
+
+**Elegido y por qué.** Cerrar la ventana deja la app en segundo plano y arranca con el equipo. Si pasa 5 minutos sin nada que hacer, avisa; a los 20, se cierra sola. Los tiempos se pueden cambiar y existe "no cerrar nunca". Mientras haya una transferencia, cambios en las carpetas u otro equipo conectado, no cuenta como inactiva.
+
+**Lo que cuesta.** Con la app cerrada por inactividad, las carpetas de ese equipo no están disponibles para los demás, y los cambios hechos en disco se recogen al volver a abrirla quedándose solo con el último estado. En un equipo que guarda carpetas que otros usan a diario, lo sensato es "no cerrar nunca".
+
+### D-49 — Búsqueda por nombre en la fase 1 · Decidido
+
+**Elegido y por qué.** Buscar por nombre es barato porque la lista de archivos ya está indexada, y sin ello un explorador se queda corto. No busca dentro del contenido.
+
+### D-50 — Deshacer · Decidido
+
+**Elegido y por qué.** Como ninguna acción destruye nada, deshacer es simplemente ejecutar la acción contraria. Cubre lo hecho desde la app en la sesión; los cambios hechos fuera se recuperan con el historial y la papelera.
+
+### D-51 — Abrir no crea copias; fotos y vídeos no se editan · Decidido
+
+**Problema.** Las copias de trabajo duplican espacio, y no tiene sentido tratar una foto o un `.iso` como algo que se edita.
+
+**Elegido y por qué.**
+- En el equipo que guarda la carpeta, "Abrir" lanza el archivo real, sin copia.
+- Fotos, vídeos, audio, imágenes de disco y comprimidos están o no están: no hay "Abrir para editar", ni versiones, ni cambios pendientes.
+- En otro equipo, lo descargado para abrir va a una caché temporal. La copia de trabajo de un documento existe solo mientras se edita y desaparece al entregar el cambio.
+
+**Lo que no se puede evitar.** Si un archivo cambia de contenido, los demás equipos tienen que enterarse de que cambió (su tamaño y su huella), porque si no descargarían algo distinto de lo que esperan. Eso es un dato pequeño en la lista, no una copia del archivo.
+
+### D-52 — Encontrar al equipo que muestra el código · Decidido
+
+**Problema.** La regla de no revelar nada a desconocidos impedía que el segundo equipo encontrase al primero para emparejarse.
+
+**Elegido y por qué.** Solo durante los 5 minutos de emparejamiento, el equipo se anuncia sin nombre ni identificador y enseña su dirección junto al código. El código se sigue tecleando a mano, que es lo que da la seguridad.
+
+### D-53 — Cuando el registro de otro equipo no cuadra · Decidido
+
+**Elegido y por qué.** La carpeta queda en solo lectura, se muestra en qué punto dejan de coincidir los dos registros y qué cambió, y el usuario elige seguir confiando o no. Puede ser manipulación, pero también una restauración mal hecha: por eso decide una persona viendo la diferencia.
+
+### D-54 — Reglas nuevas sobre lo que ya existía · Decidido
+
+**Elegido y por qué.** Al excluir una carpeta que ya estaba en la lista, sus archivos salen de la lista sin pasar por la papelera y conservan su historial; si se quita la regla, vuelven. Mandarlos a la papelera daría a entender que se han borrado, y no es así.
+
+### D-55 — Devolver una carpeta entera a una fecha, más adelante · Decidido
+
+**Elegido y por qué.** Fase 5. Mientras tanto se restauran archivos sueltos y lo borrado.
+
+---
+
+## Índice de decisiones
+
+| ID | Decisión | Estado | Parte |
+|---|---|---|---|
+| D-01 | Una sola copia, en un anfitrión | Decidido | 2 |
+| D-02 | Árbol legible e historial aparte | Decidido | 2 |
+| D-03 | Identificador propio por archivo | Decidido | 2 |
+| D-04 | El anfitrión es la única autoridad | Decidido | 4 |
+| D-05 | Sincronizar estado; bandeja de salida | Decidido | 4 |
+| D-06 | Claves por dispositivo; código tecleado | Decidido | 5 |
+| D-07 | Papelera; restaurar no reescribe | Decidido | 3 |
+| D-08 | Protecciones | Decidido | 5 |
+| D-09 | P2P primero; nodo previsto | Decidido | 6 |
+| D-10 | Rust con Tauri 2 | Decidido | 7 |
+| D-11 | Historial en el mismo disco | Decidido | 2 |
+| D-12 | Conservar todas las versiones | Decidido | 3 |
+| D-13 | Assets: preguntar al chocar | Decidido | 3 |
+| D-14 | Nombres válidos en todos los sistemas | Decidido | 4 |
+| D-15 | Aviso de "lo estoy editando" | Descartado | 4 |
+| D-16 | Cifrado de disco del sistema | Decidido | 5 |
+| D-17 | El nodo ve en claro | Decidido | 6 |
+| D-18 | Confianza doméstica | Decidido | 5 |
+| D-19 | Conflicto: guardar ambas | Decidido | 4 |
+| D-20 | Carpeta de trabajo | Decidido | 4 |
+| D-21 | Copia de la versión actual bajo 50 MB | Decidido | 3 |
+| D-22 | Assets sobrescritos en disco no recuperables | Decidido | 3 |
+| D-23 | Copia local de cambios propios | Decidido | 4 |
+| D-24 | Versiones por bloques | Decidido | 3 |
+| D-25 | Descarga independiente, sin vínculo | Decidido | 4 |
+| D-26 | Análisis al compartir | Decidido | 8 |
+| D-27 | Validación en los dos sentidos | Decidido | 8 |
+| D-28 | Bloqueo de ejecutables | Descartado | 8 |
+| D-29 | Firma con destino; registro bilateral | Decidido | 8 |
+| D-30 | Tres claves por equipo | Decidido | 8 |
+| D-31 | Sustitución de equipos reinstalados | Decidido | 8 |
+| D-32 | Aviso de revocación | Decidido | 8 |
+| D-33 | Historial en el disco, en paquetes | Decidido | 8 |
+| D-34 | Reglas por espacio | Decidido | 8 |
+| D-35 | Solo NTFS y APFS | Decidido | 8 |
+| D-36 | Autoguardado cada 10 min | Decidido | 8 |
+| D-37 | Solo en la red de casa | Decidido | 8 |
+| D-38 | Actualizaciones firmadas | Decidido | 8 |
+| D-39 | Puesta al día de golpe | Decidido | 8 |
+| D-40 | Historia de entradas | Decidido | 8 |
+| D-41 | El freno congela | Decidido | 8 |
+| D-42 | TLS sobre TCP con varios flujos | Decidido | 9 |
+| D-43 | Archivos grandes con avisos | Decidido | 9 |
+| D-44 | Umbral del freno (100, modificable) | Decidido | 9 |
+| D-45 | Interfaz tipo explorador | Decidido | 9 |
+| D-46 | Historias y tablero | Decidido | 9 |
+| D-47 | "Carpeta compartida" en la interfaz | Decidido | 10 |
+| D-48 | Segundo plano e inactividad | Decidido | 10 |
+| D-49 | Búsqueda por nombre | Decidido | 10 |
+| D-50 | Deshacer | Decidido | 10 |
+| D-51 | Abrir sin copias; assets no editables | Decidido | 10 |
+| D-52 | Descubrimiento al emparejar | Decidido | 10 |
+| D-53 | Registro que no cuadra | Decidido | 10 |
+| D-54 | Reglas sobre lo existente | Decidido | 10 |
+| D-55 | Restaurar una carpeta entera | Decidido | 10 |

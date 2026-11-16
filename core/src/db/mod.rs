@@ -1,0 +1,105 @@
+//! Apertura, creación y migración de las bases de datos SQLite.
+//!
+//! Hay tres clases de base (ver `docs/MODELO-DATOS.md`):
+//!
+//! - [`DbKind::Space`]: una por carpeta compartida, en el disco de la carpeta.
+//! - [`DbKind::Device`]: una por equipo.
+//! - [`DbKind::Replica`]: una por carpeta compartida de otro equipo.
+//!
+//! El esquema de cada una se crea a partir de `docs/esquema/*.sql`, que queda incrustado
+//! en el programa al compilar: el documento y el código no pueden desviarse.
+
+mod migrate;
+mod schema;
+
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::Connection;
+
+pub use migrate::{migrate, schema_version, Migration};
+
+/// Clase de base de datos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbKind {
+    /// `space.sqlite`: catálogo, versiones, historial y registro de una carpeta compartida.
+    Space,
+    /// `device.sqlite`: identidad, equipos emparejados, permisos y cambios pendientes.
+    Device,
+    /// `replicas/<id>.sqlite`: lista de archivos de una carpeta compartida de otro equipo.
+    Replica,
+}
+
+impl DbKind {
+    /// Migraciones de esta clase de base, de la más antigua a la más nueva.
+    pub fn migrations(self) -> &'static [Migration] {
+        match self {
+            DbKind::Space => schema::SPACE,
+            DbKind::Device => schema::DEVICE,
+            DbKind::Replica => schema::REPLICA,
+        }
+    }
+
+    /// Versión de esquema que crea esta versión del programa.
+    pub fn latest_version(self) -> u32 {
+        self.migrations().last().map_or(0, |m| m.version)
+    }
+}
+
+/// Errores al abrir o migrar una base de datos.
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    /// Error devuelto por SQLite.
+    #[error("error de SQLite: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+
+    /// La base la creó una versión más nueva del programa. No se toca.
+    #[error(
+        "la base de datos tiene el esquema {found} y esta versión de Atmosphere solo conoce \
+         hasta el {supported}; actualiza Atmosphere"
+    )]
+    TooNew {
+        /// Versión encontrada en la base.
+        found: u32,
+        /// Versión más alta que este programa sabe manejar.
+        supported: u32,
+    },
+
+    /// La lista de migraciones no es 1, 2, 3… Es un error de programación.
+    #[error("migraciones mal definidas: se esperaba la versión {expected} y aparece la {found}")]
+    BadMigrations {
+        /// Versión que tocaba.
+        expected: u32,
+        /// Versión declarada.
+        found: u32,
+    },
+}
+
+/// Abre la base de datos de `path`, la crea si no existe y la lleva a la última versión.
+pub fn open(path: &Path, kind: DbKind) -> Result<Connection, DbError> {
+    let mut conn = Connection::open(path)?;
+    configure(&conn)?;
+    migrate(&mut conn, kind.migrations())?;
+    Ok(conn)
+}
+
+/// Crea una base de datos en memoria con el esquema más reciente. Para pruebas.
+pub fn open_in_memory(kind: DbKind) -> Result<Connection, DbError> {
+    let mut conn = Connection::open_in_memory()?;
+    configure(&conn)?;
+    migrate(&mut conn, kind.migrations())?;
+    Ok(conn)
+}
+
+/// Ajustes de conexión. No se guardan en el archivo (salvo el modo WAL), así que se
+/// aplican cada vez que se abre.
+pub fn configure(conn: &Connection) -> Result<(), DbError> {
+    // WAL: los lectores no bloquean al escritor. En una base en memoria SQLite lo ignora.
+    conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
+        row.get::<_, String>(0)
+    })?;
+    // Sin esto SQLite no comprueba las claves foráneas.
+    conn.pragma_update(None, "foreign_keys", true)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    Ok(())
+}

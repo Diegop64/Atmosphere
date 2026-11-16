@@ -2,11 +2,13 @@
 
 | | |
 |---|---|
-| **Estado** | Borrador v0.5 — pendiente de revisión |
+| **Estado** | v0.9 |
 | **Fecha** | 2026-11-14 |
 | **Documento hermano** | [ARQUITECTURA.md](ARQUITECTURA.md) |
 
 Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de arquitectura.
+
+**Este documento da la visión por fases. El trabajo del día a día está en el [backlog](backlog/README.md):** 123 historias pequeñas con su comprobación, y un [tablero](backlog/TABLERO.md) con el porcentaje de avance. Si una fase y sus historias discrepan en el detalle, valen las historias.
 
 **Reglas del plan:**
 
@@ -35,6 +37,75 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 
 ---
 
+## Límites y objetivos de rendimiento
+
+Sustituyen al supuesto S-04. Proceden de la revisión de escalabilidad (ESC-24) y son **estimaciones** hasta que las pruebas de concepto de la fase 0 las confirmen o las corrijan; a partir de ahí son compromisos. Cada objetivo es un criterio de salida de la fase indicada, aunque no se repita en la lista de esa fase.
+
+**Equipos de referencia** (para que los objetivos sean comprobables):
+
+| Nombre | Configuración |
+|---|---|
+| **Escritorio de referencia (SSD)** | x86-64 de 4 núcleos o más (2020 o posterior), 16 GB de RAM, SSD SATA (~500 MB/s), Windows 11 con el antivirus del sistema activo; equivalente en un Mac con Apple Silicon |
+| **Escritorio de referencia (HDD)** | El anterior con el espacio en un disco mecánico de 7 200 rpm |
+| **Red de referencia** | Gigabit cableado; y Wi-Fi 5 GHz con ≥ 30 MB/s útiles |
+| **Nodo de referencia** | ARM64 de 4 núcleos, 4 GB de RAM, datos en SSD o HDD por USB 3 (ESC-22) |
+
+### Límites soportados
+
+"Soportado" significa probado en la fase indicada; por encima, la app avisa y no garantiza los objetivos.
+
+| Magnitud | Límite soportado | Objetivo de diseño (uso cómodo) | Origen | Se prueba en |
+|---|---|---|---|---|
+| Entradas activas por espacio | 1 000 000 | 100 000 | ESC-12, ESC-13 | Fase 5 |
+| Filas históricas por espacio (versiones + lápidas + historia de entradas) | 5 000 000 | — | ESC-06, ESC-24 | Fase 5 |
+| Tamaño de un archivo | 100 GB | — | ESC-16 | Fase 1 (local), fase 4 (subida) |
+| Umbral de archivo grande | 50 MB (configurable por espacio) | — | D-21 | Fase 0 |
+| Umbral de texto | 5 MB | — | 6.3 | Fase 0 |
+| Espacios por anfitrión | 32 | ≤ 10 | ESC-20 | Fase 5 |
+| Espacios remotos por miembro | 32 | ≤ 10 | ESC-12 | Fase 5 |
+| Miembros por espacio | 8 | ≤ 4 | S-03, ESC-14 | Fase 4 |
+| Dispositivos emparejados por dispositivo | 16 | — | S-03 | Fase 2 |
+| Réplica completa en iPhone | 100 000 entradas (por encima, catálogo perezoso) | — | ESC-21 | Fase 7 |
+| Ráfaga de cambios en disco | 200 000 cambios en 1 min, sin pérdida | — | ESC-24 (S-07) | Fase 1 |
+| Ritmo sostenido aplicado por el escritor | 100 operaciones/s en SSD | — | ESC-13 | Fase 3 |
+| Ruta relativa al espacio | 200 caracteres UTF-16; componente 255 **[V el de 255 como valor habitual]** | — | DUD-41 | Fase 1 |
+| Propuestas en la bandeja de un miembro | 10 000 por espacio; aviso con más de 5 GB de contenido pendiente | — | DUD-33 | Fase 4 |
+| Bloques (bajo el umbral) | Mín. 16 KB / media 64 KB / máx. 256 KB | — | ESC-04 | Fase 0 |
+| Bloques (sobre el umbral) y lista de hashes de contenido no troceado | Media 1 MiB | — | ESC-04, ESC-17 | Fase 0 |
+| Paquetes del almacén | 64-256 MB | — | ESC-04 | Fase 0 |
+| Caducidad de `staging` sin actividad | 7 días | — | ESC-17 | Fase 4 |
+| Transferencias simultáneas por miembro | 2-4 flujos; < 64 MB de búfer por transferencia | — | ESC-17 | Fase 3 |
+| Sistemas de archivos de un espacio | NTFS, APFS (ext4 en el nodo); no exFAT, FAT32 ni red | — | ESC-20 | Fase 1 |
+| Reserva de espacio libre | máx(5 % del volumen, 10 GB) | — | ESC-15, DUD-32 | Fase 1 |
+
+### Objetivos de rendimiento
+
+Cada uno es un criterio de salida en la fase indicada, medido en el equipo de referencia correspondiente.
+
+| Objetivo | Valor | Origen | Criterio de salida en |
+|---|---|---|---|
+| Tormenta: 50 000 archivos (1 GB) descomprimidos en un espacio | Catálogo al día < 3 min tras terminar la extracción (SSD); operación de interfaz durante la tormenta < 1 s (p95) | ESC-01, ESC-03 | Fase 1 |
+| Fase corta del escritor | < 50 ms por operación (p95) | ESC-03 | Fase 1 |
+| Indexación, fase A (solo metadatos) | 100 000 archivos navegables < 60 s | ESC-09 | Fase 1 |
+| Indexación, fase B | ≥ 70 % del caudal secuencial en archivos grandes; 50 000 archivos / 20 GB < 10 min (SSD); < 300 MB de memoria | ESC-09 | Fase 1 |
+| Escaneo completo sin cambios | 100 000 entradas < 10 s; 1 M < 2 min (SSD, caché caliente); < 200 MB de memoria | ESC-10 | Fase 1 (100 000), fase 5 (1 M) |
+| Pérdida de eventos | Tras 200 000 eventos, catálogo y disco coinciden sin esperar al escaneo periódico | ESC-10 | Fase 1 |
+| Viaje en el tiempo | Con 1 M de entradas y 5 M de cambios, listar una carpeta de 1 000 hijos en cualquier revisión < 200 ms | ESC-06 | Fase 1 (con 100 000 / 500 000), fase 5 (completo) |
+| Almacén con cambios pequeños | 19 versiones adicionales de un archivo de 40 MB con cambios de pocas líneas < 5 MB | DUD-03 | Fase 1 |
+| Metadatos por entrada | `space.sqlite` ≤ 1,6 GB con 1 M de entradas (con log e historia de entradas) | ESC-12 | Fase 5 |
+| Verificación del log | 1 M de entradas < 30 s | ESC-19 | Fase 5 |
+| Resincronización | 100 000 entradas < 15 s; 1 M < 3 min (Gigabit), con el anfitrión aplicando 100 operaciones/s y el WAL < 200 MB | ESC-13 | Fase 3 (100 000), fase 5 (1 M) |
+| Propagación de un cambio a un miembro conectado | < 2 s en LAN (p95) | ESC-14 | Fase 3 |
+| Puesta al día tras 1 000 cambios | < 5 s en LAN | 7.2, ESC-14 | Fase 3 |
+| Transferencia de archivos grandes | ≥ 80 % del caudal del enlace (≥ 1 GB); < 150 MB de memoria con 50 GB; una reanudación repite ≤ 4 MiB | ESC-17 | Fase 3 |
+| Transferencia de archivos pequeños | 10 000 archivos de 10 KB a ≥ 500 archivos/s (cableado) | ESC-17 | Fase 3 |
+| Aplicación de una propuesta sin contenido | < 1 s desde que llega hasta su confirmación (p95) | ESC-03 | Fase 4 |
+| Firma de propuestas | La firma no supera el 5 % del tiempo total al subir 5 000 fotos | ESC-02 | Fase 4 |
+| Nodo de referencia | La mitad del caudal de los objetivos de escritorio | ESC-22 | Fase 6 |
+| Pruebas con entradas aleatorias | 24 h de CPU por analizador sin caídas | DUD-39 | Fase 5 |
+
+---
+
 ## Fase 0 — Cimientos
 
 **Objetivo:** empezar a programar sin decisiones estructurales abiertas y sin sorpresas de plataforma.
@@ -50,7 +121,15 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
    - Claves ligadas al hardware: qué algoritmos admite el TPM de los equipos Windows y el Secure Enclave de los Mac, y cómo se usan desde Rust. Alternativa con el almacén seguro del sistema.
    - Librería PAKE (SPAKE2 o CPace) para Rust: mantenida, auditada y utilizable en iOS.
    - Compilar un "hola mundo" del framework elegido para Windows y macOS, y comprobar el estado real de su soporte de iOS.
-3. Montar el repositorio: estructura de módulos (arquitectura, sección 11), formato, linter, tests e integración continua para Windows.
+3. **Especificación escrita del protocolo** (SEC-38): mensajes, bytes exactos que se firman, máquinas de estado del emparejamiento y de la sincronización, y modelo de amenazas en las tres direcciones (red → equipo, miembro → anfitrión, anfitrión → miembro). Se revisa antes de programar la fase 2.
+4. Pruebas de concepto añadidas por las revisiones:
+   - Paquetes del almacén frente a un archivo por bloque en NTFS; tamaños de bloque (ESC-04).
+   - Coste de una firma en TPM y Secure Enclave, y clave de administración con Windows Hello y Touch ID (ESC-02, SEC-11, SEC-21).
+   - Librería CPace para Rust, mantenida y utilizable en iOS (SEC-03).
+   - TLS sobre TCP con flujos multiplexados (`D-42`).
+   - Tormenta de 50 000 archivos con lotes de 500 cambios (ESC-01).
+   - Análisis con Microsoft Defender lanzado desde la app (`D-26`).
+5. Montar el repositorio: estructura de módulos (arquitectura, sección 11), formato, linter, tests, auditoría de dependencias (`cargo audit`, `cargo deny`) e integración continua para Windows.
 4. Definir el formato del registro de decisiones (un archivo corto por decisión en `docs/decisiones/`).
 
 **Fuera de alcance:** cualquier funcionalidad de usuario.
@@ -60,7 +139,9 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 - [ ] Ninguna de las decisiones listadas sigue en estado Abierto o Propuesto.
 - [ ] Cada prueba de concepto tiene un resultado escrito: funciona, funciona con esta limitación, o no funciona y esta es la alternativa.
 - [ ] La integración continua compila y pasa un test vacío en Windows.
-- [ ] ARQUITECTURA.md actualizado a v0.2 con lo decidido.
+- [ ] La especificación del protocolo está escrita y revisada.
+- [ ] Las cifras de la tabla de límites y objetivos están confirmadas o corregidas con mediciones.
+- [ ] Los cinco documentos (arquitectura, decisiones, fases, guía y seguimiento) declaran la misma versión y una pasada de coherencia no encuentra contradicciones (SEC-37, DUD-40).
 
 ---
 
@@ -76,14 +157,18 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 2. **Indexación inicial** de una carpeta ya poblada: catálogo, hashes y versión 1 de cada archivo, con progreso y reanudable si se interrumpe.
 3. **Categorías** por contenido real: texto, binario, asset (arquitectura 6.3).
 4. **Cola de operaciones** con un único escritor y diario de intenciones (6.4).
-5. **Almacén por bloques** deduplicados y comprimidos (`D-24`), que guarda también la versión actual de texto y binarios por debajo del umbral (`D-21`).
-6. **Reconciliador**: vigilancia, escaneo periódico, ventana de estabilidad, guardados seguros de editores, detección de renombrados, exclusiones (6.5).
+5. **Almacén por bloques** en paquetes, en `<volumen>\.atmosphere\` (`D-24`, `D-33`), con zona de archivos enteros y campo `storage` por versión, que guarda también la versión actual de texto y binarios por debajo del umbral (`D-21`). Reserva de espacio libre.
+5b. **Historia de entradas** (`entry_revs`) para el viaje en el tiempo (`D-40`), y **carpetas** como entradas (arquitectura 6.10).
+5c. **Cola con lotes, prioridades y orden por archivo** (6.4.1), y comprobación del disco antes de sustituir (6.4).
+6. **Reconciliador**: vigilancia, escaneo periódico, ventana de estabilidad, guardados seguros de editores, detección de renombrados, exclusiones, **reglas por espacio con plantilla para código** (`D-34`), **autoguardado** (`D-36`), indexación en dos pasos y nombres no compartibles (6.5).
+6b. **Análisis al compartir una carpeta** (`D-26`, arquitectura 6.11).
+6c. Solo se admiten espacios en NTFS (y APFS en la fase 2); no se admite la raíz de un volumen (`D-33`, `D-35`).
 7. **Historial y diferencias**: lista de versiones de un archivo, diff de texto lado a lado, comparación de metadatos para binarios.
 8. **Restaurar** una versión anterior y **viaje en el tiempo**: ver el espacio en una revisión pasada y comparar dos revisiones (6.8).
 9. **Papelera**: borrar, ver, restaurar (6.6).
 9b. **Assets**: al añadir uno desde la app, pregunta de sustituir, conservar ambas u omitir, con "aplicar a todos" (6.9).
 10. **Entradas protegidas** y **freno de cambios masivos** para el origen `disco`, en modo aviso (6.7).
-11. **Log del espacio** encadenado por hash y firmado, con la identidad del dispositivo ya generada (9.5).
+11. **Log del espacio** encadenado por hash, con **puntos de control firmados** (9.5), con la identidad del dispositivo ya generada. Formato preparado para la purga futura (SEC-34).
 12. **Interfaz**: explorador de espacios, historial, visor de diferencias, papelera, registro de actividad y espacio ocupado por cada espacio (`H-22`).
 13. **Pantalla inicial de modo**: "P2P" y "Con nodo 24/7", esta última visible y marcada como pendiente (`D-09`). En esta fase no cambia el comportamiento.
 
@@ -93,7 +178,7 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 
 - [ ] Modificar un archivo de texto diez veces desde su editor crea diez versiones, y cada una se recupera con el hash correcto.
 - [ ] Guardar sin cambios no crea versión.
-- [ ] Veinte versiones de un archivo de texto de 100 MB con cambios pequeños ocupan en el almacén poco más que una sola.
+- [ ] Diecinueve versiones adicionales de un archivo de 40 MB con cambios de pocas líneas ocupan menos de 5 MB en el almacén (DUD-03).
 - [ ] Dañar un bloque del almacén se detecta al reconstruir, y solo afecta a las versiones que lo usan.
 - [ ] Un archivo de texto sobrescrito desde otro programa, con la app cerrada, conserva su versión anterior recuperable al volver a abrirla (`H-27`).
 - [ ] Añadir desde la app una foto distinta con un nombre ya usado pregunta; "sustituir" deja la anterior en la papelera y "conservar ambas" deja las dos.
@@ -101,7 +186,11 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 - [ ] Un documento por encima del umbral de archivo grande no se duplica en el almacén, y sigue creando versiones al cambiarlo desde la app.
 - [ ] Sobrescribir un asset desde el Explorador queda registrado en la actividad como sustitución no recuperable.
 - [ ] Renombrar y mover desde el Explorador conserva el historial (mismo `file_id`).
-- [ ] Borrar desde el Explorador envía a la papelera, y restaurar devuelve el archivo idéntico.
+- [ ] Borrar desde la app envía a la papelera, y restaurar devuelve el archivo idéntico. Borrar desde el Explorador un texto bajo el umbral se puede restaurar desde Atmosphere; un asset no, y así se indica (DUD-05).
+- [ ] Al compartir una carpeta con una clave `.ssh` y un enlace que apunta fuera, el análisis avisa de ambos; en Windows muestra el resultado de Defender.
+- [ ] Al compartir una carpeta con `node_modules`, se ofrece la plantilla y, aceptada, esas entradas no aparecen en el catálogo.
+- [ ] Un programa que guarda cada 10 segundos durante una hora deja como máximo 6 versiones.
+- [ ] Una propuesta simulada sobre un archivo editado en disco y aún no procesado no destruye la edición (DUD-38).
 - [ ] **Prueba de apagado:** matar el proceso en cada paso de una operación, en bucle automatizado; al arrancar, disco y catálogo coinciden siempre (`H-15`).
 - [ ] **Prueba de coherencia:** tras 10 000 operaciones aleatorias (crear, modificar, renombrar, mover, borrar, restaurar), un escaneo completo confirma que cada entrada del catálogo coincide con el disco y que cada versión es recuperable.
 - [ ] Sustituir un archivo abierto en otro programa no pierde datos y muestra el estado "en uso".
@@ -122,8 +211,10 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 
 1. **Portar el motor de la fase 1 a macOS**: rutas, vigilancia de carpetas, almacén de claves (Keychain), normalización Unicode de nombres.
 2. **Descubrimiento** por mDNS y conexión manual por dirección (`H-16`).
-3. **Emparejamiento** con código de un solo uso tecleado e intercambio PAKE; ventana de emparejamiento, caducidad e intentos limitados (9.2).
-3b. **Claves ligadas al hardware** donde exista, y **desbloqueo local** para emparejar, revocar y cambiar permisos.
+3. **Emparejamiento** según la especificación de la fase 0: código de 8 dígitos tecleado, CPace atado al canal TLS, confirmación en ambos sentidos, alias local (9.2).
+3b. **Tres claves por equipo** (identidad, administración con presencia, operación) y registros de pares firmados (`D-30`).
+3c. **Revocación con aviso firmado** y suspensión hasta confirmar (`D-32`); **sustitución de un equipo reinstalado** (`D-31`).
+3d. **Redes de casa** y mDNS sin identidad visible (`D-37`).
 4. **Transporte**: TLS 1.3 mutuo con claves fijadas (9.3).
 5. **Negociación** de versión de protocolo y capacidades, incluidos los roles soportados (`H-26`).
 6. **Gestión de dispositivos**: lista, nombre, estado de conexión, revocación.
@@ -141,7 +232,12 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 - [ ] Tres códigos erróneos cierran la ventana de emparejamiento; un código caducado o ya usado se rechaza.
 - [ ] Fuera de la ventana de emparejamiento, un equipo no responde a peticiones de emparejamiento.
 - [ ] El código no aparece en una captura del tráfico.
-- [ ] Emparejar, revocar y cambiar permisos piden el desbloqueo local.
+- [ ] Emparejar, revocar y cambiar permisos piden el desbloqueo local, y un registro de pares añadido a mano en la base de datos se ignora.
+- [ ] Un aviso de revocación llega a un tercer equipo que estaba apagado y lo suspende hasta confirmar.
+- [ ] Un equipo reinstalado sustituye al antiguo desde otro equipo emparejado; la identidad antigua deja de ser aceptada.
+- [ ] En una red no marcada como casa, la app no anuncia nada ni acepta conexiones.
+- [ ] Dos anuncios mDNS del mismo equipo separados una hora no se pueden enlazar sin el secreto de pareja.
+- [ ] Un par malicioso simulado no consigue emparejarse ni obtener información antes de autenticarse.
 - [ ] Tras revocar, la conexión se corta al momento y no se restablece.
 - [ ] Dos versiones de protocolo incompatibles se rechazan con un mensaje comprensible.
 - [ ] Una captura de tráfico no muestra nombres de archivos ni de espacios en claro.
@@ -157,13 +253,16 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 **Alcance:**
 
 1. **Compartir un espacio** con un dispositivo emparejado y asignarle permisos `ver` y `leer` (9.4).
-2. **Sincronización del catálogo** por `seq` y `epoch`: saludo, lotes, confirmación, resincronización completa y empuje en vivo (7.2).
+2. **Sincronización del catálogo** por `seq` y `epoch`: saludo, lotes montados aparte y publicados de una vez (`D-39`), puntos de control firmados y testigo, detección de retroceso, resincronización completa y empuje en vivo (7.2).
+2b. **Validación en el miembro** de todo lo recibido (INV-05, `D-27`).
+2c. **Registro bilateral con justificantes** (`D-29`).
 3. **Explorador de espacios remotos** en el miembro, con el estado de cada entrada.
 4. **Descarga bajo demanda** por bloques, verificada y reanudable (7.5).
 5. **Caché** con tamaño máximo, desalojo y **fijado sin conexión** (8.2).
 6. **Historial remoto**: ver versiones y diferencias de un archivo alojado en otro equipo.
 7. **Indicador de pendientes** en el anfitrión: qué miembros van por detrás y cuánto.
 8. **Registro de descargas** en el log del espacio.
+8b. **Descarga independiente** de una carpeta o archivo a un destino local, de la revisión actual o de una pasada, sin vínculo con el original (8.5, `D-25`).
 9. **Simulador de red** para tests: varios dispositivos en memoria, con cortes, retrasos y reinicios controlados.
 
 **Fuera de alcance:** cualquier cambio iniciado desde un miembro.
@@ -171,13 +270,20 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 **Criterios de salida:**
 
 - [ ] Un miembro apagado durante 1 000 cambios se pone al día al conectar y su réplica coincide con el catálogo del anfitrión.
-- [ ] Cortar la conexión en cualquier punto de la sincronización nunca deja la réplica en un estado que el anfitrión no haya tenido (INV-08), comprobado en el simulador con cortes aleatorios.
+- [ ] Cortar la conexión en cualquier punto de la sincronización nunca deja la réplica **visible** en un estado que el anfitrión no haya tenido (INV-08), comprobado en el simulador con cortes aleatorios.
+- [ ] Un anfitrión malicioso simulado que envía rutas con `..`, nombres inválidos, ciclos o tamaños falsos no consigue escribir nada fuera de las carpetas del miembro.
+- [ ] Un anfitrión que reescribe su log o retrocede su catálogo sin cambiar de época es detectado por el testigo del miembro.
+- [ ] Tras una descarga, los dos equipos tienen la entrada en su log y el justificante firmado del otro.
 - [ ] Recibir el mismo lote dos veces no cambia la réplica.
 - [ ] Restaurar el catálogo del anfitrión desde una copia antigua provoca resincronización completa en los miembros, sin cambios perdidos (`H-17`).
 - [ ] Una descarga interrumpida se reanuda desde donde quedó, y un bloque alterado se detecta y se rechaza (INV-09).
 - [ ] Un archivo que cambia en el anfitrión durante su descarga acaba descargado en su versión nueva, nunca en una mezcla.
 - [ ] Un dispositivo sin permiso sobre un espacio no recibe ni su existencia.
 - [ ] Con el anfitrión apagado, los archivos fijados se abren y los no descargados muestran "no disponible".
+- [ ] Una descarga independiente produce una carpeta idéntica al original en la revisión elegida (comparación de hashes), sin archivos añadidos por la app.
+- [ ] Modificar el original durante una descarga independiente no produce una copia mezclada.
+- [ ] Modificar la copia descargada no genera ningún cambio pendiente ni tráfico hacia el anfitrión.
+- [ ] La exportación aparece en el log del anfitrión, y un equipo sin permiso `leer` no puede hacerla.
 - [ ] El caso de tres equipos funciona: un espacio visible solo para PC2 y otro visible para PC2 y PC3.
 
 **Riesgos:** tamaño de la réplica con catálogos grandes; gestión del espacio de la caché.
@@ -193,7 +299,8 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 1. Permisos `escribir`, `organizar`, `borrar` y `restaurar`.
 2. **Bandeja de salida** con todos sus estados, dependencias entre propuestas y reintentos (7.3).
 3. **Subida** de contenido al área de preparación del anfitrión, verificada.
-4. **Aplicación de propuestas** en la cola del anfitrión, con idempotencia por `op_id` (INV-07).
+4. **Aplicación de propuestas** con los campos completos de 7.3 (destino firmado, contador del autor, `file_id` asignado por el anfitrión), idempotencia por autor y `op_id` (INV-07), autorización antes de la subida, estados "retenida" y "rechazada", y rehacer propuestas tras un cambio de época.
+4b. **Permisos por efecto** (9.4, SEC-12).
 5. **Conflictos** según la tabla de 7.4: copia en conflicto, comparación a tres bandas para texto.
 6. **Carpeta de trabajo**: abrir un archivo remoto, editarlo con su programa y generar la propuesta al guardar (8.3).
 7. **Protecciones para miembros**: entradas protegidas con bandeja de aprobaciones, freno de cambios masivos con cuarentena, cuotas y límite de ritmo (6.7).
@@ -207,6 +314,8 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 - [ ] Un miembro sube una foto que colisiona, con el anfitrión apagado: su respuesta se aplica al entregarse, y si el anfitrión cambió entretanto se conservan ambas.
 - [ ] Un miembro modifica, renombra y borra con el anfitrión apagado; al encenderlo todo se aplica en orden y la bandeja queda vacía.
 - [ ] Perder la confirmación de una propuesta y reenviarla no la aplica dos veces.
+- [ ] Una propuesta firmada para un anfitrión o espacio, reenviada a otro, se rechaza; una propuesta repetida con un contador ya visto se rechaza.
+- [ ] Tras restaurar el anfitrión desde una copia antigua, el miembro ve qué cambios suyos se perdieron y puede reenviarlos desde su archivo de enviados.
 - [ ] Dos miembros modifican el mismo archivo sin conexión: se conservan ambos contenidos y ambos autores reciben aviso.
 - [ ] Borrar un archivo que otro modificó entretanto no lo borra.
 - [ ] Un miembro sin el permiso necesario es rechazado **por el anfitrión**, aunque su interfaz esté manipulada (cliente de prueba que envía propuestas sin permiso).
@@ -226,20 +335,21 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 
 **Alcance:**
 
-1. **Copia de recuperación**: exportar e importar identidad del dispositivo y catálogos (`H-23`).
+1. **Readopción de espacios** por un anfitrión reinstalado con el disco de datos intacto (`D-31`).
+1b. **Purga** con definición precisa (SEC-34).
 2. **Guía y comprobación de copias de seguridad externas** de espacios y almacenes (`H-03`).
 3. **Verificación de integridad** periódica: recalcular hashes del almacén y del árbol, y avisar de corrupción.
 4. **Herramienta de verificación de logs** accesible desde la interfaz.
 5. **Comprobación del cifrado de disco** del sistema con aviso visible si falta, y permisos restringidos de la carpeta de datos de la app (9.6, `D-16`).
 6. **Pruebas de fallo**: disco lleno, permisos denegados, base de datos dañada, reloj del sistema cambiado, cortes de red en cada mensaje del protocolo.
-7. **Revisión de seguridad** del protocolo y del manejo de entradas no confiables; pruebas con entradas aleatorias sobre el analizador de mensajes.
+7. **Revisión de seguridad de la implementación** (la del diseño del protocolo ya se hizo en la fase 0); pruebas con entradas aleatorias sobre cada analizador, empezadas en la fase en que nace cada uno.
 8. **Rendimiento** con espacios grandes (`S-04`) y transferencia de solo los bloques modificados si las medidas lo justifican.
 9. **Migraciones** de esquema y de protocolo probadas entre versiones.
-10. **Instaladores** firmados para Windows y macOS, y actualización de la app.
+10. **Instaladores** firmados para Windows y macOS, y **actualización** firmada con rechazo de versiones anteriores (`D-38`, arquitectura 9.9).
 
 **Criterios de salida:**
 
-- [ ] Un equipo reinstalado recupera su identidad y sus espacios desde la copia de recuperación, y sus miembros lo reconocen.
+- [ ] Un anfitrión reinstalado readopta sus espacios con época nueva; los miembros, tras confirmar la sustitución, resincronizan y rehacen sus propuestas sin perder ninguna.
 - [ ] Un bit alterado en un objeto del almacén se detecta en la verificación.
 - [ ] Ninguna prueba de fallo produce pérdida de contenido ni un estado del que no se salga solo.
 - [ ] Las pruebas con entradas aleatorias no encuentran caídas tras un tiempo de ejecución acordado.
@@ -292,3 +402,7 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 | 0.3 | 2026-11-14 | Retirado el bloqueo voluntario (D-15). Cifrado en reposo según D-16. Fase 6 condicionada a las medidas de seguridad del nodo (arquitectura 5.2). |
 | 0.4 | 2026-11-14 | Emparejamiento con código tecleado y PAKE, claves ligadas al hardware y desbloqueo local, con sus pruebas de concepto y criterios. Umbral de archivo grande. Archivo de enviados condicionado a D-23. |
 | 0.5 | 2026-11-14 | Almacén por bloques (D-24): prueba de concepto, alcance y criterios de salida. |
+| 0.6 | 2026-11-14 | Descarga independiente (D-25) en la fase 3. |
+| 0.7 | 2026-11-14 | Tabla de límites y objetivos de rendimiento. Especificación del protocolo en la fase 0. Trabajo y criterios nuevos de las revisiones en las fases 0 a 5. Copia de recuperación sustituida por readopción. |
+| 0.8 | 2026-11-15 | El detalle de cada fase pasa al backlog de historias. Transporte decidido (D-42). |
+| 0.9 | 2026-11-15 | 12 historias nuevas (búsqueda, segundo plano, inactividad, deshacer, accesibilidad, ayuda, registro que no cuadra, restaurar una carpeta entera). En la interfaz, "espacio" se llama "carpeta compartida". |

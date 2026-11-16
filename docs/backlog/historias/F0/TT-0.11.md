@@ -1,0 +1,30 @@
+---
+id: TT-0.11
+titulo: Confirmar límites, objetivos y parámetros con mediciones
+fase: 0
+epica: E0.1 Cimientos técnicos
+tamano: M
+estado: pendiente
+depende_de: [TT-0.04, TT-0.05]
+vistas: []
+avisos: []
+---
+
+# TT-0.11 — Confirmar límites, objetivos y parámetros con mediciones
+
+**Como** equipo de desarrollo, **quiero** sustituir por valores medidos las estimaciones de la tabla de límites y los parámetros abiertos, **para** que los criterios de las fases siguientes sean compromisos reales.
+
+## Cómo se comprueba
+
+- [ ] Cada fila de la tabla de límites y objetivos está confirmada o corregida.
+- [ ] Quedan fijados el umbral de archivo grande, el de texto, la ventana de autoguardado y el umbral del freno.
+- [ ] Se mide la tormenta de 50 000 archivos con lotes de 500 cambios.
+
+## Referencias
+
+- FASES: límites y objetivos · D-21, D-36, D-44 · ESC-01, ESC-24
+- Depende de: TT-0.04, TT-0.05
+
+## Notas de desarrollo
+
+_Espacio para decisiones, dudas y enlaces al código durante el trabajo._

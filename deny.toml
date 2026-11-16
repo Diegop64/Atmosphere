@@ -1,0 +1,44 @@
+# Política de dependencias. Se comprueba con `cargo deny check` en cada cambio.
+
+[graph]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+]
+
+[advisories]
+# Cualquier dependencia con una vulnerabilidad conocida, o sin mantenimiento, hace fallar la comprobación.
+yanked = "deny"
+unmaintained = "all"
+ignore = []
+
+[licenses]
+# Licencias permitidas. Añadir una nueva es una decisión consciente, no un trámite.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Los módulos propios no se publican y no declaran licencia.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Solo se admite código del registro oficial. Nada de repositorios git ni registros alternativos.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

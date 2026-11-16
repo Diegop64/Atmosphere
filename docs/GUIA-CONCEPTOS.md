@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Para qué sirve** | Explicar con ejemplos las ideas del diseño que cuestan más de ver. No decide nada: lo que manda es [ARQUITECTURA.md](ARQUITECTURA.md). |
-| **Corresponde a** | Arquitectura v0.5 |
+| **Corresponde a** | Arquitectura v0.9. En pantalla, un "espacio" se llama "carpeta compartida". |
 | **Fecha** | 2026-11-14 |
 
 Cada apartado termina con la sección de la arquitectura donde está la versión formal.
@@ -17,6 +17,8 @@ Cada apartado termina con la sección de la arquitectura donde está la versión
 5. Qué pasa cuando dos equipos tocan lo mismo
 6. Por qué se empareja tecleando un código
 7. Qué se puede perder y qué no
+8. Qué es el freno de seguridad
+9. Qué pasa al cerrar la ventana
 
 ---
 
@@ -345,3 +347,55 @@ Una vez emparejados, cada equipo guarda la clave pública del otro y ya no hacen
 La conclusión práctica: **Atmosphere protege de errores y de cambios no deseados, no de la rotura de un disco.** La copia de seguridad externa del equipo anfitrión no es opcional.
 
 > Arquitectura: secciones 6.5, 6.6, 9.1 y hallazgo H-03.
+
+---
+
+## 8. Qué es el freno de seguridad
+
+Un programa malicioso de tipo *ransomware* cifra todos los archivos que encuentra para pedir un rescate. Desde fuera, eso se ve como **muchísimos archivos modificados o borrados en muy poco tiempo**. Un error humano grave (borrar la carpeta equivocada) se ve igual.
+
+El freno vigila eso: si en 5 minutos se borran o modifican más de **100** archivos de una carpeta compartida, Atmosphere avisa.
+
+```
+Uso normal:      guardas un documento, renombras tres fotos…        → no pasa nada
+Algo raro:       150 archivos borrados en un minuto                 → salta el freno
+```
+
+Qué ofrece cuando salta:
+
+- **En tu propio equipo:** te enseña qué ha cambiado y te deja **restaurar lo eliminado** de una vez.
+- **Si los cambios vienen de otro equipo** (fase 4): además deja de aceptar más cambios de ese equipo hasta que lo revises, y permite **deshacerlos todos**, también las modificaciones.
+
+Tres cosas que conviene saber:
+
+- **Añadir archivos no cuenta.** Copiar 500 fotos nuevas no lo dispara.
+- **El número se puede cambiar** en los ajustes de la app. Si alguna vez reorganizas mucho, lo subes; con 0 se desactiva.
+- **Aunque no saltara, no se pierde nada:** las versiones anteriores de los textos y documentos siguen guardadas. El freno sirve para enterarse pronto y recuperar de una vez, no archivo por archivo.
+
+> Arquitectura: sección 6.7. Decisiones D-08 y D-44.
+
+---
+
+## 9. Qué pasa al cerrar la ventana
+
+Cerrar la ventana **no** cierra Atmosphere: se queda trabajando, con un icono junto al reloj. Hace falta por dos motivos.
+
+```
+Con Atmosphere en marcha:   guardas informe.md cinco veces     → cinco versiones
+Con Atmosphere cerrada:     guardas informe.md cinco veces     → al abrirla, una sola versión (el último estado)
+```
+
+Y un equipo con Atmosphere cerrada no ofrece sus carpetas compartidas a los demás: los otros equipos lo ven como apagado.
+
+Para que no se quede abierta sin motivo:
+
+| Tiempo sin nada que hacer | Qué ocurre |
+|---|---|
+| 5 minutos | Aviso: "se cerrará en 15 minutos", con **Seguir abierta** y **Cerrar ahora** |
+| 20 minutos | Se cierra sola |
+
+"Sin nada que hacer" quiere decir: ventana cerrada, ninguna transferencia, ningún archivo cambiando y ningún otro equipo conectado. Mientras otro equipo esté usando una carpeta de este, no se cierra.
+
+Los dos tiempos se pueden cambiar, y existe **"no cerrar nunca"**, que es lo recomendable en el equipo que guarda las carpetas que usan los demás.
+
+> Arquitectura: sección 6.13. Decisión D-48.
