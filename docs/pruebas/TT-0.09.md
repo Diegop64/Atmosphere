@@ -1,6 +1,6 @@
 # TT-0.09 — Análisis de una carpeta con Microsoft Defender
 
-**Estado:** funciona. Comprobado en Windows el 2026-11-16: carpeta limpia sin detecciones, EICAR detectado con amenaza y archivo, sin permisos de administrador.
+**Estado:** funciona. Hecha (2026-11-16). Comprobado en Windows el 2026-11-16: carpeta limpia sin detecciones, EICAR detectado con amenaza y archivo, sin permisos de administrador.
 
 **Equipo de la prueba:** PC de sobremesa con placa Gigabyte B650 EAGLE AX, Windows 11 Pro N (10.0.26200). Microsoft Defender 4.18.26100.4 en modo Normal, único antivirus registrado.
 

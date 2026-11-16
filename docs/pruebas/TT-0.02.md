@@ -1,6 +1,6 @@
 # TT-0.02 — Ventana Tauri 2 que habla con el núcleo
 
-**Estado:** funciona en Windows (2026-11-16) y en Linux: la ventana muestra los datos del núcleo y cambia al cambiar el dato en Rust. Queda pendiente medir el arranque con la versión `--release`; macOS e iPhone son el set G.
+**Estado:** funciona en Windows (2026-11-16) y en Linux: la ventana muestra los datos del núcleo y cambia al cambiar el dato en Rust. La parte de Windows (set B) está completa; macOS e iPhone son el set G.
 
 **Equipo de la prueba:** entorno Linux de la sesión (Ubuntu 24.04, WebKitGTK 2.52, pantalla virtual), Rust 1.97.0, Tauri 2.12.5. En Windows: PC de sobremesa con placa Gigabyte B650 EAGLE AX, Windows 11 Pro N (10.0.26200), WebView2 157.0.4341.46.
 
@@ -38,7 +38,7 @@ Windows 10 y 11 traen WebView2; si faltara, la app no abre ventana y el error lo
 | La ventana muestra el dato del núcleo | Sí (captura comprobada) | Sí: versión de la app, SQLite 3.54.1 y versión 1 en las tres bases |
 | Cambiar el dato en Rust cambia la ventana | — | Sí: con `version_app: "prueba"` la ventana muestra "prueba" |
 | Tamaño del ejecutable `--release` | — | 10,02 MB |
-| Arranque hasta la primera respuesta | 956 ms (depuración, pantalla virtual sin aceleración: no es representativo) | 286 ms con la versión de depuración (`cargo run`). Sin medir con `--release` |
+| Arranque hasta la primera respuesta | 956 ms (depuración, pantalla virtual sin aceleración: no es representativo) | **Versión `--release`, cinco aperturas seguidas: 280, 320, 320, 220 y 260 ms (media 280 ms).** Depuración (`cargo run`): 286 ms. El arranque en frío (primera tras reiniciar) no se ha medido. |
 | Dependencias que añade Tauri para Windows | 270 paquetes en el árbol de `atmosphere-app` | — |
 
 ## Limitaciones encontradas
@@ -57,5 +57,5 @@ Nada en la arquitectura. Cambia la política de dependencias (licencias y dos av
 
 ## Pendiente
 
-- Windows: medir el arranque con `target\release\atmosphere.exe`, en caliente (varias veces seguidas) y en frío (lo primero tras reiniciar). Los milisegundos se leen en la última fila de la ventana.
+- Opcional: el arranque en frío (primera apertura tras reiniciar el equipo).
 - macOS e iPhone: set G.

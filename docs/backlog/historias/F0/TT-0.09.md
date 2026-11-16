@@ -4,7 +4,7 @@ titulo: Prueba de concepto: análisis con Microsoft Defender desde la app
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: S
-estado: en_revision
+estado: hecha
 depende_de: []
 vistas: []
 avisos: []

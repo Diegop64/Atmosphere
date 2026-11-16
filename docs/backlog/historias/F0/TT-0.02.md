@@ -26,4 +26,4 @@ avisos: []
 
 ## Notas de desarrollo
 
-- 2026-11-16, set B: app mínima en `app/` (Tauri 2.12.5, comando `cmd_info_nucleo`). Funciona en Linux y en Windows (comprobado el 2026-11-16; falta medir el arranque con `--release`). macOS e iPhone en el set G. Resultado: [docs/pruebas/TT-0.02.md](../../../pruebas/TT-0.02.md).
+- 2026-11-16, set B: app mínima en `app/` (Tauri 2.12.5, comando `cmd_info_nucleo`). Funciona en Linux y en Windows (comprobado el 2026-11-16; arranque `--release` en caliente: 220-320 ms, media 280 ms; ejecutable de 10 MB). La parte de Windows está completa; la historia sigue abierta hasta macOS e iPhone (set G). Resultado: [docs/pruebas/TT-0.02.md](../../../pruebas/TT-0.02.md).

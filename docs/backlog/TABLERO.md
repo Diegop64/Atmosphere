@@ -5,13 +5,13 @@ Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.
 
 ## Avance global: 3 %
 
-`█░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 7 de 232 puntos · 4 de 123 historias
+`█░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 8 de 232 puntos · 5 de 123 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
-| 0 · Cimientos | 13 | 4 | 7/26 | `█████░░░░░░░░░░░░░░░` 27 % |
+| 0 · Cimientos | 13 | 5 | 8/26 | `██████░░░░░░░░░░░░░░` 31 % |
 | 1 · Motor local (Windows) | 53 | 0 | 0/95 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 2 · Identidad y enlace | 13 | 0 | 0/24 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -24,7 +24,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
-| E0.1 Cimientos técnicos | 13 | 4 | `███░░░░░░░` 27 % |
+| E0.1 Cimientos técnicos | 13 | 5 | `███░░░░░░░` 31 % |
 | E1.1 Esqueleto de la app | 9 | 0 | `░░░░░░░░░░` 0 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 0 | `░░░░░░░░░░` 0 % |
 | E1.3 Versiones | 10 | 0 | `░░░░░░░░░░` 0 % |
@@ -53,9 +53,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 
 ## En revisión
 
-| Historia | Título | Tamaño | Épica |
-|---|---|---|---|
-| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | S | E0.1 Cimientos técnicos |
+Ninguna.
 
 ## Bloqueadas
 
@@ -86,7 +84,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 6. [ ] [TT-0.06](historias/F0/TT-0.06.md) Prueba de concepto: claves en el chip de seguridad y presencia del usuario (L)
 7. [ ] [TT-0.07](historias/F0/TT-0.07.md) Prueba de concepto: emparejamiento CPace (M)
 8. [ ] [TT-0.08](historias/F0/TT-0.08.md) Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados (M)
-9. [ ] [TT-0.09](historias/F0/TT-0.09.md) Prueba de concepto: análisis con Microsoft Defender desde la app (S)
+9. [x] [TT-0.09](historias/F0/TT-0.09.md) Prueba de concepto: análisis con Microsoft Defender desde la app (S)
 10. [ ] [TT-0.10](historias/F0/TT-0.10.md) Especificación del protocolo, escrita y revisada (L)
 11. [ ] [TT-0.11](historias/F0/TT-0.11.md) Confirmar límites, objetivos y parámetros con mediciones (M)
 12. [x] [TT-0.12](historias/F0/TT-0.12.md) Esquema de datos v1 y sistema de migraciones (M)
@@ -339,7 +337,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | 0 | L | Pendiente | — |
 | [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | 0 | M | Pendiente | — |
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Pendiente | — |
-| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | En revisión | — |
+| [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | Hecha | — |
 | [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | 0 | L | Pendiente | TT-0.06, TT-0.07, TT-0.08 |
 | [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | 0 | M | Pendiente | TT-0.04, TT-0.05 |
 | [TT-0.12](historias/F0/TT-0.12.md) | Esquema de datos v1 y sistema de migraciones | 0 | M | Hecha | TT-0.01 |
