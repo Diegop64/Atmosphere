@@ -250,7 +250,8 @@ if (-not $SoloLargas) {
     Paso "Clippy"         "cargo" @("clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
     Paso "Tests rápidos"  "cargo" @("test", "--workspace")
     Paso "cargo deny"     "cargo" @("deny", "check")
-    Paso "cargo audit"    "cargo" @("audit")
+    # Igual que la integración continua: los avisos (sin mantenimiento, etc.) también fallan.
+    Paso "cargo audit"    "cargo" @("audit", "--deny", "warnings")
 }
 
 if ($Modo -eq "Completas") {

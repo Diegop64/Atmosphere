@@ -22,6 +22,10 @@ ignore = [
     # Revisar al subir de Tauri: si dejan de aparecer, quitar estas líneas.
     { id = "RUSTSEC-2024-0370", reason = "proc-macro-error sin mantenimiento; solo en Linux, vía glib-macros (set B, TT-0.02)" },
     { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter; solo en Linux, vía gtk (set B, TT-0.02)" },
+    # chrono, marcado sin mantenimiento el 2026-11-18 (no es una vulnerabilidad y no hay
+    # versión que lo corrija). Llega solo a través de Tauri: tauri-utils → serde_with →
+    # chrono. Atmosphere no lo usa directamente. Revisar al subir de Tauri.
+    { id = "RUSTSEC-2026-0543", reason = "chrono sin mantenimiento; solo vía Tauri (tauri-utils → serde_with)" },
 ]
 
 [licenses]

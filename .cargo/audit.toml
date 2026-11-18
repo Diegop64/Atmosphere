@@ -5,4 +5,5 @@
 ignore = [
     "RUSTSEC-2024-0370",  # proc-macro-error: solo Linux, vía gtk-rs (Tauri)
     "RUSTSEC-2024-0429",  # glib 0.18: solo Linux, vía gtk-rs (Tauri)
+    "RUSTSEC-2026-0543",  # chrono sin mantenimiento: solo vía Tauri (tauri-utils → serde_with)
 ]
