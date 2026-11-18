@@ -63,6 +63,7 @@
 | D-55 | Devolver una carpeta entera a una fecha: fase 5 (6.8). | Decidido |
 | D-58 | La copia anticipada es solo para texto. Los documentos (binarios) no se duplican: tienen versión cuando el cambio pasa por la app y, frente a cambios en disco, se prueba un enlace duro (6.1, 6.5). | Decidido (enlace duro: a prueba en el set D) |
 | D-59 | De cada documento (binario) se conservan las 10 últimas versiones, número modificable por carpeta; el texto conserva todas (6.1). | Decidido |
+| D-60 | En Windows, la clave de administración es RSA-2048 con Windows Hello (PKCS #1 v1.5, SHA-256), porque Windows Hello no admite P-256 (TT-0.06). Solo la verifica el propio equipo; SEC-21 sigue para todo lo que verifican otros. En macOS, P-256 con Touch ID (9.2). | Decidido |
 
 ---
 

@@ -161,4 +161,4 @@ Con un escritor que hace tres escrituras forzadas a disco y una firma por operac
 - **Fase corta:** el escritor solo comprueba, renombra y confirma (objetivo: menos de 50 ms por operación). Todo lo largo (recibir, calcular el hash mientras se recibe, trocear, comprimir, escribir bloques) ocurre antes y en paralelo.
 - **Orden por archivo, no global:** las operaciones sobre un mismo archivo (o sobre una carpeta y sus descendientes en movimientos) esperan su turno; las demás no.
 - **Prioridades:** interfaz local, después propuestas de miembros, después cambios detectados en disco.
-- **Firmas por punto de control, no por entrada** (9.5): firmar cada entrada con una clave dentro del chip de seguridad costaría cientos de milisegundos cada una (ESC-02).
+- **Firmas por punto de control, no por entrada** (9.5): firmar cada entrada con una clave dentro del chip de seguridad costaría unos 12 ms cada una en el PC de pruebas (TT-0.06), unas 140 veces más que en memoria, y más en TPM lentos (ESC-02).

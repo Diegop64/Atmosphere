@@ -39,10 +39,10 @@
 | Clave | Dónde vive | Para qué | Por qué separada |
 |---|---|---|---|
 | **Identidad** | Chip de seguridad (TPM, Secure Enclave) si existe; si no, almacén seguro del sistema | Es el equipo. Firma sus certificados de conexión de corta duración, los puntos de control del log y los justificantes. | No se puede copiar fuera del equipo. Su ID es el hash SHA-256 completo de la clave pública. |
-| **Administración** | Chip o almacén del sistema, **con presencia del usuario** (Windows Hello, Touch ID o contraseña del sistema) | Firma cada emparejamiento, revocación y cambio de permisos. El núcleo ignora cualquier registro de pares o permisos sin esa firma. | Un programa malicioso con la sesión abierta no puede dar acceso a nadie sin que el usuario lo autorice en persona (SEC-11). |
-| **Operación** | Memoria, rotada cada 24 h, certificada por la clave de identidad | Firma las propuestas. | Firmar en el chip cuesta cientos de milisegundos; subir 5 000 fotos sería eterno (ESC-02). |
+| **Administración** | Chip o almacén del sistema, **con presencia del usuario**: en Windows, Windows Hello (RSA-2048, porque Hello no admite P-256; `D-60`); en macOS, Secure Enclave con Touch ID | Firma cada emparejamiento, revocación y cambio de permisos. El núcleo ignora cualquier registro de pares o permisos sin esa firma. | Un programa malicioso con la sesión abierta no puede dar acceso a nadie sin que el usuario lo autorice en persona (SEC-11). |
+| **Operación** | Memoria, rotada cada 24 h, certificada por la clave de identidad | Firma las propuestas. | Firmar en el chip es lento: unos 12 ms por firma en el PC de pruebas (TT-0.06), unas 140 veces más que en memoria; 5 000 propuestas serían un minuto solo en firmas. Depende del fabricante del TPM (ESC-02). |
 
-Algoritmo base: ECDSA P-256, el único común a TPM y Secure Enclave (SEC-21). La versión del protocolo fija un único conjunto de algoritmos; no se negocian sueltos.
+Algoritmo base: ECDSA P-256, el único común a TPM y Secure Enclave (SEC-21). Excepción: la clave de administración en Windows es RSA-2048, porque Windows Hello no admite otra; como su firma solo la verifica el propio equipo, no afecta a lo que intercambian los equipos (`D-60`). La versión del protocolo fija un único conjunto de algoritmos; no se negocian sueltos.
 
 Una precisión honesta: "ligada al hardware" significa que la clave **no puede salir** del equipo. Un programa que se ejecute con la sesión del usuario sí puede usarla mientras esté en él. Por eso las acciones delicadas usan la clave de administración, que exige presencia.
 

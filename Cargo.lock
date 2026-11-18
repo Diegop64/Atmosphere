@@ -112,6 +112,7 @@ name = "atmosphere-platform"
 version = "0.0.0"
 dependencies = [
  "atmosphere-core",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

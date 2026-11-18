@@ -109,7 +109,7 @@ Durante ese tiempo la cola está ocupada y lo que haga la interfaz o un miembro 
 
 **Qué dice el diseño.** 9.5: "cada entrada incluye el hash de la anterior y va firmada por el dispositivo que la escribe". INV-03: el log se escribe en la misma transacción que el cambio. 9.2: la clave vive preferentemente en TPM o Secure Enclave. 7.3: cada propuesta lleva `signature`.
 
-**Análisis.** Firmar con una clave que no sale del chip es lento. Supongo 50-300 ms por firma en un TPM 2.0 **[E, no verificado: es justo lo que debe medir la prueba de concepto de claves de la fase 0]**. Con esa cifra:
+**Análisis.** Firmar con una clave que no sale del chip es lento. Supongo 50-300 ms por firma en un TPM 2.0 **[E, no verificado: es justo lo que debe medir la prueba de concepto de claves de la fase 0]**. *Medido en TT-0.06 (2026-11-18): 11,9 ms de media en el PC de pruebas (84 firmas/s), frente a 0,08 ms en memoria. Menos de lo supuesto, pero la conclusión se mantiene: 5 000 firmas en el chip son un minuto.* Con esa cifra:
 
 - 50 000 operaciones de disco × 100 ms = 83 min solo en firmas, por encima incluso de ESC-01.
 - Subir 5 000 fotos desde un miembro = 5 000 firmas ≈ 8 min de TPM antes de enviar un byte.

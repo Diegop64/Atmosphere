@@ -50,6 +50,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | M | E0.1 Cimientos técnicos |
+| [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | L | E0.1 Cimientos técnicos |
 
 ## En revisión
 
@@ -63,7 +64,6 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | L | E0.1 Cimientos técnicos |
 | [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | M | E0.1 Cimientos técnicos |
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | M | E0.1 Cimientos técnicos |
 | [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | M | E0.1 Cimientos técnicos |
@@ -334,7 +334,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [TT-0.03](historias/F0/TT-0.03.md) | Prueba de concepto: sustituir un archivo de forma atómica en Windows | 0 | S | Hecha | — |
 | [TT-0.04](historias/F0/TT-0.04.md) | Prueba de concepto: vigilancia de carpetas bajo avalancha | 0 | M | Hecha | — |
 | [TT-0.05](historias/F0/TT-0.05.md) | Prueba de concepto: almacén por bloques en paquetes | 0 | L | Hecha | — |
-| [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | 0 | L | Pendiente | — |
+| [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | 0 | L | En curso | — |
 | [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | 0 | M | Pendiente | — |
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Pendiente | — |
 | [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | Hecha | — |

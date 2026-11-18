@@ -20,8 +20,18 @@ atmosphere-core.workspace = true
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Cryptography",   # set E: claves en el TPM y en el almacén del sistema
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Ioctl",
     "Win32_System_Threading",
+    "Win32_System_TpmBaseServices",  # set E: ¿hay TPM y de qué versión?
+] }
+# Set E: Windows Hello (KeyCredentialManager) es una API WinRT, que windows-sys no cubre.
+# Ya estaba en Cargo.lock a través de Tauri (0.62.2); no entra ningún paquete nuevo.
+windows = { version = "0.62", features = [
+    "Security_Credentials",
+    "Security_Cryptography",
+    "Security_Cryptography_Core",
+    "Storage_Streams",
 ] }

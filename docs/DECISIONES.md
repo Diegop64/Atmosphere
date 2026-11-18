@@ -807,6 +807,32 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 **Revisar si** 10 resulta corto o largo en el uso real.
 
+### D-60 — En Windows, la clave de administración es RSA-2048 con Windows Hello · Decidido (excepción acotada a SEC-21)
+
+**Problema.** ARQ 9.2 pide una clave de administración con presencia del usuario, y SEC-21 un único algoritmo (ECDSA P-256). En el set E (TT-0.06) se comprobó que Windows Hello solo crea claves RSA-2048: en Windows no se puede tener a la vez P-256 y Windows Hello.
+
+**Opciones.**
+1. RSA-2048 con Windows Hello, solo para esta clave y solo en Windows.
+2. P-256 en el TPM con una contraseña propia de la clave (cambiable, la comprueba el TPM).
+3. P-256 sin protección y un diálogo de Windows Hello aparte: el diálogo no protege la clave (no cumple SEC-11).
+
+**Elegido y por qué.** La opción 1, decidida por los autores tras valorar la 2.
+
+- La firma de la clave de administración **solo la comprueba el propio equipo**: protege su lista de emparejamientos y permisos (`device.sqlite`). Ningún otro equipo tiene que entenderla, así que da igual que en Windows sea RSA y en macOS P-256.
+- **SEC-21 sigue valiendo para todo lo que verifican otros equipos**: claves de identidad y de operación, P-256 en todas las plataformas.
+- Usa el PIN, la huella o la cara de Windows Hello, sin otra contraseña que recordar (la opción 2 añadía una, con el problema de olvidarla).
+- Probado en el PC de pruebas: pide el PIN al crear la clave y en cada firma; aceptando firma, cancelando no firma.
+
+**Detalles para la fase 1.**
+- Firma RSA-2048 con **PKCS #1 v1.5 y SHA-256** (no PSS, aunque lo diga la documentación de Microsoft); clave pública en `BCRYPT_RSAPUBLIC_BLOB`.
+- **Sin Windows Hello configurado** no hay clave de administración: la app pide configurarlo (basta un PIN) antes de la primera acción delicada. Se detecta con `KeyCredentialManager.IsSupportedAsync`, que en las pruebas respondió bien en los dos casos.
+- Desde la app el diálogo puede aparecer detrás de la ventana (fallo de Windows): pedirlo con la ventana de la app como propietaria (`IKeyCredentialManagerInterop`).
+- En macOS e iPhone, P-256 en el Secure Enclave con Touch ID o el código del equipo (set G).
+
+**Lo que cuesta.** Dos algoritmos para la clave de administración según la plataforma, en una verificación que solo hace el propio equipo.
+
+**Revisar si** Windows Hello admite algún día claves P-256, o si alguna vez otro equipo tuviera que verificar firmas de administración.
+
 ---
 
 ## Índice de decisiones
@@ -872,3 +898,4 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-57 | Las pruebas crecen con cada historia | Decidido | 11 |
 | D-58 | Copia anticipada solo para texto; documentos sin duplicar | Decidido (corrige D-21) | 11 |
 | D-59 | 10 últimas versiones de cada documento | Decidido (revisa D-12) | 11 |
+| D-60 | Clave de administración en Windows: RSA-2048 con Windows Hello | Decidido (excepción acotada a SEC-21) | 11 |

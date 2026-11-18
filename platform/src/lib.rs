@@ -3,6 +3,8 @@
 //!
 //! Por ahora contiene las pruebas de concepto de la fase 0:
 //!
+//! - [`claves`]: claves P-256 en el TPM y en el almacén del sistema, clave en memoria y clave
+//!   de administración con Windows Hello (TT-0.06, set E).
 //! - [`defender`]: análisis con Microsoft Defender (TT-0.09, set B).
 //! - [`sustitucion`]: sustituir un archivo de forma atómica (TT-0.03, set C).
 //! - [`vigilancia`]: vigilar una carpeta bajo avalancha y reescanear (TT-0.04, set C).
@@ -12,6 +14,7 @@
 //! Las llamadas directas a Windows usan `windows-sys` y van en módulos aparte con `unsafe`
 //! permitido solo allí (D-56).
 
+pub mod claves;
 pub mod defender;
 pub mod enlace;
 pub mod sustitucion;
