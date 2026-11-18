@@ -15,7 +15,8 @@ El desarrollo está troceado en **historias pequeñas, cada una comprobable por 
 3. Desarrolla solo lo que pide esa historia. Lee las secciones citadas en "Referencias"; no hace falta leer toda la arquitectura.
 4. Comprueba cada punto de **"Cómo se comprueba en la app"** y márcalo (`- [x]`).
 5. Cambia el estado a `en_revision`; otra persona repite la comprobación y, si pasa, lo cambia a `hecha`.
-6. Ejecuta `python tablero.py` en esta carpeta para regenerar el tablero.
+6. Si cierras un set, cambia su fila `| **Estado** |` en `planes/FASE-n.md` (`pendiente`, `en curso` o `hecho`).
+7. Ejecuta `python tablero.py` en esta carpeta para regenerar el tablero y el bloque de estado del README de la raíz (diagrama de fases y sets, y tablas de avance).
 
 Si una historia no puede avanzar, ponla en `bloqueada` y escribe el motivo en sus notas.
 

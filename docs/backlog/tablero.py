@@ -4,6 +4,10 @@
 Uso:    python tablero.py            (desde docs/backlog/)
 Lee:    historias/**/*.md            (cabecera entre líneas '---')
 Escribe TABLERO.md y tablero.html    (no los edites a mano: se regeneran)
+        y el bloque de estado del README.md de la raíz, entre las marcas
+        <!-- estado:inicio --> y <!-- estado:fin --> (el resto del README no se toca).
+        Los sets salen de planes/FASE-n.md: título "### Set X — Nombre" y filas
+        "| **Estado** | hecho |" y "| **Tareas** | TT-0.05 ... |".
 
 No necesita instalar nada: solo Python 3.8 o posterior.
 """
@@ -230,12 +234,120 @@ def escribir_html(historias, errores):
     (AQUI / "tablero.html").write_text(pagina, encoding="utf-8")
 
 
+# ------------------------------------------------------------------ README
+
+RAIZ = AQUI.parent.parent
+INICIO, FIN = "<!-- estado:inicio -->", "<!-- estado:fin -->"
+ICONO = {"hecho": "✅", "en curso": "🔄", "pendiente": "⏳"}
+
+
+def leer_sets():
+    """Sets de cada plan de fase: [(fase, letra, nombre, estado, tareas, necesita)]."""
+    sets = []
+    for plan in sorted((AQUI / "planes").glob("FASE-*.md")):
+        fase = plan.stem.split("-")[1]
+        texto = plan.read_text(encoding="utf-8")
+        for m in re.finditer(r"^### Set (\w+) — (.+?)\n(.*?)(?=^### |^## |\Z)", texto, re.S | re.M):
+            cuerpo = m.group(3)
+            fila = lambda campo: (re.search(r"^\| \*\*" + campo + r"\*\* \| (.+?) \|$", cuerpo, re.M) or [None, ""])[1]
+            estado = fila("Estado").strip().lower() or "pendiente"
+            if estado not in ICONO:
+                estado = "pendiente"
+            tareas = re.findall(r"TT-\d+\.\d+", fila("Tareas"))
+            sets.append((fase, m.group(1), m.group(2).strip(), estado, sorted(set(tareas)), fila("Necesita de vosotros")))
+    return sets
+
+
+def estado_fase(r):
+    if r["pct"] >= 100:
+        return "hecho"
+    if r["pct"] > 0:
+        return "en curso"
+    return "pendiente"
+
+
+def bloque_readme(historias, sets):
+    g = resumen(historias)
+    fases = sorted({h["fase"] for h in historias})
+    por_fase = {f: resumen([h for h in historias if h["fase"] == f]) for f in fases}
+    actual = next((f for f in fases if por_fase[f]["pct"] < 100), fases[-1])
+    L = [INICIO,
+         "<!-- Este bloque lo escribe docs/backlog/tablero.py: no lo edites a mano. -->", "",
+         "## Estado del proyecto", "",
+         f"**Avance global: {g['pct']} %** · `{barra(g['pct'], 30)}` · {g['puntos_hechos']} de {g['puntos']} puntos · "
+         f"{g['hechas']} de {g['historias']} historias · actualizado el {date.today().isoformat()}", ""]
+    # Diagrama: las fases en cadena y, dentro de la actual, sus sets.
+    clase = {"hecho": "hecho", "en curso": "curso", "pendiente": "pend"}
+    D = ["```mermaid", "flowchart LR"]
+    for f in fases:
+        r = por_fase[f]
+        D.append(f'    F{f}["{ICONO[estado_fase(r)]} Fase {f}<br/>{NOMBRE_FASE.get(f, "")}<br/>{r["pct"]} %"]:::{clase[estado_fase(r)]}')
+    D.append('    F6["⏳ Fase 6<br/>Nodo 24/7<br/>sin desglosar"]:::pend')
+    D.append('    F7["⏳ Fase 7<br/>iPhone<br/>sin desglosar"]:::pend')
+    cadena = [f"F{f}" for f in fases] + ["F6", "F7"]
+    D.append("    " + " --> ".join(cadena))
+    sets_actual = [s for s in sets if s[0] == actual]
+    if sets_actual:
+        D.append(f'    subgraph S{actual}["Fase {actual} · sets"]')
+        D.append("        direction TB")
+        for _, letra, nombre, estado, _, _ in sets_actual:
+            D.append(f'        S{actual}{letra}["{ICONO[estado]} {letra} · {nombre}"]:::{clase[estado]}')
+        D.append("    end")
+        D.append(f"    F{actual} -.- S{actual}")
+    D += ["    classDef hecho fill:#2da44e,stroke:#1a7f37,color:#fff",
+          "    classDef curso fill:#d4a72c,stroke:#9a6700,color:#000",
+          "    classDef pend fill:#eaeef2,stroke:#8c959f,color:#57606a",
+          "```"]
+    L += D + [""]
+    # Tabla de fases.
+    L += ["| Fase | Estado | Avance | Historias |", "|---|---|---|---|"]
+    for f in fases:
+        r = por_fase[f]
+        e = estado_fase(r)
+        L.append(f"| **{f}** · {NOMBRE_FASE.get(f, '')} | {ICONO[e]} {e} | `{barra(r['pct'], 15)}` {r['pct']} % | {r['hechas']} / {r['historias']} |")
+    L += ["| **6** · Nodo 24/7 | ⏳ sin desglosar | | |", "| **7** · iPhone | ⏳ sin desglosar | | |", ""]
+    # Tabla de sets de la fase actual.
+    if sets_actual:
+        por_id = {h["id"]: h for h in historias}
+        L += [f"**Fase {actual} · {NOMBRE_FASE.get(actual, '')}, por sets** (un set = una sesión de trabajo; "
+              f"plan en [docs/backlog/planes/FASE-{actual}.md](docs/backlog/planes/FASE-{actual}.md))", "",
+              "| Set | Estado | Tareas | Necesita |", "|---|---|---|---|"]
+        for _, letra, nombre, estado, tareas, necesita in sets_actual:
+            enlaces = ", ".join(f"[{t}](docs/backlog/{por_id[t]['archivo']})" if t in por_id else t for t in tareas)
+            nec = "—" if estado == "hecho" else (necesita or "—")
+            L.append(f"| **{letra}** · {nombre} | {ICONO[estado]} {estado} | {enlaces} | {nec} |")
+        L.append("")
+    L += ["Detalle de todas las historias: [tablero de avance](docs/backlog/TABLERO.md) "
+          "(o `docs/backlog/tablero.html` en el navegador).", "", FIN]
+    return "\n".join(L)
+
+
+def escribir_readme(historias):
+    readme = RAIZ / "README.md"
+    if not readme.exists():
+        return "no hay README.md en la raíz"
+    texto = readme.read_text(encoding="utf-8")
+    bloque = bloque_readme(historias, leer_sets())
+    if INICIO in texto and FIN in texto:
+        antes, resto = texto.split(INICIO, 1)
+        _, despues = resto.split(FIN, 1)
+        nuevo = antes + bloque + despues
+    else:
+        return f"el README no tiene las marcas {INICIO} y {FIN}: no se ha tocado"
+    if nuevo != texto:
+        readme.write_text(nuevo, encoding="utf-8", newline="\n")
+    return None
+
+
 def main():
     historias, errores = cargar()
     if not historias:
         print("No se han encontrado historias en", AQUI / "historias"); return 1
     escribir_md(historias, errores)
     escribir_html(historias, errores)
+    aviso = escribir_readme(historias)
+    if aviso:
+        print("README:", aviso)
     g = resumen(historias)
     print(f"Avance: {g['pct']} % ({g['puntos_hechos']}/{g['puntos']} puntos, {g['hechas']}/{g['historias']} historias)")
     for e in errores:

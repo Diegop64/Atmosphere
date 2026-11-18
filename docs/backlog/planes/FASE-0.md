@@ -13,6 +13,8 @@ El diseño se apoya en varias piezas que sobre el papel funcionan pero que nadie
 
 Al terminar la fase, cada supuesto es un dato medido, o hay una alternativa escrita.
 
+> Cada set tiene una fila **Estado** (`pendiente`, `en curso` o `hecho`). Se cambia al cerrar el set y `tablero.py` la lleva al README.
+
 ## 1. Las tareas
 
 | Tarea | Qué se hace | Qué responde |
@@ -96,6 +98,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | hecho |
 | **Tareas** | TT-0.01, TT-0.12 (4 puntos) |
 | **Necesita de vosotros** | Rust y Node instalados; saber dónde está el repositorio remoto |
 | **Cargar** | Las dos historias · `arquitectura\09-datos-y-tecnologia.md` · `esquema\*.sql` · `MODELO-DATOS.md` secciones 2, 3.2 y 3.3 |
@@ -118,6 +121,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | hecho |
 | **Tareas** | TT-0.02 (parte de Windows), TT-0.09 (3 puntos) |
 | **Necesita de vosotros** | Windows con Defender activo |
 | **Cargar** | Las dos historias · `arquitectura\05-funciones-del-espacio.md` sección 6.11 |
@@ -140,6 +144,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | hecho |
 | **Tareas** | TT-0.03, TT-0.04 (3 puntos) |
 | **Necesita de vosotros** | Un disco NTFS con 20 GB libres; Word o cualquier programa que bloquee archivos |
 | **Cargar** | Las dos historias · `arquitectura\03-almacen-y-operaciones.md` sección 6.4 · `arquitectura\04-cambios-en-disco-y-protecciones.md` sección 6.5 |
@@ -163,6 +168,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | hecho |
 | **Tareas** | TT-0.05 (3 puntos) |
 | **Necesita de vosotros** | Nada obligatorio: los archivos de muestra están en `atm-pruebas\permanentes\` (se pueden añadir documentos propios). Si podéis, un disco mecánico además del SSD |
 | **Cargar** | La historia · `arquitectura\03-almacen-y-operaciones.md` secciones 6.1 y 6.1.1 · `GUIA-CONCEPTOS.md` apartado 2 |
@@ -187,6 +193,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | hecho |
 | **Tareas** | TT-0.06, parte de Windows (3 puntos) |
 | **Necesita de vosotros** | Un PC con TPM 2.0 y Windows Hello configurado (PIN, huella o cara). Si tenéis otro PC sin TPM, también |
 | **Cargar** | La historia · `arquitectura\08-seguridad.md` sección 9.2 |
@@ -210,6 +217,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | pendiente |
 | **Tareas** | TT-0.07, TT-0.08 (4 puntos) |
 | **Necesita de vosotros** | Para la medición de velocidad, un segundo equipo en la red, por cable y por Wi-Fi |
 | **Cargar** | Las dos historias · `arquitectura\08-seguridad.md` secciones 9.2 y 9.3 · `arquitectura\06-sincronizacion-y-protocolo.md` sección 7.6 |
@@ -234,6 +242,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
+| **Estado** | pendiente |
 | **Tareas** | Las partes de macOS e iPhone de TT-0.02, TT-0.06 y TT-0.07 (sin puntos propios: cierra esas tres) |
 | **Necesita de vosotros** | Un Mac con Xcode y un iPhone |
 | **Cargar** | Los resultados `docs\pruebas\TT-0.02.md`, `TT-0.06.md` y `TT-0.07.md` · `arquitectura\02-topologias.md` sección 5.4 |
@@ -257,6 +266,7 @@ Las tres tareas no se marcan como hechas hasta que este set esté completo. Si n
 
 | | |
 |---|---|
+| **Estado** | pendiente |
 | **Tareas** | TT-0.10 (3 puntos), en **dos sesiones** |
 | **Necesita de vosotros** | Nada de hardware. Los sets E y F terminados |
 | **Cargar, sesión 1** | La historia · `arquitectura\06-sincronizacion-y-protocolo.md` entero · `arquitectura\08-seguridad.md` secciones 9.2 a 9.5 · `MODELO-DATOS.md` sección 4 · resultados de TT-0.06, 0.07 y 0.08 |
@@ -285,6 +295,7 @@ La revisión va en una sesión aparte a propósito: quien escribe un texto no ve
 
 | | |
 |---|---|
+| **Estado** | pendiente |
 | **Tareas** | TT-0.11, TT-0.13 (3 puntos) |
 | **Necesita de vosotros** | Todos los sets anteriores terminados |
 | **Cargar** | Las dos historias · todos los `docs\pruebas\TT-0.*.md` · `FASES-DESARROLLO.md` sección "Límites y objetivos" · `arquitectura\11-decisiones-supuestos-mejoras.md` |
