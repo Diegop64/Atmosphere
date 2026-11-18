@@ -164,7 +164,7 @@ A ──┬── B ──┐
 | | |
 |---|---|
 | **Tareas** | TT-0.05 (3 puntos) |
-| **Necesita de vosotros** | La carpeta de archivos reales de varios tipos. Si podéis, un disco mecánico además del SSD |
+| **Necesita de vosotros** | Nada obligatorio: los archivos de muestra están en `atm-pruebas\permanentes\` (se pueden añadir documentos propios). Si podéis, un disco mecánico además del SSD |
 | **Cargar** | La historia · `arquitectura\03-almacen-y-operaciones.md` secciones 6.1 y 6.1.1 · `GUIA-CONCEPTOS.md` apartado 2 |
 
 **Texto de arranque:**
@@ -179,6 +179,7 @@ A ──┬── B ──┐
 4. **Bloque dañado:** cambiad a mano un byte de un paquete: al reconstruir, el programa detecta el fallo y dice qué archivos afecta.
 5. **Apagado:** matad el programa mientras guarda; al reabrir, el almacén se recorta al último punto confirmado y lo anterior se reconstruye bien.
 6. La tabla de resultados incluye la velocidad de guardado en MB/s y la recomendación de tamaño de bloque.
+7. **Enlace duro (D-58, añadido el 2026-11-16):** con una copia de un documento en `atm-pruebas\temporales\`, `--example enlace -- preparar <archivo>`, editarlo y guardarlo con su programa, y `-- comprobar <archivo>`. Con Word, Excel y el lector de PDF debe decir CONSERVADA; con el Bloc de notas, PERDIDA. Anotad el resultado de cada programa en `docs\pruebas\TT-0.05.md`.
 
 ---
 

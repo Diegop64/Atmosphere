@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v0.9 — lista para empezar la fase 0 |
+| **Estado** | v0.10 — fase 0 en curso |
 | **Fecha** | 2026-11-14 |
 | **Documentos hermanos** | [FASES-DESARROLLO.md](FASES-DESARROLLO.md) · [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) (explicación con ejemplos) · [DECISIONES.md](DECISIONES.md) (el porqué de cada decisión) · [MODELO-DATOS.md](MODELO-DATOS.md) (esquema completo) · [INTERFAZ.md](INTERFAZ.md) (pantallas) · [backlog/](backlog/TABLERO.md) (historias y tablero) · [revisiones/SEGUIMIENTO.md](revisiones/SEGUIMIENTO.md) |
 
@@ -53,3 +53,4 @@ La arquitectura está repartida en módulos cortos para poder leer solo lo que h
 | 0.7 | 2026-11-14 | Incorpora las revisiones de seguridad y escalabilidad: autenticación concreta (9.2), registro bilateral (9.5), validación en ambos sentidos, análisis al compartir (6.11), carpetas (6.10), almacén en paquetes en el volumen (6.1), rendimiento de la cola (6.4.1), puesta al día coherente (7.2), propuestas completas (7.3), interfaz y actualizaciones (9.8, 9.9). Decisiones D-26 a D-41. |
 | 0.8 | 2026-11-15 | Integrados en el texto los hallazgos que estaban solo aceptados: nodo e iPhone (5.3, 5.4), categorías (6.3), mecánica de la vigilancia (6.5), quitar espacios (6.6), freno y aprobaciones (6.7), archivos grandes (6.12), réplica (7.2), protocolo (7.6), copias locales (8.2), matriz de permisos (9.4). El modelo de datos pasa a MODELO-DATOS.md. Decisiones D-42 a D-46. |
 | 0.9 | 2026-11-15 | Vocabulario de interfaz (D-47), segundo plano e inactividad (6.13), búsqueda (6.14), deshacer (6.15), abrir archivos sin copias (6.16), freno con número configurable (D-44), descubrimiento al emparejar (D-52), registro que no cuadra (D-53), reglas sobre lo existente (D-54). Decisiones D-47 a D-55. |
+| 0.10 | 2026-11-16 | Corrección tras medir el almacén (TT-0.05): la copia anticipada duplicaba los documentos (H-33). Pasa a ser solo para texto; los documentos usan un enlace duro, a prueba (D-58), y conservan las 10 últimas versiones (D-59). Cambian 6.1, 6.3, 6.5 e INV-04. |

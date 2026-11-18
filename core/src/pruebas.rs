@@ -1,10 +1,13 @@
-//! Carpeta de trabajo de todos los tests del proyecto.
+//! Carpetas de trabajo de los tests del proyecto, dentro de `<proyecto>\atm-pruebas\`
+//! (en el mismo disco que el proyecto). La carpeta está en el repositorio, así que la tiene
+//! cualquiera que lo descargue; lo que hay dentro no se sube (lo indica su `.gitignore`).
 //!
-//! Todos los tests que necesitan archivos en disco los crean dentro de
-//! `<proyecto>\atm-pruebas\`, en el mismo disco que el proyecto. La carpeta está en el
-//! repositorio, así que la tiene cualquiera que lo descargue; lo que los tests crean dentro
-//! es temporal y no se sube (lo indica su propio `.gitignore`). La variable de entorno
-//! `ATM_CARPETA_PRUEBAS` cambia esa ubicación (por ejemplo, para probar en otro disco).
+//! - `atm-pruebas\temporales\` ([`raiz`]): lo que crean los tests mientras corren. Se vacía
+//!   sola. La variable de entorno `ATM_CARPETA_PRUEBAS` la cambia (por ejemplo, para probar
+//!   en otro disco).
+//! - `atm-pruebas\permanentes\` ([`permanentes`]): archivos de muestra de varios tipos que
+//!   se quedan entre ejecuciones y que los tests **solo leen** (por ejemplo, la medición del
+//!   almacén del set D). Se generan con `scripts\datos\generar_permanentes.py`.
 //!
 //! Todos los tests usan [`CarpetaDePrueba`]: crea una carpeta vacía con nombre único y la
 //! borra al terminar, **también si el test falla** (se borra al soltarse, y Rust suelta las
@@ -14,17 +17,29 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Carpeta donde los tests crean sus archivos: `ATM_CARPETA_PRUEBAS` si está definida y,
-/// si no, `<proyecto>\atm-pruebas`.
-pub fn raiz() -> PathBuf {
-    if let Some(r) = std::env::var_os("ATM_CARPETA_PRUEBAS") {
-        return PathBuf::from(r);
-    }
+/// `<proyecto>\atm-pruebas`.
+pub fn carpeta_del_proyecto() -> PathBuf {
     // CARGO_MANIFEST_DIR es la carpeta de este módulo (`<proyecto>\core`).
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join("atm-pruebas")
+}
+
+/// Carpeta donde los tests crean sus archivos temporales: `ATM_CARPETA_PRUEBAS` si está
+/// definida y, si no, `<proyecto>\atm-pruebas\temporales`.
+pub fn raiz() -> PathBuf {
+    if let Some(r) = std::env::var_os("ATM_CARPETA_PRUEBAS") {
+        return PathBuf::from(r);
+    }
+    carpeta_del_proyecto().join("temporales")
+}
+
+/// Archivos de muestra permanentes: `<proyecto>\atm-pruebas\permanentes`. Los tests solo
+/// los leen. Puede no existir (por ejemplo, en la integración continua): quien la use debe
+/// comprobarlo y saltarse si falta.
+pub fn permanentes() -> PathBuf {
+    carpeta_del_proyecto().join("permanentes")
 }
 
 /// Una carpeta vacía y de nombre único dentro de [`raiz`], que se borra al soltarla.
@@ -82,9 +97,11 @@ mod tests {
         assert!(a.ruta().starts_with(raiz()));
         if std::env::var_os("ATM_CARPETA_PRUEBAS").is_none() {
             assert!(a.ruta().to_string_lossy().contains("atm-pruebas"));
-            assert!(raiz().ends_with("atm-pruebas"));
+            assert!(raiz().ends_with("temporales"));
             // La carpeta del repositorio, con su LEEME, es la que se usa.
-            assert!(raiz().join("LEEME.md").exists());
+            assert!(carpeta_del_proyecto().join("LEEME.md").exists());
+            // Los temporales nunca caen en la carpeta permanente.
+            assert!(!a.ruta().starts_with(permanentes()));
         }
         std::fs::write(a.ruta().join("x.txt"), b"x").unwrap();
         let ruta = a.ruta().to_path_buf();

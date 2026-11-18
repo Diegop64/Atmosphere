@@ -1,4 +1,8 @@
-# Lo que crean los tests es temporal y no se sube. La carpeta y este archivo, sí.
-*
-!.gitignore
-!LEEME.md
+# Lo que hay dentro no se sube: temporales de los tests y archivos de muestra (pesan).
+# Se suben esta carpeta, su LEEME y el LEEME de los archivos permanentes.
+/*
+!/.gitignore
+!/LEEME.md
+!/permanentes/
+/permanentes/*
+!/permanentes/LEEME.md

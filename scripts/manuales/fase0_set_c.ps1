@@ -10,7 +10,7 @@
   Sale con 0 si va bien, 2 si no hay Word (se salta) y otro código si falla.
 #>
 param(
-    [string]$Carpeta = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "atm-pruebas"),
+    [string]$Carpeta = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "atm-pruebas\temporales"),
     [string]$Registro = ""
 )
 

@@ -22,9 +22,9 @@ avisos: []
 
 ## Referencias
 
-- FASES: límites y objetivos · D-21, D-36, D-44 · ESC-01, ESC-24
+- FASES: límites y objetivos · D-21, D-36, D-44, D-58, D-59 · ESC-01, ESC-24
 - Depende de: TT-0.04, TT-0.05
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-16, D-58/D-59: los límites y objetivos de espacio deben contar con que los documentos no se duplican y conservan 10 versiones.

@@ -17,7 +17,7 @@
 | D-09 | Modo P2P primero; nodo 24/7 visible como opción pendiente, con la arquitectura preparada. | Decidido |
 | D-10 | Lenguaje y framework: Rust con Tauri 2. | Decidido (soporte real de iOS a comprobar en la fase 0) |
 | D-11 | El almacén está en el mismo volumen que la raíz del espacio. | Decidido |
-| D-12 | Retención: se conserva todo; sin purga automática. | Decidido (revisable si crece) |
+| D-12 | Retención: se conserva todo el historial de los archivos de texto. De los documentos, las 10 últimas versiones (D-59). | Decidido; limitado por D-59 |
 | D-13 | Assets sin versionado de contenido. Ante una colisión se pregunta al subir: sustituir (el anterior va a la papelera) o conservar ambas (6.9). | Decidido |
 | D-14 | Nombres restringidos a un conjunto portable entre Windows y macOS. | Decidido |
 | D-15 | Bloqueo voluntario ("lo estoy editando") para binarios. | Descartado por ahora — posible mejora |
@@ -26,7 +26,7 @@
 | D-18 | Uso doméstico: los dispositivos son de un núcleo familiar o de alta confianza, normalmente un solo usuario. La seguridad técnica no se relaja (9.1). | Decidido |
 | D-19 | Conflicto de `put_version`: copia en conflicto junto al original. | Decidido |
 | D-20 | Edición remota mediante carpeta de trabajo primero; integración con el sistema operativo después (8.3). | Decidido |
-| D-21 | El almacén guarda también la versión actual de texto y binarios, para poder versionar cambios hechos en disco. Se guarda como bloques comprimidos (D-24). Solo por debajo del umbral de archivo grande. | Decidido (valor del umbral: propuesto 50 MB) |
+| D-21 | El almacén guarda también la versión actual, para poder versionar cambios hechos en disco. **Solo de archivos de texto** (D-58), como bloques comprimidos (D-24) y por debajo del umbral de archivo grande. | Corregido por D-58 |
 | D-22 | Un asset, o un archivo por encima del umbral de archivo grande, sobrescrito o borrado directamente en el disco del anfitrión no es recuperable desde Atmosphere. | Decidido |
 | D-24 | Las versiones se guardan como bloques deduplicados y comprimidos, no como archivos completos (6.1.1). | Decidido (parámetros de troceado: fase 0) |
 | D-23 | Cada miembro conserva una copia local del contenido de los cambios que hace en otros equipos; reposición manual tras un retroceso del anfitrión (8.4). | Decidido |
@@ -61,6 +61,8 @@
 | D-53 | Si el registro de otro equipo no cuadra: solo lectura, mostrar la diferencia y elegir seguir confiando o no (7.2). | Decidido |
 | D-54 | Una regla nueva saca de la lista lo que ya existía, conservando su historial (6.5). | Decidido |
 | D-55 | Devolver una carpeta entera a una fecha: fase 5 (6.8). | Decidido |
+| D-58 | La copia anticipada es solo para texto. Los documentos (binarios) no se duplican: tienen versión cuando el cambio pasa por la app y, frente a cambios en disco, se prueba un enlace duro (6.1, 6.5). | Decidido (enlace duro: a prueba en el set D) |
+| D-59 | De cada documento (binario) se conservan las 10 últimas versiones, número modificable por carpeta; el texto conserva todas (6.1). | Decidido |
 
 ---
 
@@ -88,7 +90,7 @@ Ideas valoradas y dejadas fuera a propósito. No forman parte de ninguna fase.
 | **Espacios cifrados desde la app** (`D-16`) | Proteger datos muy sensibles aunque el equipo esté encendido y con la sesión abierta. | Obliga a renunciar al árbol legible en ese espacio y a gestionar claves. |
 | **Nodo ciego** (`D-17`) | Que un nodo comprometido o robado no exponga contenido. | Mismo coste que la anterior, y el modo nodo aún no existe. |
 | **Transferir solo los bloques modificados** | Subidas y descargas más rápidas de archivos grandes que cambian poco. | Con el almacén por bloques (`D-24`) queda casi hecho: basta pedir los bloques que faltan. Se activa en la fase 5 si las medidas lo justifican. |
-| **Política de retención** (`D-12`) | Limitar el crecimiento del historial. | Se decidió conservar todo hasta que el espacio sea un problema. |
+| **Política de retención para texto** (`D-12`) | Limitar el crecimiento del historial de texto. | Los documentos ya tienen límite (D-59); el texto ocupa poco por versión y se conserva todo. |
 | **Trocear Office por dentro** | Que las versiones de `.docx` y `.xlsx` también ocupen solo lo que cambia, descomprimiéndolos antes de trocearlos. | Hay que reconstruir el archivo idéntico byte a byte, y eso es delicado. Solo si se versionan muchos documentos de Office grandes. |
 | **Marca de procedencia y bloqueo de ejecutables** (`D-28`) | Que un ejecutable o documento con macros llegado de otro equipo se abra con las advertencias del sistema (SmartScreen, Gatekeeper). | En este uso casi no hay ejecutables y solo pueden llegar desde un equipo emparejado. |
 | **Miniaturas generadas por el anfitrión** | Ver fotos de otro equipo sin descargarlas enteras. | Comodidad, no núcleo. |

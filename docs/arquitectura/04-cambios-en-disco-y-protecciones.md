@@ -20,7 +20,7 @@ El árbol real se puede tocar con el Explorador o con cualquier programa (`S-02`
   Al crear un espacio que parece código (contiene `.git`, `package.json`, `Cargo.toml`…), la app **ofrece** una plantilla: `node_modules/`, `target/`, `build/`, `dist/`, `.venv/`, `__pycache__/` → `excluir`; `.git/` → `sin historial`. Sin ella, un solo proyecto de JavaScript añade cientos de miles de entradas y versiones inútiles (ESC-05).
 - **Autoguardado (`D-36`)**: para cambios de origen `disco`, de varias versiones del mismo archivo dentro de una ventana de 10 minutos solo se conserva la última. Evita que un programa que guarda cada pocos segundos llene el historial. Desactivable por espacio. Los cambios hechos a través de la app o enviados por miembros siempre crean versión.
 - **Nombres no válidos** creados en disco (por ejemplo, desde un Mac, con caracteres que Windows no admite): la entrada queda como "no compartible", visible solo en el anfitrión, con una propuesta de nombre corregido. No se envía a los miembros hasta que se renombre (DUD-30).
-- **Indexación inicial en dos pasos** (ESC-09): primero solo nombres, tamaños y fechas, para que la carpeta sea navegable en segundos; después, en segundo plano y con límite de uso de disco, los hashes y la copia anticipada. Cada archivo se lee una sola vez.
+- **Indexación inicial en dos pasos** (ESC-09): primero solo nombres, tamaños y fechas, para que la carpeta sea navegable en segundos; después, en segundo plano y con límite de uso de disco, los hashes y la copia anticipada (solo texto, `D-58`). Cada archivo se lee una sola vez.
 
 **Reglas nuevas sobre lo que ya existía (`D-54`).** Al añadir una regla `excluir` o `sin historial` que afecta a entradas ya catalogadas:
 
@@ -51,8 +51,9 @@ El árbol real se puede tocar con el Explorador o con cualquier programa (`S-02`
 
 **Qué se conserva cuando el cambio se hace en disco:**
 
-- **Texto y binario:** el contenido anterior sigue en el almacén, porque se copió allí cuando se creó esa versión (6.1). El reconciliador solo tiene que guardar el contenido nuevo como versión siguiente.
-- **Texto y binario por encima del umbral de archivo grande:** no hay copia anticipada, así que el contenido anterior se pierde, igual que en un asset. Se registra y se avisa.
+- **Texto:** el contenido anterior sigue en el almacén, porque se copió allí cuando se creó esa versión (6.1). El reconciliador solo tiene que guardar el contenido nuevo como versión siguiente.
+- **Texto por encima del umbral de archivo grande:** no hay copia anticipada, así que el contenido anterior se pierde, igual que en un asset. Se registra y se avisa.
+- **Documento (binario), `D-58`:** no hay copia anticipada. Si el programa guardó con un archivo nuevo, el enlace duro del historial conserva el contenido anterior y pasa a ser esa versión; se crea un enlace nuevo al archivo actual. Si el programa escribió encima, el contenido anterior se pierde: se registra y se avisa. *(Enlace duro a prueba en la fase 0; sin él, siempre se pierde.)*
 - **Asset sobrescrito:** el contenido anterior se pierde. Queda registrado su hash y el aviso en la actividad, pero no es recuperable. Es la única excepción a INV-04 y es coherente con que los assets no se versionan.
 - **Asset borrado desde el Explorador:** igual; el archivo va a la papelera de Windows o macOS, no a la de Atmosphere.
 

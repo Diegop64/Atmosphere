@@ -23,10 +23,10 @@ avisos: []
 
 ## Referencias
 
-- ARQ 6.1, 6.4, 6.5 · D-21 · INV-04 · H-27
+- ARQ 6.1, 6.4, 6.5 · D-21, D-58 · INV-04 · H-27
 - Pantallas (INTERFAZ.md): V-01, V-03
 - Depende de: HU-1.06, TT-0.03, TT-0.04
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-16, D-58/D-59: la copia anticipada es solo para texto. El criterio del `.docx` guardado desde Word se cumple con el enlace duro (versión anterior conservada sin copia), si la prueba del set D con programas reales lo confirma; si no, ese criterio pasa a ser «queda registrado como contenido anterior no conservado». Añadir criterio: compartir documentos de Office no hace crecer el historial.

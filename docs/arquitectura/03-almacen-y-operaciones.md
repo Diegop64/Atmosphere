@@ -33,10 +33,14 @@ F:\                                    ← volumen del espacio (NTFS o APFS, D-3
 **Qué guarda el almacén:**
 
 - La **versión actual** de cada archivo está en su ruta real con su nombre real.
-- El almacén guarda **todas las versiones de los archivos de texto y binarios, incluida la actual** (`D-21`), como **bloques deduplicados** (6.1.1, `D-24`). Dos versiones que comparten el 95 % del contenido comparten el 95 % de los bloques.
-- La copia de la versión actual es imprescindible: si alguien modifica el archivo directamente en el disco, el contenido anterior ya está sobrescrito cuando la app se entera (`H-27`). Git hace lo mismo con `.git`.
-- **Coste de esa copia:** el tamaño del archivo comprimido. En texto y código es una fracción del original; en formatos ya comprimidos (Office, PDF) es casi el tamaño completo.
-- **Umbral de archivo grande** (50 MB, configurable por espacio): por encima no hay copia anticipada. El archivo sigue teniendo versiones cuando se cambia a través de la app, pero frente a cambios hechos en disco se comporta como un asset (6.5).
+- **Texto y código:** el almacén guarda todas sus versiones, **incluida la actual** (copia anticipada, `D-21` corregida por `D-58`), como **bloques deduplicados** (6.1.1, `D-24`). Dos versiones que comparten el 95 % del contenido comparten el 95 % de los bloques.
+  - La copia de la versión actual es imprescindible para versionar cambios hechos en disco: si alguien modifica el archivo directamente, el contenido anterior ya está sobrescrito cuando la app se entera (`H-27`). Git hace lo mismo con `.git`.
+  - **Coste, medido en TT-0.05:** en torno al 20 % del tamaño del archivo.
+  - **Umbral de archivo grande** (50 MB, configurable por espacio): por encima no hay copia anticipada.
+- **Documentos** (categoría binario: Office, PDF, PSD…): **no hay copia anticipada** (`D-58`). Su copia ocuparía el 100 % del archivo (el 50 % en un PSD) y duplicaría la carpeta, que es lo que el proyecto quiere evitar.
+  - Tienen versión cuando el cambio se hace **desde la app o llega de otro equipo**: la app guarda el archivo anterior en el historial antes de sustituirlo.
+  - Frente a **cambios hechos en disco**, el historial guarda un **enlace duro** al archivo (no ocupa espacio). Si el programa guarda con un archivo nuevo (Word, Excel), el enlace conserva la versión anterior; si escribe encima, se pierde y se registra (6.5). *A prueba en el set D de la fase 0.*
+  - **Retención (`D-59`):** se conservan las 10 últimas versiones de cada documento (modificable por espacio; 0 = sin límite). Las más antiguas pasan a `storage = none`.
 - Los **assets** no se copian al almacén. Cuando se sustituyen o se borran a través de la app, el archivo entero se mueve a `whole\`, sin trocear ni comprimir, que es lo que permite hacerlo con un renombrado.
 - Cada versión indica **cómo está guardada** (`storage`): `chunks` (bloques), `whole` (archivo entero) o `none` (contenido no conservado). Una versión `none` existe en el historial con su hash, tamaño y fecha, pero no se puede abrir ni restaurar (6.8).
 - **Reserva de espacio libre:** el máximo entre el 5 % del volumen y 10 GB. Si se agota, la app sigue registrando cambios hechos en disco pero ya no puede guardar su copia: lo avisa de forma visible y marca esas versiones como `none` (DUD-32).
@@ -77,7 +81,7 @@ Este mecanismo no afecta a ver diferencias: el diff de texto se calcula al momen
 - Todo bloque se verifica contra su hash al escribirlo y al leerlo. Si llega de otro equipo, antes de escribirlo.
 - La descompresión tiene siempre un límite de salida igual al tamaño máximo de bloque.
 - Los bloques se escriben antes y fuera de la transacción, con un único `fsync` por lote. Tras un apagado, el paquete abierto se recorta al último punto confirmado.
-- No hay contador de referencias por bloque: con la retención actual nada se borra, y cuando exista la purga se calculará qué bloques siguen vivos recorriendo los manifiestos (ESC-07).
+- No hay contador de referencias por bloque. El texto no se purga; para la purga de versiones de documentos (`D-59`) se decide en la fase 1 si esas versiones se guardan como archivo entero en `whole\` (purgar es borrar un archivo) o como bloques, calculando qué bloques siguen vivos recorriendo los manifiestos (ESC-07).
 
 ### 6.2 Identidad de un archivo
 
@@ -93,7 +97,7 @@ La categoría se decide por el **contenido real** (primeros bytes), contrastado 
 | Categoría | Ejemplos | Versiones | Diferencias |
 |---|---|---|---|
 | **Texto** | `.md`, `.txt`, código, `.json`, `.csv` | Todas | Línea a línea |
-| **Binario** | `.docx`, `.xlsx`, `.pdf`, `.psd` | Todas | Solo metadatos (tamaño, hash, fecha) |
+| **Binario** | `.docx`, `.xlsx`, `.pdf`, `.psd` | Las 10 últimas (`D-59`); sin copia anticipada (`D-58`) | Solo metadatos (tamaño, hash, fecha) |
 | **Asset** | imagen, vídeo, audio, `.zip`, `.iso` | No. Si el contenido cambia, se pregunta (6.9) | Solo metadatos |
 
 - Un archivo de texto mayor que un umbral (propuesto: 5 MB) o con codificación no reconocida se trata como binario.
@@ -105,7 +109,7 @@ La categoría se decide por el **contenido real** (primeros bytes), contrastado 
 - Texto ↔ binario: el historial continúa; el diff de líneas solo se ofrece cuando las dos versiones comparadas son texto.
 - Versionable → asset: la entrada conserva su historial; las versiones nuevas se registran sin contenido (`storage = none`). La pregunta de 6.9 solo se hace si el contenido existente y el nuevo son assets.
 - Asset → versionable: empieza a versionarse con la primera versión versionable.
-- Cruzar el umbral de 50 MB hacia arriba: la última versión por debajo ya está guardada; la nueva no se copia. Hacia abajo: se toma la copia en ese momento.
+- (Solo texto, `D-58`.) Cruzar el umbral de 50 MB hacia arriba: la última versión por debajo ya está guardada; la nueva no se copia. Hacia abajo: se toma la copia en ese momento.
 - Cambiar el umbral de un espacio no borra lo ya guardado; si se sube, se ofrece copiar en segundo plano los archivos que pasan a estar protegidos, con estimación de espacio.
 - La detección de tipo es una comodidad, no un control de seguridad. Una versión cuyo tipo detectado deja de casar con su extensión o con la versión anterior se acepta (lo anterior se conserva) y cuenta como señal para el freno (6.7).
 - Las estadísticas de líneas añadidas y quitadas se calculan fuera de la cola, con un límite de 200 ms; si se supera, se dejan vacías y se calculan al abrir el historial (ESC-23).

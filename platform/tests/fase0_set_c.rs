@@ -10,7 +10,7 @@
 //! O con el script, que además deja un registro:
 //! `.\scripts\pruebas.ps1 -Modo Completas -Fase 0 -Set c`.
 //!
-//! Las carpetas de prueba se crean en `atm-pruebas\` (ver `atmosphere_core::pruebas`)
+//! Las carpetas de prueba se crean en `atm-pruebas\temporales\` (ver `atmosphere_core::pruebas`)
 //! y se borran al terminar. Con `--nocapture` cada prueba imprime lo que ha medido.
 //!
 //! La prueba con un archivo abierto en Word de verdad no se puede automatizar; la simula

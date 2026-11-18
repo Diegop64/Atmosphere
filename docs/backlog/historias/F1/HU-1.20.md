@@ -23,11 +23,11 @@ avisos: [A-01, A-02]
 
 ## Referencias
 
-- ARQ 6.1, 6.12 · D-21, D-22, D-43
+- ARQ 6.1, 6.12 · D-21, D-22, D-43, D-58
 - Pantallas (INTERFAZ.md): V-01, V-07
 - Avisos (INTERFAZ.md, sección 6): A-01, A-02
 - Depende de: HU-1.12
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-16, D-58/D-59: el aviso de «solo se guardan versiones si lo cambias desde la app» deja de ser exclusivo de los archivos grandes: revisar el texto del aviso para que cubra también los documentos editados con un programa que escribe encima.

@@ -150,7 +150,9 @@ El checksum se queda con lo que sí hace bien: detectar si hubo cambios, comprob
 
 **Lo que cuesta.** El espacio no se libera al borrar. Destruir de verdad es una acción aparte ("purgar") reservada al dueño del equipo anfitrión.
 
-### D-12 — Se conservan todas las versiones · Decidido, revisable
+### D-12 — Se conservan todas las versiones · Decidido; limitado para documentos por D-59
+
+> **Revisado el 2026-11-16 (D-59):** se conservan todas las versiones de los archivos de texto; de los documentos (categoría binario), las 10 últimas, número modificable.
 
 **Problema.** Cuánto historial guardar.
 
@@ -184,7 +186,9 @@ El checksum se queda con lo que sí hace bien: detectar si hubo cambios, comprob
 
 Explicación detallada con ejemplos: GUIA-CONCEPTOS.md, apartado 2.
 
-### D-21 — El historial guarda también la versión actual, por debajo de 50 MB · Decidido
+### D-21 — El historial guarda también la versión actual, por debajo de 50 MB · Corregido por D-58
+
+> **Corregido el 2026-11-16 (D-58):** la copia anticipada se limita a los archivos de **texto**. Para los documentos (Office, PDF y demás binarios) duplicaba el espacio, lo contrario del objetivo del proyecto. Lo que sigue se conserva como historia de la decisión.
 
 **Problema.** Si alguien modifica un archivo directamente en el Explorador, el programa sobrescribe el contenido antes de que Atmosphere se entere. La versión anterior ya no existe en ningún sitio y no se puede archivar.
 
@@ -754,6 +758,55 @@ Además:
 
 **Lo que cuesta.** Cada historia tarda algo más. Se acepta: es más barato que descubrir un fallo de seguridad con datos reales.
 
+### D-58 — La copia anticipada es solo para texto; los documentos no se duplican · Decidido (corrige D-21)
+
+**Problema.** D-21 guardaba por adelantado una copia de todo archivo de texto o documento de menos de 50 MB, y anotaba como coste "una copia comprimida". Las medidas de TT-0.05 muestran que eso solo es cierto para texto: la copia de un texto ocupa en torno al 20 % del archivo, pero la de un `.docx`, `.xlsx` o PDF ocupa el **100 %** (ya vienen comprimidos) y la de un PSD, la mitad. Una carpeta con 50 GB de documentos de Word ocuparía 100 GB desde el primer día. Eso contradice el objetivo del proyecto (D-01: compartir espacio; D-22: duplicar "es justo lo que el proyecto quiere evitar").
+
+**Opciones.**
+1. Dejarlo como estaba y avisar del espacio.
+2. Copia anticipada solo para texto; los documentos, sin copia.
+3. Sin copia anticipada para nada.
+4. Trocear Office por dentro (sección 15): no evita la primera copia.
+
+**Elegido y por qué.** La opción 2, decidida por los autores.
+
+- **Texto y código** (categoría texto): se mantiene la copia anticipada. Cuesta poco y es donde el historial con diferencias vale más.
+- **Documentos** (categoría binario: Office, PDF, PSD…): **sin copia anticipada**. La carpeta ocupa lo que ocupan sus archivos. Siguen teniendo versiones cuando el cambio se hace desde la app o llega de otro equipo: en ese momento la app tiene delante el archivo anterior y lo guarda en el historial antes de sustituirlo, sin haberlo duplicado antes.
+- **Cambio hecho directamente en el disco del equipo que guarda la carpeta** (abrir con Word desde el Explorador y guardar): se intenta conservar la versión anterior con un **enlace duro** en el historial en lugar de una copia. Un enlace duro es un segundo nombre para el mismo archivo: no ocupa espacio. Word, Excel y la mayoría de programas de documentos guardan escribiendo un archivo nuevo y poniéndolo en el lugar del antiguo; entonces el enlace sigue apuntando al antiguo y la versión anterior queda conservada gratis. Si un programa escribe encima del mismo archivo, el enlace cambia con él y la versión anterior se pierde: se detecta (la huella del enlace ya no coincide) y se registra como "contenido anterior no conservado", igual que hoy con una foto (D-22).
+
+**Estado del enlace duro (set D, 2026-11-17).** Simulado en `platform/src/enlace.rs` y probado a mano en Windows con `--example enlace`:
+
+| Programa | Versión anterior |
+|---|---|
+| Word, Excel | Conservada según el método de guardado que documenta Microsoft (temporal, borrar el original, renombrar); no comprobado en el PC de pruebas, sin licencia |
+| PDF Gear | **Perdida**: escribe encima del mismo archivo |
+| Bloc de notas, editores de código | Perdida (no afecta: los textos tienen copia anticipada) |
+
+Se mantiene el enlace duro porque no cuesta espacio y protege a los programas que guardan con un archivo nuevo. Con los que escriben encima, la versión anterior del documento se pierde: se registra y se avisa, como con los archivos grandes. En macOS, valorar los clones de APFS en el set G.
+
+**Descartado por los autores (2026-11-17): "Guardar versión" a mano** (copiar un documento al historial antes de editarlo). Funcionaría con cualquier programa, pero guarda el documento dos veces, que es lo que este proyecto quiere evitar. Uso previsto: una sola persona a la vez edita los documentos compartidos, como cualquier documento de su equipo; perder la versión anterior de un PDF anotado directamente en el equipo que lo guarda es aceptable.
+
+**Lo que cuesta.**
+- Un documento editado desde el Explorador con un programa que escriba encima pierde su versión anterior. Se avisa una vez al compartir la carpeta, como ya se hacía con los archivos grandes.
+- El umbral de 50 MB pierde casi todo su papel para los documentos (ya no hay copia que evitar); sigue aplicándose al texto.
+- El almacén por bloques (D-24) no cambia: cambia qué entra en él.
+
+**Revisar si** los programas habituales de la familia escriben encima (como PDF Gear) y se echa en falta la versión anterior. Alternativa sin duplicar: los *oplocks* de Windows (copiar solo en el momento en que un programa abre el archivo para escribir), pendiente de prueba de concepto.
+
+### D-59 — De cada documento se conservan las 10 últimas versiones · Decidido (revisa D-12)
+
+**Problema.** Cada versión de un documento de Office o PDF ocupa casi su tamaño completo (medido en TT-0.05), y D-12 las conservaba todas para siempre.
+
+**Elegido y por qué.** De cada archivo de categoría **binario** se conservan las **10 últimas versiones**; el número se cambia en la configuración (por carpeta compartida; 0 = sin límite). Decidido por los autores. Los archivos de texto conservan todas: cada versión ocupa solo lo que cambió.
+
+Al superar el límite, la versión más antigua deja de tener contenido: sigue en el historial con su fecha, autor, tamaño y huella (`storage = none`), pero no se puede abrir ni restaurar. El registro de lo ocurrido no se toca.
+
+**Lo que cuesta.**
+- Es la primera purga del diseño. Con bloques compartidos, liberar espacio exige calcular qué bloques siguen en uso (ESC-07) y los paquetes de solo añadir no devuelven el hueco sin compactar. **A decidir en la fase 1 con las medidas de Windows:** guardar las versiones de documentos ya comprimidos (Office, PDF) como archivo entero en `whole\`, donde purgar es borrar un archivo, y dejar los bloques para texto y para binarios sin comprimir (PSD), que sí los aprovechan.
+- Hace falta una columna nueva en `space` para el límite (migración 2 del esquema, junto con los parámetros del almacén de TT-0.05).
+
+**Revisar si** 10 resulta corto o largo en el uso real.
+
 ---
 
 ## Índice de decisiones
@@ -771,7 +824,7 @@ Además:
 | D-09 | P2P primero; nodo previsto | Decidido | 6 |
 | D-10 | Rust con Tauri 2 | Decidido | 7 |
 | D-11 | Historial en el mismo disco | Decidido | 2 |
-| D-12 | Conservar todas las versiones | Decidido | 3 |
+| D-12 | Conservar todas las versiones | Decidido; limitado por D-59 | 3 |
 | D-13 | Assets: preguntar al chocar | Decidido | 3 |
 | D-14 | Nombres válidos en todos los sistemas | Decidido | 4 |
 | D-15 | Aviso de "lo estoy editando" | Descartado | 4 |
@@ -780,7 +833,7 @@ Además:
 | D-18 | Confianza doméstica | Decidido | 5 |
 | D-19 | Conflicto: guardar ambas | Decidido | 4 |
 | D-20 | Carpeta de trabajo | Decidido | 4 |
-| D-21 | Copia de la versión actual bajo 50 MB | Decidido | 3 |
+| D-21 | Copia de la versión actual bajo 50 MB | Corregido por D-58 | 3 |
 | D-22 | Assets sobrescritos en disco no recuperables | Decidido | 3 |
 | D-23 | Copia local de cambios propios | Decidido | 4 |
 | D-24 | Versiones por bloques | Decidido | 3 |
@@ -817,3 +870,5 @@ Además:
 | D-55 | Restaurar una carpeta entera | Decidido | 10 |
 | D-56 | Llamadas directas al sistema en `platform` | Decidido | 11 |
 | D-57 | Las pruebas crecen con cada historia | Decidido | 11 |
+| D-58 | Copia anticipada solo para texto; documentos sin duplicar | Decidido (corrige D-21) | 11 |
+| D-59 | 10 últimas versiones de cada documento | Decidido (revisa D-12) | 11 |

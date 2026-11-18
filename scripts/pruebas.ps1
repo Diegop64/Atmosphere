@@ -53,8 +53,9 @@ param(
     [string]$Informe = "",
     # Tiempo máximo, en segundos, de cada prueba manual (las que usan Word, etc.).
     [int]$TiempoManual = 90,
-    # Carpeta donde los tests crean sus archivos. Por defecto, atm-pruebas\ en la raíz del
-    # proyecto (la elige el propio código de los tests: atmosphere_core::pruebas).
+    # Carpeta donde los tests crean sus archivos temporales. Por defecto,
+    # atm-pruebas\temporales\ (la elige el propio código de los tests: atmosphere_core::pruebas).
+    # atm-pruebas\permanentes\ (archivos de muestra que se quedan) no se toca nunca.
     [string]$Carpeta = ""
 )
 
@@ -220,15 +221,16 @@ if ($Carpeta) {
     New-Item -ItemType Directory -Force -Path $Carpeta | Out-Null
     $env:ATM_CARPETA_PRUEBAS = $Carpeta
 } else {
-    $Carpeta = Join-Path $raiz "atm-pruebas"
+    $Carpeta = Join-Path $raiz "atm-pruebas\temporales"
+    New-Item -ItemType Directory -Force -Path $Carpeta | Out-Null
 }
-# Vacía la carpeta de pruebas (salvo su LEEME y su .gitignore): restos de tests cortados
-# de golpe (Ctrl+C, cierre de la ventana). Solo la carpeta del proyecto, nunca una elegida
-# con -Carpeta, por si tiene otras cosas.
+# Vacía la carpeta de temporales: restos de tests cortados de golpe (Ctrl+C, cierre de la
+# ventana). Solo atm-pruebas\temporales del proyecto, nunca una elegida con -Carpeta, por
+# si tiene otras cosas, y nunca atm-pruebas\permanentes.
 function Vaciar-Pruebas {
     if ($env:ATM_CARPETA_PRUEBAS) { return }
-    $dentro = Get-ChildItem $Carpeta -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -notin @(".gitignore", "LEEME.md") }
+    if ((Split-Path -Leaf $Carpeta) -ne "temporales") { return }
+    $dentro = Get-ChildItem $Carpeta -Force -ErrorAction SilentlyContinue
     foreach ($e in $dentro) {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $e.FullName
     }
@@ -455,8 +457,7 @@ foreach ($l in $texto) { $registro.WriteLine($l) }
 $registro.Close()
 Write-Host "Informe guardado en: $Informe"
 Vaciar-Pruebas
-$restos = Get-ChildItem $Carpeta -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -notin @(".gitignore", "LEEME.md") } | Select-Object -First 1
+$restos = Get-ChildItem $Carpeta -Force -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($restos) {
     Write-Host "No se pudieron borrar algunos archivos de prueba de $Carpeta (¿algún programa los tiene abiertos?)." -ForegroundColor Yellow
 }

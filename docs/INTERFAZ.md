@@ -69,7 +69,7 @@ Regla: en la interfaz se usa siempre la columna central. Si una palabra no está
 | Almacén (vault), paquetes, bloques | **historial** | Espacio ocupado: «Historial: 2,3 GB». |
 | Copia anticipada de la versión actual | «protegido frente a cambios hechos fuera de Atmosphere» | |
 | Categoría texto | **Texto** — «historial completo, con diferencias línea a línea» | |
-| Categoría binario | **Documento** — «historial completo, sin comparar el contenido» | |
+| Categoría binario | **Documento** — «se guardan las 10 últimas versiones, sin comparar el contenido» | El número sale de la configuración (D-59). |
 | Categoría asset | **Multimedia o comprimido** — «sin historial de versiones» | |
 | Archivo sospechoso (contenido ≠ extensión) | «el contenido no coincide con la extensión» | |
 | Umbral de archivo grande | **archivo grande** (más de 50 MB) | |

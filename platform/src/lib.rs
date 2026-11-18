@@ -13,6 +13,7 @@
 //! permitido solo allí (D-56).
 
 pub mod defender;
+pub mod enlace;
 pub mod sustitucion;
 pub mod usn;
 pub mod vigilancia;

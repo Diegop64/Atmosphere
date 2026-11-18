@@ -23,10 +23,10 @@ avisos: []
 
 ## Referencias
 
-- ARQ 6.1.1, 6.5 · D-21, D-24 · ESC-09
+- ARQ 6.1.1, 6.5 · D-21, D-24, D-58 · ESC-09
 - Pantallas (INTERFAZ.md): V-01, V-12
 - Depende de: HU-1.05, TT-0.05
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-16, D-58/D-59: la indexación solo guarda en el almacén los archivos de texto; de los documentos calcula la huella y crea el enlace duro. El objetivo de 20 GB en 10 minutos se alivia: hay mucho menos que escribir.

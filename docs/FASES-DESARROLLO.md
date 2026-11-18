@@ -157,7 +157,7 @@ Cada uno es un criterio de salida en la fase indicada, medido en el equipo de re
 2. **Indexación inicial** de una carpeta ya poblada: catálogo, hashes y versión 1 de cada archivo, con progreso y reanudable si se interrumpe.
 3. **Categorías** por contenido real: texto, binario, asset (arquitectura 6.3).
 4. **Cola de operaciones** con un único escritor y diario de intenciones (6.4).
-5. **Almacén por bloques** en paquetes, en `<volumen>\.atmosphere\` (`D-24`, `D-33`), con zona de archivos enteros y campo `storage` por versión, que guarda también la versión actual de texto y binarios por debajo del umbral (`D-21`). Reserva de espacio libre.
+5. **Almacén por bloques** en paquetes, en `<volumen>\.atmosphere\` (`D-24`, `D-33`), con zona de archivos enteros y campo `storage` por versión, que guarda también la versión actual de los archivos de texto por debajo del umbral (`D-21`, `D-58`); los documentos no se duplican (enlace duro, `D-58`) y conservan las 10 últimas versiones (`D-59`). Reserva de espacio libre.
 5b. **Historia de entradas** (`entry_revs`) para el viaje en el tiempo (`D-40`), y **carpetas** como entradas (arquitectura 6.10).
 5c. **Cola con lotes, prioridades y orden por archivo** (6.4.1), y comprobación del disco antes de sustituir (6.4).
 6. **Reconciliador**: vigilancia, escaneo periódico, ventana de estabilidad, guardados seguros de editores, detección de renombrados, exclusiones, **reglas por espacio con plantilla para código** (`D-34`), **autoguardado** (`D-36`), indexación en dos pasos y nombres no compartibles (6.5).
@@ -184,6 +184,8 @@ Cada uno es un criterio de salida en la fase indicada, medido en el equipo de re
 - [ ] Añadir desde la app una foto distinta con un nombre ya usado pregunta; "sustituir" deja la anterior en la papelera y "conservar ambas" deja las dos.
 - [ ] Añadir una foto cuyo contenido ya existe con otro nombre lo detecta y pregunta.
 - [ ] Un documento por encima del umbral de archivo grande no se duplica en el almacén, y sigue creando versiones al cambiarlo desde la app.
+- [ ] Compartir una carpeta de documentos de Office y PDF no hace crecer el historial: el espacio ocupado es el de los archivos (`D-58`).
+- [ ] Un documento con más de 10 versiones conserva el contenido de las 10 últimas; las anteriores siguen en el historial como no disponibles (`D-59`).
 - [ ] Sobrescribir un asset desde el Explorador queda registrado en la actividad como sustitución no recuperable.
 - [ ] Renombrar y mover desde el Explorador conserva el historial (mismo `file_id`).
 - [ ] Borrar desde la app envía a la papelera, y restaurar devuelve el archivo idéntico. Borrar desde el Explorador un texto bajo el umbral se puede restaurar desde Atmosphere; un asset no, y así se indica (DUD-05).

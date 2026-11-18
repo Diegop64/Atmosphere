@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Para qué sirve** | Explicar con ejemplos las ideas del diseño que cuestan más de ver. No decide nada: lo que manda es [ARQUITECTURA.md](ARQUITECTURA.md). |
-| **Corresponde a** | Arquitectura v0.9. En pantalla, un "espacio" se llama "carpeta compartida". |
-| **Fecha** | 2026-11-14 |
+| **Corresponde a** | Arquitectura v0.10. En pantalla, un "espacio" se llama "carpeta compartida". |
+| **Fecha** | 2026-11-14 (apartado 10 y cambios de D-58/D-59: 2026-11-17) |
 
 Cada apartado termina con la sección de la arquitectura donde está la versión formal.
 
@@ -19,6 +19,7 @@ Cada apartado termina con la sección de la arquitectura donde está la versión
 7. Qué se puede perder y qué no
 8. Qué es el freno de seguridad
 9. Qué pasa al cerrar la ventana
+10. En qué se parece y en qué no a Git
 
 ---
 
@@ -124,6 +125,8 @@ Esta técnica se llama *content-defined chunking*; el algoritmo concreto que se 
 
 ### 2.4 "Pero Git guarda las diferencias"
 
+> La comparación completa con Git está en el apartado 10.
+
 Es una idea extendida y solo es cierta a medias. Git hace dos cosas:
 
 1. **Al confirmar un cambio, guarda el archivo entero**, comprimido, dentro de `.git`. No guarda un parche. Si se cambia una línea de un archivo de 1 MB, Git guarda otro archivo de 1 MB comprimido.
@@ -152,7 +155,9 @@ Supongamos que el historial solo guardara las versiones *anteriores* y que la ac
 
 Atmosphere no puede interceptar al Bloc de notas: se entera cuando el cambio ya está hecho. La única forma de conservar la versión 5 es **haberla guardado antes**, cuando se creó. Por eso el almacén contiene también los bloques de la versión actual.
 
-Con el almacén por bloques esto no significa "el doble": la versión actual comparte casi todos sus bloques con las anteriores, y además van comprimidos. Lo que sí cuesta es **una** copia comprimida de cada archivo, que en texto y código es una fracción del original.
+**Esta copia se hace solo con los archivos de texto y código** (decisión D-58). Ahí cuesta poco: va comprimida y ocupa en torno a una quinta parte del original (medido en la fase 0).
+
+Con los documentos (Word, Excel, PDF) no se hace, porque ya vienen comprimidos y la copia ocuparía lo mismo que el archivo: una carpeta de 50 GB pasaría a 100 GB, justo lo contrario de lo que busca Atmosphere. Para ellos se usa otro recurso, explicado en 2.7.
 
 Si el cambio se hace desde la propia app (o lo envía otro equipo), este problema no existe: la app tiene el archivo anterior delante antes de sustituirlo.
 
@@ -178,7 +183,7 @@ Archivo .docx:    se cambia una palabra  →  el XML comprimido sale distinto ca
                                          →  cambian casi todos los bloques
 ```
 
-Así que cada versión de un `.docx` ocupa cerca de su tamaño completo. No es un defecto de este diseño: a Git le pasa exactamente lo mismo, y por eso se desaconseja meter documentos de Office en repositorios.
+Así que cada versión de un `.docx` ocupa cerca de su tamaño completo (medido en la fase 0: el 100 %). No es un defecto de este diseño: a Git le pasa exactamente lo mismo, y por eso se desaconseja meter documentos de Office en repositorios.
 
 Lo mismo ocurre con `.xlsx`, `.pptx`, PDF comprimidos, `.zip`, fotos, vídeo y audio.
 
@@ -188,21 +193,41 @@ Cifras **orientativas** para hacerse una idea (las reales se medirán en la fase
 |---|---|---|---|
 | Código o texto | 200 KB | 4 MB | Bastante menos de 1 MB |
 | CSV grande | 100 MB | 2 GB | Poco más que una copia comprimida |
-| Documento Word | 5 MB | 100 MB | Cerca de 100 MB |
+| Documento Word | 5 MB | 100 MB | Cerca de 50 MB: solo se guardan las 10 últimas |
 | Foto | 8 MB | No se versiona | No se versiona |
 
 En la práctica: los documentos de Office suelen ser pequeños, así que el coste es asumible. Si algún día se versionan muchos documentos grandes, existe una mejora (abrir el `.zip` y trocear lo de dentro) apuntada en la sección 15 de la arquitectura.
+
+**Qué se hace entonces con los documentos (D-58 y D-59):**
+
+- **No se copian por adelantado.** La carpeta compartida ocupa lo que ocupan sus archivos.
+- **Si el cambio se hace desde Atmosphere o llega de otro equipo**, la versión anterior se guarda en ese momento: la app la tiene delante antes de sustituirla.
+- **Si se edita con Word directamente en el equipo que guarda la carpeta**, se usa un *enlace duro*: un segundo nombre para el mismo archivo, dentro del historial, que no ocupa espacio.
+
+```
+Antes de editar:     informe.docx ──┐
+                                    ├──► contenido A      (un solo archivo, dos nombres)
+                     historial   ───┘
+
+Word guarda escribiendo un archivo NUEVO y poniéndolo en el sitio del antiguo:
+
+                     informe.docx ─────► contenido B      (lo nuevo)
+                     historial   ──────► contenido A      (la versión anterior, conservada sin copiarla)
+```
+
+  Si un programa escribe encima del mismo archivo en lugar de crear uno nuevo, el enlace cambia con él y la versión anterior se pierde; Atmosphere lo detecta y lo deja anotado. Comprobado en la fase 0: Word y Excel crean un archivo nuevo (según Microsoft); PDF Gear y el Bloc de notas escriben encima.
+- **Se guardan las 10 últimas versiones de cada documento** (el número se cambia en la configuración). Los textos conservan todas.
 
 ### 2.8 Resumen del apartado
 
 - Una versión es una lista de bloques; los bloques se guardan una vez.
 - Los cortes los decide el contenido, para que insertar algo no lo descoloque todo.
-- La versión actual también está en el almacén, porque si no los cambios hechos en el Explorador no se podrían versionar.
+- La versión actual de los archivos de texto también está en el almacén, porque si no los cambios hechos en el Explorador no se podrían versionar. Los documentos no se duplican: usan un enlace que no ocupa espacio.
 - Por encima de 50 MB no hay copia anticipada.
-- En formatos ya comprimidos el ahorro es bajo.
+- En formatos ya comprimidos el ahorro es bajo; por eso de cada documento se guardan las 10 últimas versiones.
 - Los diffs no se guardan: se calculan al pedirlos.
 
-> Arquitectura: secciones 6.1, 6.1.1, 6.4 y 6.5. Decisiones D-21, D-22 y D-24.
+> Arquitectura: secciones 6.1, 6.1.1, 6.4 y 6.5. Decisiones D-21, D-22, D-24, D-58 y D-59.
 
 ---
 
@@ -399,3 +424,28 @@ Para que no se quede abierta sin motivo:
 Los dos tiempos se pueden cambiar, y existe **"no cerrar nunca"**, que es lo recomendable en el equipo que guarda las carpetas que usan los demás.
 
 > Arquitectura: sección 6.13. Decisión D-48.
+
+---
+
+## 10. En qué se parece y en qué no a Git
+
+La diferencia de fondo: **Git es una herramienta para que programadores guarden cuándo quieren un proyecto entero; Atmosphere es una carpeta compartida en casa que guarda sola, archivo a archivo, sin que nadie tenga que pensar en ello.**
+
+| | Git | Atmosphere |
+|---|---|---|
+| **Cuándo se crea una versión** | Cuando se hace commit; lo de en medio no queda | Sola, cada vez que se guarda un archivo (agrupando los guardados seguidos de 10 minutos, D-36) |
+| **Qué es una versión** | Una foto de todo el proyecto a la vez | El historial de cada archivo por separado. Devolver una carpeta entera a una fecha está previsto para más adelante |
+| **Cómo guarda** | El archivo entero comprimido; más tarde, al empaquetar, busca diferencias entre archivos parecidos | Bloques cortados por el contenido y compartidos entre versiones y archivos; cada versión se reconstruye sola (apartado 2) |
+| **Copia de trabajo** | Todo duplicado: la carpeta más `.git` | Solo se duplican los textos (~20 % de su tamaño). Documentos y fotos, no (D-58) |
+| **Archivos grandes, fotos, vídeo** | Los lleva mal: todo queda para siempre en cada copia del repositorio | Fotos y vídeo no se versionan; de cada documento, las 10 últimas versiones (D-59) |
+| **Dónde están los archivos** | Cada clon tiene todo el proyecto y toda su historia | Un solo equipo guarda la carpeta y su historial; los demás exploran y descargan lo que necesitan |
+| **Cambios desde otro equipo** | Commit en local, `push` y `pull`, fusiones | Propuestas que el equipo que guarda la carpeta aplica (apartados 4 y 5) |
+| **Ramas** | Sí | No |
+| **Red y seguridad** | No las trae: depende de GitHub, SSH… | Son parte de la app: emparejamiento con código, TLS, solo la red de casa (apartado 6) |
+| **Para quién** | Programadores, con comandos | Cualquiera de la familia, con algo parecido al Explorador |
+
+**En qué coinciden:** los dos comprimen y evitan guardar dos veces lo mismo (cada uno a su manera), calculan los diffs al momento en lugar de guardarlos, y guardan una copia de lo actual para poder recuperar lo anterior (apartado 2.5).
+
+**Lo que Git hace mejor:** decidir tú qué momentos importan. Atmosphere no tiene commits a mano a propósito: un «Guardar versión» obligaría a copiar el documento al historial, es decir, a tenerlo dos veces (descartado en D-58).
+
+> Arquitectura: secciones 6.1, 6.1.1 y 7. Decisiones D-21, D-24, D-36, D-58 y D-59.
