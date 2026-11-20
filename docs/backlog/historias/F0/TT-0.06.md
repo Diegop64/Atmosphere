@@ -32,3 +32,4 @@ avisos: []
 - Sin paquetes nuevos: el crate `windows` 0.62.2 ya estaba en `Cargo.lock` por Tauri.
 - 2026-11-18: las seis verificaciones de Windows pasan en el PC de pruebas (TPM 2.0, Windows Hello con PIN). Firma en el TPM: 11,9 ms (la arquitectura suponía cientos; corregido). Windows Hello firma con PKCS #1 v1.5. Batería 96/96. Sigue en curso por el Mac (set G) y por la decisión del algoritmo de la clave de administración.
 - 2026-11-18, D-60: la clave de administración en Windows es RSA-2048 con Windows Hello (excepción acotada a SEC-21: solo la verifica el propio equipo). Descartada la P-256 con contraseña propia del TPM.
+- 2026-11-20, D-62: la parte de iPhone pasa a la fase 7. Esta historia se cierra con el Mac (Secure Enclave y Touch ID, set G).

@@ -391,7 +391,7 @@ Cada uno es un criterio de salida en la fase indicada, medido en el equipo de re
 3. **Archivos bajo demanda en Windows** mediante Cloud Files API: los espacios como una unidad con marcadores que se descargan al abrir.
 4. **Acceso desde fuera de casa** a través de una VPN propia, sin abrir puertos.
 
-**Por definir antes de empezar:** viabilidad del framework elegido en iOS (se comprueba en la fase 0) y si hace falta interfaz nativa.
+**Antes de empezar (aplazado desde la fase 0, `D-62`):** la prueba de iPhone: app mínima de Tauri, clave del Secure Enclave, librería de emparejamiento compilada para iOS y permiso de red local denegado. De ella depende si Tauri sirve en iPhone o hace falta interfaz nativa (Swift sobre el mismo núcleo).
 
 ---
 
@@ -408,3 +408,4 @@ Cada uno es un criterio de salida en la fase indicada, medido en el equipo de re
 | 0.7 | 2026-11-14 | Tabla de límites y objetivos de rendimiento. Especificación del protocolo en la fase 0. Trabajo y criterios nuevos de las revisiones en las fases 0 a 5. Copia de recuperación sustituida por readopción. |
 | 0.8 | 2026-11-15 | El detalle de cada fase pasa al backlog de historias. Transporte decidido (D-42). |
 | 0.9 | 2026-11-15 | 12 historias nuevas (búsqueda, segundo plano, inactividad, deshacer, accesibilidad, ayuda, registro que no cuadra, restaurar una carpeta entera). En la interfaz, "espacio" se llama "carpeta compartida". |
+| 1.0 | 2026-11-20 | La prueba de iPhone pasa de la fase 0 a la fase 7 (D-62). |

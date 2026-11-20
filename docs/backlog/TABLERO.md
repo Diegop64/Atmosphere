@@ -1,6 +1,6 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-11-19 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-11-20 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
 ## Avance global: 6 %

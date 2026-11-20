@@ -483,7 +483,7 @@ Pero un equipo que reúne los datos de todos, está siempre encendido y nadie mi
 
 **Lo que cuesta.** Rust es más difícil de aprender y se avanza más despacio al principio.
 
-**Revisar si** la fase 0 descubre que el soporte de iPhone no está maduro.
+**Revisar si** la fase 0 descubre que el soporte de iPhone no está maduro. *La prueba de iPhone se aplaza a la fase 7 (`D-62`).*
 
 ### Decisiones técnicas sin número
 
@@ -641,7 +641,7 @@ El protocolo se define sobre "flujos" sin depender del transporte, así que camb
 
 **Lo que cuesta.** Si se pierde un paquete, todas las transferencias de esa conexión esperan un instante.
 
-**Revisar si** la prueba de la fase 0 muestra que las transferencias simultáneas se estorban de forma apreciable en Wi-Fi.
+**Revisar si** la prueba de la fase 0 muestra que las transferencias simultáneas se estorban de forma apreciable en Wi-Fi. *Revisado en el set F (TT-0.08): se estorban en la latencia del control (~200 ms por Wi-Fi con dos transferencias). Se mantiene TLS sobre TCP, con dos conexiones por pareja: `D-61`.*
 
 ### D-43 — Los archivos grandes se transfieren, con avisos · Decidido
 
@@ -833,6 +833,53 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 **Revisar si** Windows Hello admite algún día claves P-256, o si alguna vez otro equipo tuviera que verificar firmas de administración.
 
+### D-61 — Dos conexiones por pareja: una para el control y otra para los datos · Decidido (ajusta D-42)
+
+**Problema.** En el set F (TT-0.08) se midió que, con una sola conexión, los mensajes de control esperan detrás de las transferencias. Entre un PC y un Mac por Wi-Fi, con dos transferencias en marcha, un mensaje de control tardaba ~200 ms en ir y volver (3 ms en reposo). Un `ping` a la vez daba ~45 ms: unos 150 ms eran nuestra propia cola. Cada transferencia adelanta datos hasta llenar su ventana de Yamux, y el control, que va por la misma conexión TCP, espera detrás. No se pierde nada, pero la navegación remota, los avisos y "cancelar" irían con retraso mientras se copian archivos grandes.
+
+**Opciones.**
+1. Una conexión, limitando lo que adelanta cada transferencia (ventanas más pequeñas, `TCP_NOTSENT_LOWAT`).
+2. Una conexión, con prioridad para el flujo de control (Yamux no lo trae).
+3. Dos conexiones TLS por pareja: una para el control y otra para los datos.
+4. QUIC.
+
+**Elegido y por qué.** La 3, decidida por los autores. Es la más fácil de entender y de comprobar: el control no comparte cola con los datos en ningún punto de nuestro programa, y no depende de afinar ventanas.
+
+- **Conexión de control:** catálogo, avisos, propuestas y órdenes (cancelar, pausar). Siempre abierta mientras los equipos se ven.
+- **Conexión de datos:** las transferencias, multiplexadas con Yamux como hasta ahora (uno o varios flujos). Se abre cuando hay algo que transferir y se cierra al quedar inactiva.
+- Las dos con el mismo TLS 1.3 de identidad fijada (ARQ 9.3, SEC-10), y comprobando que **el otro extremo es el mismo par** en las dos. El protocolo sigue definido sobre "flujos" (ARQ 7.6): solo cambia por qué conexión va cada uno.
+- La cola del Wi-Fi (~45 ms con la red llena) sigue ahí: es de la red, común a todo.
+
+**Detalles para la fase 2.**
+- Cómo se asocian las dos conexiones: la de datos se abre con un valor de un solo uso que da la de control, o simplemente se acepta por ser del mismo par; decidir al diseñar el protocolo.
+- Si la conexión de control cae, la de datos se cierra (sin control no hay quien cancele).
+- Los límites antes de autenticar (SEC-10) cuentan las conexiones por par: dos por par son normales.
+- Medir otra vez con el programa `canal` (PC y Mac por Wi-Fi, dos transferencias): objetivo, eco del control por debajo de ~50 ms con la red llena. Si las transferencias, entre ellas, también se estorban demasiado, se puede añadir la opción 1 dentro de la conexión de datos.
+
+**Lo que cuesta.** Dos saludos TLS por pareja (unos milisegundos con la clave de conexión en memoria) y algo más de estado que gestionar (dos conexiones que pueden caer por separado).
+
+**Revisar si** la medida de la fase 2 sigue dando retrasos apreciables, o si se pasa a QUIC (que resuelve esto de otra forma).
+
+### D-62 — La prueba de iPhone pasa a la fase 7 · Decidido (aplaza parte de D-10)
+
+**Problema.** El plan de la fase 0 (set G) incluía la app mínima, una clave del Secure Enclave, la librería de emparejamiento y el permiso de red local en un iPhone, y no cerraba la fase 0 sin ellos: de esa prueba dependía confirmar que Tauri 2 sirve en iPhone (D-10). Los autores prefieren centrarse primero en la app de escritorio y dejar el iPhone como mejora al terminarla.
+
+**Opciones.**
+1. Hacer la prueba de iPhone ahora (set G), antes de construir la app.
+2. Aplazarla a la fase 7 (iPhone e integración con el sistema) y cerrar la fase 0 sin ella.
+
+**Elegido y por qué.** La 2, decidida por los autores (2026-11-20).
+
+- Las fases 1 a 6 son de escritorio (Windows y macOS) y no necesitan el iPhone.
+- El riesgo está acotado: el núcleo, la sincronización, la red y las claves están en Rust y no dependen de Tauri. La librería de red ya compila y funciona en macOS con chip Apple (set F). Si Tauri no sirviera en iPhone, se rehace solo la capa visual del iPhone, no la app.
+- **La parte de macOS del set G se mantiene** en la fase 0 (app mínima en macOS, Secure Enclave y Touch ID): la fase 2 empareja PC y Mac.
+
+**Qué se mueve a la fase 7.** De TT-0.02: la app mínima en iPhone, el acceso a la clave del Secure Enclave y el permiso de red local. De TT-0.06: la clave en el Secure Enclave del iPhone. De TT-0.07: compilar la librería de emparejamiento para iOS. Se hacen al empezar la fase 7, **antes** de escribir interfaz para el iPhone.
+
+**Lo que cuesta.** Se construye la interfaz de escritorio sin saber si Tauri valdrá en iPhone. Si no vale, la interfaz del iPhone se hace aparte (por ejemplo, en Swift sobre el mismo núcleo en Rust), con más trabajo en la fase 7. Mientras tanto, conviene que la interfaz siga siendo una capa fina sobre el núcleo.
+
+**Revisar si** Tauri 3 sale estable antes de la fase 7 (ver TT-0.02), o si se adelanta el iPhone.
+
 ---
 
 ## Índice de decisiones
@@ -848,7 +895,7 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-07 | Papelera; restaurar no reescribe | Decidido | 3 |
 | D-08 | Protecciones | Decidido | 5 |
 | D-09 | P2P primero; nodo previsto | Decidido | 6 |
-| D-10 | Rust con Tauri 2 | Decidido | 7 |
+| D-10 | Rust con Tauri 2 | Decidido; prueba de iPhone aplazada por D-62 | 7 |
 | D-11 | Historial en el mismo disco | Decidido | 2 |
 | D-12 | Conservar todas las versiones | Decidido; limitado por D-59 | 3 |
 | D-13 | Assets: preguntar al chocar | Decidido | 3 |
@@ -880,7 +927,7 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-39 | Puesta al día de golpe | Decidido | 8 |
 | D-40 | Historia de entradas | Decidido | 8 |
 | D-41 | El freno congela | Decidido | 8 |
-| D-42 | TLS sobre TCP con varios flujos | Decidido | 9 |
+| D-42 | TLS sobre TCP con varios flujos | Decidido; ajustado por D-61 | 9 |
 | D-43 | Archivos grandes con avisos | Decidido | 9 |
 | D-44 | Umbral del freno (100, modificable) | Decidido | 9 |
 | D-45 | Interfaz tipo explorador | Decidido | 9 |
@@ -899,3 +946,5 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-58 | Copia anticipada solo para texto; documentos sin duplicar | Decidido (corrige D-21) | 11 |
 | D-59 | 10 últimas versiones de cada documento | Decidido (revisa D-12) | 11 |
 | D-60 | Clave de administración en Windows: RSA-2048 con Windows Hello | Decidido (excepción acotada a SEC-21) | 11 |
+| D-61 | Dos conexiones por pareja: control y datos | Decidido (ajusta D-42) | 11 |
+| D-62 | La prueba de iPhone pasa a la fase 7 | Decidido (aplaza parte de D-10) | 11 |

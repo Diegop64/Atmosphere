@@ -152,6 +152,8 @@ No hay bloqueo de archivos ni aviso de "lo estoy editando": con un solo usuario 
 
 El protocolo se define sobre "flujos", sin depender del transporte: uno de control (catálogo, avisos, propuestas) y uno por transferencia. Si algún día hiciera falta, QUIC se añade debajo sin cambiar los mensajes.
 
+**Dos conexiones por pareja (`D-61`).** El flujo de control va en una conexión TLS propia, siempre abierta; las transferencias, multiplexadas, en otra que se abre cuando hacen falta. En el set F se midió que, compartiendo conexión, un mensaje de control esperaba ~200 ms detrás de dos transferencias por Wi-Fi.
+
 **Formato.** Cada mensaje es un bloque con longitud por delante, codificado en CBOR. Todo lo que se firma (propuestas, puntos de control, justificantes, avisos de revocación, registros de pares) usa CBOR determinista: los mismos datos dan siempre los mismos bytes, y se guardan los bytes exactos que se firmaron.
 
 **Catálogo de mensajes** (se detalla en la especificación de la fase 0; cada uno lleva su bandera de capacidad):

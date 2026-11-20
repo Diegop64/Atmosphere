@@ -17,8 +17,8 @@ avisos: []
 ## Cómo se comprueba
 
 - [ ] La misma app mínima arranca en Windows y en macOS y muestra un dato devuelto por el núcleo.
-- [ ] Hay un resultado escrito sobre iPhone: funciona, funciona con estas limitaciones, o no funciona y esta es la alternativa.
-- [ ] En iPhone se comprueba el acceso a la clave del Secure Enclave y el permiso de red local.
+- [ ] Hay un resultado escrito sobre iPhone: funciona, funciona con estas limitaciones, o no funciona y esta es la alternativa. (Aplazado a la fase 7, `D-62`.)
+- [ ] En iPhone se comprueba el acceso a la clave del Secure Enclave y el permiso de red local. (Aplazado a la fase 7, `D-62`.)
 
 ## Referencias
 
@@ -27,3 +27,4 @@ avisos: []
 ## Notas de desarrollo
 
 - 2026-11-16, set B: app mínima en `app/` (Tauri 2.12.5, comando `cmd_info_nucleo`). Funciona en Linux y en Windows (comprobado el 2026-11-16; arranque `--release` en caliente: 220-320 ms, media 280 ms; ejecutable de 10 MB). La parte de Windows está completa; la historia sigue abierta hasta macOS e iPhone (set G). Resultado: [docs/pruebas/TT-0.02.md](../../../pruebas/TT-0.02.md).
+- 2026-11-20, D-62: las partes de iPhone pasan a la fase 7. Esta historia se cierra con macOS (set G); las comprobaciones de iPhone se hacen al empezar la fase 7.

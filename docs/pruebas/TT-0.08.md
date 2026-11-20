@@ -94,4 +94,4 @@ No se pierde nada ni falla nada, pero con archivos grandes en marcha la navegaci
 3. Una segunda conexión TLS solo para el control. Resuelve la cola en nuestro equipo; en la red siguen compartiendo el Wi-Fi.
 4. QUIC (flujos independientes de verdad). Cambio grande; descartado en D-42 por otras razones.
 
-Recomendación provisional: empezar por la 1 y medir de nuevo con este mismo programa.
+**Decidido (2026-11-20, `D-61`): la 3, dos conexiones por pareja** (una para el control y otra para los datos). En la fase 2 se medirá otra vez con este mismo programa; objetivo, eco del control por debajo de ~50 ms con la red llena.

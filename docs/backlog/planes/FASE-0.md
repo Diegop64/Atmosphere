@@ -238,27 +238,26 @@ A ──┬── B ──┐
 
 ---
 
-### Set G — Mac e iPhone
+### Set G — Mac
 
 | | |
 |---|---|
 | **Estado** | pendiente |
-| **Tareas** | Las partes de macOS e iPhone de TT-0.02, TT-0.06 y TT-0.07 (sin puntos propios: cierra esas tres) |
-| **Necesita de vosotros** | Un Mac con Xcode y un iPhone |
-| **Cargar** | Los resultados `docs\pruebas\TT-0.02.md`, `TT-0.06.md` y `TT-0.07.md` · `arquitectura\02-topologias.md` sección 5.4 |
+| **Tareas** | Las partes de macOS de TT-0.02, TT-0.06 y TT-0.07 (sin puntos propios: cierra esas tres en la fase 0). Las de iPhone pasan a la fase 7 (`D-62`) |
+| **Necesita de vosotros** | El Mac con Xcode (unos 16-20 GB libres) |
+| **Cargar** | Los resultados `docs\pruebas\TT-0.02.md`, `TT-0.06.md` y `TT-0.07.md` · `arquitectura\02-topologias.md` sección 5.4 · `DECISIONES.md` D-62 |
 
 **Texto de arranque:**
 
-> Set G de la fase 0, en el Mac. Lee los resultados de TT-0.02, TT-0.06 y TT-0.07 y la sección 5.4 de la arquitectura. Compila la app mínima de Tauri en macOS y comprueba que funciona igual. Repite la prueba de claves con el Secure Enclave y Touch ID. Compila para iPhone: la app mínima, el acceso a una clave del Secure Enclave y la librería de emparejamiento. Comprueba qué pasa si se deniega el permiso de red local. Añade un apartado "macOS" y otro "iPhone" a cada uno de los tres archivos de resultado.
+> Set G de la fase 0, en el Mac. Lee los resultados de TT-0.02, TT-0.06 y TT-0.07, la sección 5.4 de la arquitectura y D-62. Compila la app mínima de Tauri en macOS y comprueba que funciona igual. Antes de escribir código para el Secure Enclave, evalúa la librería para usarlo desde Rust y espera el visto bueno. Repite la prueba de claves con el Secure Enclave y Touch ID. Añade un apartado "macOS" a cada uno de los tres archivos de resultado. El iPhone no entra (fase 7, `D-62`).
 
 **Cómo verificarlo:**
 
 1. La app mínima arranca en macOS y muestra el dato del núcleo.
-2. En el Mac, la clave se crea en el Secure Enclave y la segunda clave pide Touch ID o la contraseña.
-3. En el iPhone, la app mínima arranca; el resultado dice con claridad si funciona, con qué limitaciones, o qué alternativa hay.
-4. Con el permiso de red local denegado, queda escrito qué ve la app.
+2. En el Mac, la clave se crea en el Secure Enclave, firma, y la segunda clave pide Touch ID o la contraseña (y no firma si se cancela).
+3. Queda escrito el comportamiento en un Mac sin Secure Enclave, si hay uno a mano; si no, lo que dice la documentación.
 
-Las tres tareas no se marcan como hechas hasta que este set esté completo. Si no hay Mac disponible, se pueden dejar en revisión y seguir con el resto; la fase 1 es solo Windows y no las necesita, pero **la fase 0 no se cierra sin ellas**, porque de la prueba de iPhone depende la elección de framework.
+Las tres tareas (TT-0.02, TT-0.06, TT-0.07) se marcan como hechas al terminar este set. **La fase 0 no se cierra sin la parte de macOS**: la fase 2 empareja PC y Mac. La parte de iPhone ya no bloquea la fase 0 (`D-62`).
 
 ---
 

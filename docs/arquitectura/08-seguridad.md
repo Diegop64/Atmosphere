@@ -83,7 +83,7 @@ Emparejar no da acceso a nada: solo permite conceder después permisos sobre esp
 - **Descubrimiento por mDNS sin identidad visible (SEC-20).** El anuncio no lleva el ID del equipo, que permitiría rastrearlo: lleva un nombre aleatorio que cambia cada hora y, para cada par, una etiqueta derivada del secreto de pareja. Solo los equipos emparejados se reconocen entre sí. Como alternativa, dirección y puerto introducidos a mano, porque algunas redes bloquean mDNS (`H-16`).
 - **Solo en redes de casa (`D-37`).** La app solo anuncia y escucha en redes que el usuario marcó como "casa" (perfil de red privado y puerta de enlace reconocida). En cualquier otra red, un portátil no anuncia nada ni abre puerto.
 - **Versión de protocolo** acordada después del saludo TLS, ya protegida. Versión mínima configurable; un equipo que ofrece menos se rechaza con un aviso visible.
-- **Transporte**: TLS 1.3 sobre TCP con flujos multiplexados (7.6, `D-42`).
+- **Transporte**: TLS 1.3 sobre TCP con flujos multiplexados, en dos conexiones por pareja (control y datos), las dos con la identidad fijada y del mismo par (7.6, `D-42`, `D-61`).
 
 ### 9.4 Permisos
 

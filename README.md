@@ -9,7 +9,7 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 6 %** · `██░░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 13 de 232 puntos · 7 de 123 historias · actualizado el 2026-11-19
+**Avance global: 6 %** · `██░░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 13 de 232 puntos · 7 de 123 historias · actualizado el 2026-11-20
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
         S0D["✅ D · El almacén de versiones"]:::hecho
         S0E["✅ E · Claves y presencia"]:::hecho
         S0F["✅ F · Emparejar y conectar"]:::hecho
-        S0G["⏳ G · Mac e iPhone"]:::pend
+        S0G["⏳ G · Mac"]:::pend
         S0H["⏳ H · La especificación del protocolo"]:::pend
         S0I["⏳ I · Mediciones y cierre"]:::pend
     end
@@ -61,7 +61,7 @@ flowchart LR
 | **D** · El almacén de versiones | ✅ hecho | [TT-0.05](docs/backlog/historias/F0/TT-0.05.md) | — |
 | **E** · Claves y presencia | ✅ hecho | [TT-0.06](docs/backlog/historias/F0/TT-0.06.md) | — |
 | **F** · Emparejar y conectar | ✅ hecho | [TT-0.07](docs/backlog/historias/F0/TT-0.07.md), [TT-0.08](docs/backlog/historias/F0/TT-0.08.md) | — |
-| **G** · Mac e iPhone | ⏳ pendiente | [TT-0.02](docs/backlog/historias/F0/TT-0.02.md), [TT-0.06](docs/backlog/historias/F0/TT-0.06.md), [TT-0.07](docs/backlog/historias/F0/TT-0.07.md) | Un Mac con Xcode y un iPhone |
+| **G** · Mac | ⏳ pendiente | [TT-0.02](docs/backlog/historias/F0/TT-0.02.md), [TT-0.06](docs/backlog/historias/F0/TT-0.06.md), [TT-0.07](docs/backlog/historias/F0/TT-0.07.md) | El Mac con Xcode (unos 16-20 GB libres) |
 | **H** · La especificación del protocolo | ⏳ pendiente | [TT-0.10](docs/backlog/historias/F0/TT-0.10.md) | Nada de hardware. Los sets E y F terminados |
 | **I** · Mediciones y cierre | ⏳ pendiente | [TT-0.11](docs/backlog/historias/F0/TT-0.11.md), [TT-0.13](docs/backlog/historias/F0/TT-0.13.md) | Todos los sets anteriores terminados |
 
