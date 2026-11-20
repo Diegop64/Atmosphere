@@ -4,7 +4,7 @@ titulo: Prueba de concepto: emparejamiento CPace
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: M
-estado: pendiente
+estado: en_curso
 depende_de: []
 vistas: []
 avisos: []
@@ -16,9 +16,9 @@ avisos: []
 
 ## Cómo se comprueba
 
-- [ ] Dos procesos con el mismo código obtienen la misma clave; con códigos distintos, el intercambio falla.
-- [ ] La librería elegida compila para Windows, macOS e iOS, y queda anotado su estado de mantenimiento y auditoría.
-- [ ] Si no hay librería adecuada, queda escrita la alternativa (SPAKE2 con roles fijos).
+- [x] Dos procesos con el mismo código obtienen la misma clave; con códigos distintos, el intercambio falla. (Linux, Windows y entre el PC y un Mac M1, 2026-11-19.)
+- [ ] La librería elegida compila para Windows, macOS e iOS, y queda anotado su estado de mantenimiento y auditoría. (Windows y macOS hechos; falta iOS, set G. Evaluación en `docs/pruebas/TT-0.07.md`.)
+- [x] Si no hay librería adecuada, queda escrita la alternativa (SPAKE2 con roles fijos). (Ninguna está auditada; se eligió una implementación propia de CPace según el borrador 21, no SPAKE2.)
 
 ## Referencias
 
@@ -26,4 +26,7 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- Set F (2026-11-19): `net/src/cpace.rs` (CPACE-RISTR255-SHA512 del borrador `draft-irtf-cfrg-cpace-21`, con confirmación de clave de la sección 9.4) y `net/src/emparejamiento.rs` (código de 8 dígitos, ventana de 5 minutos, un fallo quema el código, tres cierran). Tests en `net/tests/emparejamiento.rs` y batería en `net/tests/fase0_set_f.rs`. Resultado en `docs/pruebas/TT-0.07.md`.
+- Decisión del usuario (2026-11-19): CPace propio sobre `curve25519-dalek` y `ring`, en lugar de `pakery-cpace`, `pake-cpace` o SPAKE2: ninguna librería de PAKE equilibrado para Rust está auditada. Coincide byte a byte con los vectores del borrador. El set H debe revisar estas ~200 líneas.
+- CPace usa como identidades los ID de la clave de identidad (SHA-256 de la clave pública), no las huellas de los certificados de conexión (duran 24 h). Aprobado por el usuario y anotado en ARQ 9.2 (2026-11-19).
+- Sigue en curso por la parte de iPhone (set G).

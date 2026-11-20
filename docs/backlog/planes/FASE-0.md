@@ -217,7 +217,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
 | **Tareas** | TT-0.07, TT-0.08 (4 puntos) |
 | **Necesita de vosotros** | Para la medición de velocidad, un segundo equipo en la red, por cable y por Wi-Fi |
 | **Cargar** | Las dos historias · `arquitectura\08-seguridad.md` secciones 9.2 y 9.3 · `arquitectura\06-sincronizacion-y-protocolo.md` sección 7.6 |

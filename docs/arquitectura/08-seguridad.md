@@ -52,7 +52,7 @@ Una precisión honesta: "ligada al hardware" significa que la clave **no puede s
 2. B se conecta a A y abren un canal TLS 1.3 con sus certificados, todavía sin fiarse el uno del otro: cifrado, pero no autenticado.
 3. Dentro de ese canal ejecutan **CPace**, un intercambio de claves autenticado por contraseña estándar, con:
    - contraseña = el código tecleado en B;
-   - identidades = las huellas de los certificados de A y de B;
+   - identidades = los ID de A y de B: el SHA-256 de su clave pública de identidad, que cada uno demuestra tener en el saludo TLS (no la huella de los certificados de conexión, que se renuevan cada 24 h; set F, 2026-11-19);
    - contexto = `"atmosphere-pair-v1"` más un valor que exporta esa conexión TLS concreta.
 
    Esto ata el resultado a las dos claves y a esa conexión: alguien en medio, aunque esté en la red, tendría que conocer el código, y solo tiene un intento.

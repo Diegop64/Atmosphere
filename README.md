@@ -9,11 +9,11 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 5 %** · `██░░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 11 de 232 puntos · 6 de 123 historias · actualizado el 2026-11-18
+**Avance global: 6 %** · `██░░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 13 de 232 puntos · 7 de 123 historias · actualizado el 2026-11-19
 
 ```mermaid
 flowchart LR
-    F0["🔄 Fase 0<br/>Cimientos<br/>42 %"]:::curso
+    F0["🔄 Fase 0<br/>Cimientos<br/>50 %"]:::curso
     F1["⏳ Fase 1<br/>Motor local (Windows)<br/>0 %"]:::pend
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
@@ -29,7 +29,7 @@ flowchart LR
         S0C["✅ C · El disco en Windows"]:::hecho
         S0D["✅ D · El almacén de versiones"]:::hecho
         S0E["✅ E · Claves y presencia"]:::hecho
-        S0F["⏳ F · Emparejar y conectar"]:::pend
+        S0F["✅ F · Emparejar y conectar"]:::hecho
         S0G["⏳ G · Mac e iPhone"]:::pend
         S0H["⏳ H · La especificación del protocolo"]:::pend
         S0I["⏳ I · Mediciones y cierre"]:::pend
@@ -42,7 +42,7 @@ flowchart LR
 
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
-| **0** · Cimientos | 🔄 en curso | `██████░░░░░░░░░` 42 % | 6 / 13 |
+| **0** · Cimientos | 🔄 en curso | `████████░░░░░░░` 50 % | 7 / 13 |
 | **1** · Motor local (Windows) | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 53 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 13 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
@@ -60,7 +60,7 @@ flowchart LR
 | **C** · El disco en Windows | ✅ hecho | [TT-0.03](docs/backlog/historias/F0/TT-0.03.md), [TT-0.04](docs/backlog/historias/F0/TT-0.04.md) | — |
 | **D** · El almacén de versiones | ✅ hecho | [TT-0.05](docs/backlog/historias/F0/TT-0.05.md) | — |
 | **E** · Claves y presencia | ✅ hecho | [TT-0.06](docs/backlog/historias/F0/TT-0.06.md) | — |
-| **F** · Emparejar y conectar | ⏳ pendiente | [TT-0.07](docs/backlog/historias/F0/TT-0.07.md), [TT-0.08](docs/backlog/historias/F0/TT-0.08.md) | Para la medición de velocidad, un segundo equipo en la red, por cable y por Wi-Fi |
+| **F** · Emparejar y conectar | ✅ hecho | [TT-0.07](docs/backlog/historias/F0/TT-0.07.md), [TT-0.08](docs/backlog/historias/F0/TT-0.08.md) | — |
 | **G** · Mac e iPhone | ⏳ pendiente | [TT-0.02](docs/backlog/historias/F0/TT-0.02.md), [TT-0.06](docs/backlog/historias/F0/TT-0.06.md), [TT-0.07](docs/backlog/historias/F0/TT-0.07.md) | Un Mac con Xcode y un iPhone |
 | **H** · La especificación del protocolo | ⏳ pendiente | [TT-0.10](docs/backlog/historias/F0/TT-0.10.md) | Nada de hardware. Los sets E y F terminados |
 | **I** · Mediciones y cierre | ⏳ pendiente | [TT-0.11](docs/backlog/historias/F0/TT-0.11.md), [TT-0.13](docs/backlog/historias/F0/TT-0.13.md) | Todos los sets anteriores terminados |

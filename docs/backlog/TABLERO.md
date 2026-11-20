@@ -1,17 +1,17 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-11-18 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-11-19 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 5 %
+## Avance global: 6 %
 
-`██░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 11 de 232 puntos · 6 de 123 historias
+`██░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 13 de 232 puntos · 7 de 123 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
-| 0 · Cimientos | 13 | 6 | 11/26 | `████████░░░░░░░░░░░░` 42 % |
+| 0 · Cimientos | 13 | 7 | 13/26 | `██████████░░░░░░░░░░` 50 % |
 | 1 · Motor local (Windows) | 53 | 0 | 0/95 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 2 · Identidad y enlace | 13 | 0 | 0/24 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -24,7 +24,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
-| E0.1 Cimientos técnicos | 13 | 6 | `████░░░░░░` 42 % |
+| E0.1 Cimientos técnicos | 13 | 7 | `█████░░░░░` 50 % |
 | E1.1 Esqueleto de la app | 9 | 0 | `░░░░░░░░░░` 0 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 0 | `░░░░░░░░░░` 0 % |
 | E1.3 Versiones | 10 | 0 | `░░░░░░░░░░` 0 % |
@@ -51,6 +51,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 |---|---|---|---|
 | [TT-0.02](historias/F0/TT-0.02.md) | Prueba de concepto: ventana Tauri 2 en Windows, macOS e iPhone | M | E0.1 Cimientos técnicos |
 | [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | L | E0.1 Cimientos técnicos |
+| [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | M | E0.1 Cimientos técnicos |
 
 ## En revisión
 
@@ -64,8 +65,6 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | M | E0.1 Cimientos técnicos |
-| [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | M | E0.1 Cimientos técnicos |
 | [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | M | E0.1 Cimientos técnicos |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
@@ -83,7 +82,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 5. [x] [TT-0.05](historias/F0/TT-0.05.md) Prueba de concepto: almacén por bloques en paquetes (L)
 6. [ ] [TT-0.06](historias/F0/TT-0.06.md) Prueba de concepto: claves en el chip de seguridad y presencia del usuario (L)
 7. [ ] [TT-0.07](historias/F0/TT-0.07.md) Prueba de concepto: emparejamiento CPace (M)
-8. [ ] [TT-0.08](historias/F0/TT-0.08.md) Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados (M)
+8. [x] [TT-0.08](historias/F0/TT-0.08.md) Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados (M)
 9. [x] [TT-0.09](historias/F0/TT-0.09.md) Prueba de concepto: análisis con Microsoft Defender desde la app (S)
 10. [ ] [TT-0.10](historias/F0/TT-0.10.md) Especificación del protocolo, escrita y revisada (L)
 11. [ ] [TT-0.11](historias/F0/TT-0.11.md) Confirmar límites, objetivos y parámetros con mediciones (M)
@@ -335,8 +334,8 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [TT-0.04](historias/F0/TT-0.04.md) | Prueba de concepto: vigilancia de carpetas bajo avalancha | 0 | M | Hecha | — |
 | [TT-0.05](historias/F0/TT-0.05.md) | Prueba de concepto: almacén por bloques en paquetes | 0 | L | Hecha | — |
 | [TT-0.06](historias/F0/TT-0.06.md) | Prueba de concepto: claves en el chip de seguridad y presencia del usuario | 0 | L | En curso | — |
-| [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | 0 | M | Pendiente | — |
-| [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Pendiente | — |
+| [TT-0.07](historias/F0/TT-0.07.md) | Prueba de concepto: emparejamiento CPace | 0 | M | En curso | — |
+| [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Hecha | — |
 | [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | Hecha | — |
 | [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | 0 | L | Pendiente | TT-0.06, TT-0.07, TT-0.08 |
 | [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | 0 | M | Pendiente | TT-0.04, TT-0.05 |
