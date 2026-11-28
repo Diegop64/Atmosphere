@@ -2,14 +2,14 @@
 
 > Fase 0, set H (TT-0.10). Desarrolla ARQ 7.2, 7.3, 7.5, 7.6 y 9.2 a 9.5 ([arquitectura](ARQUITECTURA.md) v0.10). Escrita con los resultados de TT-0.06 (claves), TT-0.07 (CPace) y TT-0.08 (TLS y flujos). Revisión independiente en [revisiones/REVISION-PROTOCOLO.md](revisiones/REVISION-PROTOCOLO.md).
 >
-> **Estado:** v1.0, revisada. Los puntos que concretan o cambian el diseño están en el apartado 9, **pendientes de decisión de los autores**. Mientras no se decidan, el texto describe la propuesta.
+> **Estado:** v1.1, revisada y con **todas las decisiones tomadas** (2026-11-28): `D-64` a `D-68` en `DECISIONES.md`, los puntos P-1 a P-19 del apartado 9 y los 37 hallazgos de la revisión. Falta llevar a la arquitectura y al esquema lo que cambia (set I, TT-0.13).
 
 ## 0. Cómo leer este documento
 
 - **Debe** es obligatorio; **puede** es opcional. Lo que no está permitido está prohibido: un programa no envía campos, mensajes ni valores que este documento no defina para la versión y las capacidades acordadas.
 - Cada mensaje tiene una ficha (apartado 4) con sus campos numerados. Los números son la clave CBOR del campo, no su posición.
 - Lo firmado tiene su propio apartado (5), con la lista exacta de campos. Un programa que no lo cumpla byte a byte no interopera.
-- Las máquinas de estado (6) y la tabla de errores (7) dicen qué hace cada lado. Si algo no aparece ahí, el comportamiento por defecto es: **responder `ERROR` con el código que corresponda, no cambiar nada y anotarlo en el registro del dispositivo**.
+- Las máquinas de estado (6) y la tabla de errores (7) dicen qué hace cada lado. Si algo no aparece ahí, el comportamiento por defecto es: **no cambiar nada y anotarlo en el registro del dispositivo**; y, solo si lo recibido es una **petición**, responder `ERROR` con el código que corresponda. **Nunca se responde a un `ERROR`**, y un mensaje unilateral inesperado se ignora (RP-17).
 - Las marcas **[añadido]** señalan mensajes o campos que no estaban en ARQ 7.6 y que hacen falta para que el protocolo funcione. Las marcas **[P-n]** remiten a una decisión pendiente del apartado 9.
 
 **Papeles.** En cada espacio hay un **anfitrión** (el equipo que lo guarda) y **miembros** (los demás equipos con permisos). Un mismo equipo es anfitrión de unos espacios y miembro de otros, así que en una misma conexión los dos lados pueden hacer los dos papeles. Cada mensaje sobre un espacio dice cuál (`space_id`) y el papel se deduce de quién lo aloja.
@@ -69,7 +69,9 @@ Todo mensaje (salvo las tramas CPace del emparejamiento) es un mapa CBOR:
 | 2 | `cuerpo` | mapa | Los campos de la ficha. Obligatorio (vacío si la ficha no tiene campos) |
 
 - `req` empieza en 1 y crece en cada petición que envía un lado por esa conexión. Los dos lados llevan su cuenta por separado: el `req` 5 del cliente y el `req` 5 del servidor son peticiones distintas. Una respuesta se asocia a la petición por `req` **y** por el tipo esperado (o `ERROR`).
-- Una respuesta con un `req` que no corresponde a ninguna petición pendiente se descarta y se anota.
+- Una respuesta con un `req` que no corresponde a ninguna petición pendiente (por ejemplo, una que llega tarde, después de los 60 s) se descarta y se anota. **No** es un error de protocolo.
+- Una petición sigue pendiente hasta su respuesta final o un `ERROR`. Las que tienen varias respuestas (`SYNC_REQUEST`: lotes, `CHECKPOINT`) siguen pendientes hasta la última, y el plazo de 60 s vuelve a empezar con cada respuesta. Cuentan para el límite de 32 mientras están pendientes.
+- Quien **aborta una petición suya** (por ejemplo, el miembro que rechaza un lote) envía `ERROR` **sin** `req` y con el `space_id`, `op_id` o `transfer_id` que corresponda: su `req` es de su propia numeración y el otro lado no lo reconocería (RP-17).
 - Claves desconocidas en el sobre o en el cuerpo de un mensaje **no firmado**: el receptor las ignora. En `signed_bytes`, una clave desconocida invalida la firma (`firma`).
 
 ### 1.5 Objetos firmados
@@ -187,9 +189,9 @@ Solo en redes marcadas como "casa" (`home_networks`). En cualquier otra red el e
 **Anuncio normal**, por mDNS, servicio `_atmosphere._tcp.local`:
 
 - Nombre de instancia: 16 caracteres hexadecimales aleatorios, nuevos cada hora (`hora = ⌊ms / 3 600 000⌋`) y al cambiar de red.
-- Registro TXT: `v=1` y `t=` seguido de las etiquetas de todos sus pares activos, cada una de 8 bytes en hexadecimal, separadas por comas y **en orden aleatorio**.
-- Etiqueta para el par P: los 8 primeros bytes de `HMAC-SHA-256(secreto de pareja con P, "atmosphere-mdns-v1" ‖ hora (8 bytes, big-endian) ‖ nombre de instancia (ASCII))`.
-- Quien escucha calcula, para cada par suyo, la etiqueta de la hora actual y de la anterior (por la diferencia de relojes) y busca coincidencias. Un desconocido solo ve un nombre aleatorio y unas etiquetas que cambian cada hora. Revela el **número** de pares (residual, 8.1).
+- Registro TXT: `v=1` y las etiquetas de todos sus pares activos, cada una de 8 bytes en hexadecimal **en minúsculas**, en **orden aleatorio**, repartidas en las claves `t0=`, `t1=`, `t2=`… con como mucho 14 etiquetas separadas por comas en cada una (cada cadena TXT mide como mucho 255 bytes, RP-28).
+- Etiqueta para el par P: los 8 primeros bytes de `HMAC-SHA-256(secreto de pareja con P, "atmosphere-mdns-v1" ‖ hora (8 bytes, big-endian) ‖ nombre de instancia (ASCII, hexadecimal en minúsculas))`.
+- Quien escucha calcula, para cada par suyo, la etiqueta de la hora anterior, la actual y la siguiente (por la diferencia de relojes, RP-31), y compara como bytes, y busca coincidencias. Un desconocido solo ve un nombre aleatorio y unas etiquetas que cambian cada hora. Revela el **número** de pares (residual, 8.1).
 
 **Anuncio de emparejamiento** (`D-52`): solo durante la ventana de 5 minutos, servicio `_atmosphere-pair._tcp.local`, nombre de instancia aleatorio, TXT `v=1` y nada más. Publica un **puerto propio**, distinto del normal: ese oyente solo aplica la política de emparejamiento, y el oyente normal nunca la aplica (así un par conocido que se conecta durante la ventana no gasta el código). La pantalla muestra la dirección y el puerto junto al código.
 
@@ -236,7 +238,7 @@ En toda conexión normal (de control y de datos), justo después del saludo TLS 
 | 2 | `exportado` | bytes, 32 | El `EXPORTER-atmosphere-auth-v1` de **esta** conexión |
 | 3 | `papel` | `enum` | 1 = cliente, 2 = servidor |
 
-**Se acepta** si: la cadena es válida; `equipo` es el SHA-256 de la clave del certificado de identidad; en una conexión normal, `equipo` es **el par P** cuyo secreto coincidió (y sigue activo, con registro de par válido, 5.6); `exportado` es el propio; `papel` es el del otro lado; la firma vale con la clave del certificado de conexión y tiene `s` bajo. Si no, `ERROR` `protocolo` y cierre.
+**Se acepta** si: la cadena es válida; `equipo` es el SHA-256 de la clave del certificado de identidad; en una conexión normal, `equipo` es **el par P** cuyo secreto coincidió (y sigue activo, con registro de par válido, 5.6); `exportado` es el propio; `papel` es el del otro lado; la firma vale con la clave del certificado de conexión y tiene `s` bajo. Si no, `ERROR` `protocolo` y cierre. Si lo único que falla son las fechas del certificado de conexión, además se muestra "el reloj de este equipo o del otro está desajustado" (RP-37), porque con más de 10 min de diferencia no se llega a `HELLO`, que es donde se avisaría de un desfase menor.
 
 **Por qué las dos pruebas.** El secreto de pareja esconde la identidad a los desconocidos; la firma ata la conexión a la clave de identidad, que no sale del chip (robar el secreto de pareja no basta para hacerse pasar por el equipo). Atar las dos al valor exportado impide reenviarlas a otra conexión. El chip sigue firmando una vez al día (el certificado de conexión), no en cada conexión.
 
@@ -250,7 +252,7 @@ En toda conexión normal (de control y de datos), justo después del saludo TLS 
 |---|---|---|
 | Qué lleva | Todos los mensajes salvo los de contenido | `DATA_HELLO`, `GET_CONTENT`, `RESUME`, `PUT_CONTENT`, `CONTENT_BLOCK` |
 | Flujos | Uno: la propia conexión TLS, sin multiplexor | Yamux (como en TT-0.08): un flujo para `DATA_HELLO` y uno por transferencia |
-| Cuándo | Siempre abierta mientras los dos equipos se ven | Se abre cuando hay algo que transferir; se cierra tras 60 s sin transferencias |
+| Cuándo | Siempre abierta mientras los dos equipos se ven | Se abre cuando hay algo que transferir. La cierra por inactividad **quien la abrió**, tras 60 s sin transferencias; el otro lado, solo tras 120 s (RP-22). Yamux con `ping` cada 30 s |
 | Quién la abre | Cualquiera de los dos | **El mismo lado que abrió la de control** (el cliente TLS de la de control). Si es el otro lado quien necesita transferir, se lo pide con `DATA_OPEN` (RP-02) |
 
 **Una conexión de control por pareja.** Si dos equipos se conectan a la vez, o aparece una segunda conexión de control con el mismo par:
@@ -258,7 +260,7 @@ En toda conexión normal (de control y de datos), justo después del saludo TLS 
 - Si tienen clientes distintos, se queda la que tiene como cliente al equipo de **ID menor** (comparando los 32 bytes) y se cierra la otra sin enviar nada [P-10].
 Los dos lados aplican la misma regla y llegan al mismo resultado sin hablarlo.
 
-**Cómo se asocia la de datos a la de control [P-4].** El servidor de la conexión de control envía en su `HELLO` un `token_datos` de 32 bytes aleatorios. Para abrir la de datos, el cliente hace el saludo TLS y `AUTH` + `IDENTIDAD` (2.2.1) y, en el primer flujo, envía `DATA_HELLO` con ese token. El servidor la acepta solo si: el par de la conexión de datos es el **mismo** que el de la de control; el token es el de la sesión de control **viva**; y no hay ya otra conexión de datos de esa sesión. Si no, responde `ERROR` (`protocolo`) y cierra. Si la conexión de control se cierra, el servidor cierra la de datos: sin control no hay quien cancele (`D-61`).
+**Cómo se asocia la de datos a la de control [P-4].** El servidor de la conexión de control envía en su `HELLO` un `token_datos` de 32 bytes aleatorios. Para abrir la de datos, el cliente hace el saludo TLS y `AUTH` + `IDENTIDAD` (2.2.1) y, en el primer flujo, envía `DATA_HELLO` con ese token. El servidor la acepta solo si: el par de la conexión de datos es el **mismo** que el de la de control; el token es el de la sesión de control **viva**; Si ya había otra conexión de datos de esa sesión, la nueva **la sustituye** y la anterior se cierra (la más nueva gana, como en la de control; RP-22). Si no se cumple lo anterior, responde `ERROR` (`protocolo`) y cierra. No se abren más flujos hasta completar `DATA_HELLO`. En cada flujo, la petición lleva `req` = 1; `GET_CONTENT` y `RESUME` cuentan como respondidas con el primer `CONTENT_BLOCK` o el fin del flujo, y el plazo de 60 s se aplica entre bloques. Si la conexión de control se cierra, el servidor cierra la de datos: sin control no hay quien cancele (`D-61`).
 
 **Cuando el servidor de control necesita transferir** (por ejemplo, es miembro de un espacio que aloja el cliente y quiere descargar) y no hay conexión de datos, envía `DATA_OPEN` (tipo 46) por la de control. El cliente **debe** abrir la de datos y completar `DATA_HELLO` en menos de 10 s. Mientras tanto, el servidor espera; si pasan 10 s, reintenta como mucho dos veces y después marca sus transferencias `en_pausa`.
 
@@ -269,7 +271,7 @@ Los dos lados aplican la misma regla y llegan al mismo resultado sin hablarlo.
 3. Versión acordada: la mayor que estén en los dos rangos `[min, max]`. Si no hay ninguna, `ERROR` `version`, cierre y aviso visible ("el otro equipo tiene una versión de Atmosphere demasiado antigua o demasiado nueva"). La versión mínima aceptada es configurable (ARQ 9.3). Esta especificación es la versión **1**.
 4. Capacidades: cada lado envía la lista de las que admite. Se usan las que estén en las dos. En la versión 1 son **obligatorias** las 1 a 6; si falta alguna, `ERROR` `capacidad` y cierre. Las capacidades desconocidas se ignoran.
 5. Antes de completar el `HELLO`, cualquier mensaje que no sea `AUTH` o `IDENTIDAD` en su orden (2.2.1) es `ERROR` `protocolo` y cierre (salvo antes de que el servidor haya reconocido la etiqueta de `AUTH`: entonces cierra sin enviar nada).
-6. Después, cada lado envía un `SPACE_STATE` por cada espacio que aloja y del que el otro es miembro (o lo fue y ha dejado de serlo: estado `retirado`), y los `REVOCATION` que tenga guardados de emisores que sean pares suyos (6.7). A continuación, como miembro, envía `SYNC_REQUEST` por cada espacio activo y reenvía las propuestas pendientes (6.5).
+6. Después, cada lado envía un `SPACE_STATE` por cada espacio que aloja y del que el otro es miembro (o lo fue y ha dejado de serlo: estado `retirado`), y los `REVOCATION` que haya emitido él y los que tenga guardados de emisores que sean pares suyos, salvo al revocado y salvo los de más de 30 días (6.7, RP-34). A continuación, como miembro, envía `SYNC_REQUEST` por cada espacio activo y reenvía las propuestas pendientes (6.5).
 
 **Capacidades de la versión 1:**
 
@@ -417,7 +419,7 @@ Un emparejamiento por equipo a la vez. Emparejar con un ID que ya es par activo:
 | 32 | `OP_RESULT` | Propuestas | 4 | C | R / U | Anfitrión → miembro |
 | 33 | `WITHDRAW` | Propuestas | 4 | C | P | Miembro → anfitrión |
 | 40 | `GET_CONTENT` | Contenido | 5 | D | P | Miembro → anfitrión |
-| 41 | `PUT_CONTENT` | Contenido | 5 | D | P | Miembro → anfitrión |
+| 41 | `PUT_CONTENT` | Contenido | 5 | D | P / R | Miembro → anfitrión y respuesta (cuerpo vacío) |
 | 42 | `CONTENT_BLOCK` | Contenido | 5 | D | U | Quien envía el contenido |
 | 43 | `RESUME` | Contenido | 5 | D | P | Miembro → anfitrión |
 | 44 | `CANCEL` **[añadido]** | Contenido | 5 | C | U | Cualquiera |
@@ -451,7 +453,7 @@ Respuesta: `HELLO` con el mismo `req`. Errores: `version`, `capacidad`, `mal_for
 
 #### `SPACE_STATE` (2)
 
-El anfitrión lo envía tras el `HELLO` y cada vez que cambia algo de esta tabla para ese miembro.
+El anfitrión lo envía tras el `HELLO` y cada vez que cambia algo de esta tabla para ese miembro, **salvo `seq`** (de eso avisa `NOTIFY`, RP-35).
 
 | Clave | Campo | Tipo | Obligatorio | Notas |
 |---|---|---|---|---|
@@ -502,7 +504,7 @@ Cada entrada de `SYNC_BATCH`, `CHILDREN` y `TRASH` es un mapa:
 | Clave | Campo | Tipo | Cuándo | Notas |
 |---|---|---|---|---|
 | 1 | `file_id` | `uuid` | Siempre | |
-| 2 | `parent_id` | `uuid` | Siempre salvo la raíz | La réplica se basa en `parent_id`, nunca en rutas |
+| 2 | `parent_id` | `uuid` | Siempre salvo la raíz y las lápidas | La réplica se basa en `parent_id`, nunca en rutas |
 | 3 | `nombre` | `txt` | Si no es lápida | La raíz se llama `""`; ninguna otra entrada puede tener nombre vacío |
 | 4 | `clase` | `enum` | Si no es lápida | 1 = archivo, 2 = carpeta |
 | 5 | `categoria` | `enum` | Archivos | 1 = texto, 2 = binario, 3 = asset |
@@ -515,7 +517,19 @@ Cada entrada de `SYNC_BATCH`, `CHILDREN` y `TRASH` es un mapa:
 | 12 | `con_contenido` | `bool` | Si no es lápida | `false` = el anfitrión no conserva el contenido |
 | 13 | `changed_seq` | `uint` | Siempre | |
 | 14 | `children_seq` | `uint` | Carpetas | |
-| 15 | `borrada` | `bool` | Solo en lápidas (`true`) | Una lápida lleva solo 1, 13 y 15 |
+| 15 | `borrada` | `bool` | Lápidas y papelera (`true`) | |
+
+**Qué claves lleva cada forma de entrada (RP-26).** O = obligatoria, P = solo si aplica ("Archivos" = obligatoria en archivos y **prohibida** en carpetas; "Carpetas" = al revés), — = prohibida. Una clave prohibida presente es `mal_formado`.
+
+| Clave | Activa (`SYNC_BATCH`, `CHILDREN`) | Lápida (`SYNC_BATCH`) | Papelera (`TRASH`) |
+|---|---|---|---|
+| 1, 13 | O | O | O |
+| 2 | O (salvo la raíz) | — | O |
+| 3, 4, 11, 12 | O | — | O |
+| 5, 6, 7, 9, 10 | Archivos | — | Archivos |
+| 8 | Archivos, solo con `leer` | — | Archivos, solo con `leer` |
+| 14 | Carpetas | — | — |
+| 15 | — | O (`true`) | O (`true`) |
 
 **Qué entradas ve un miembro (la "vista compartida").** Las entradas no borradas cuyo `shareable` es 1 **y** el de todos sus antecesores también. Un archivo dentro de una carpeta con nombre no válido no se comparte, aunque su propio nombre lo sea: si se enviara, quedaría huérfano en la réplica [P-12]. Cuando una entrada sale de la vista compartida (se borra, deja de ser compartible o su carpeta deja de serlo), viaja como lápida.
 
@@ -692,12 +706,12 @@ El miembro envía las propuestas de un espacio **en orden de `contador`**, con c
 |---|---|---|---|---|
 | 1 | `op_id` | `uuid` | Sí | |
 | 2 | `transfer_id` | `uuid` | Sí | Lo elige el anfitrión |
-| 3 | `faltan` | `tramos` | Sí | Tramos que el anfitrión no tiene. Vacío = no hace falta subir nada |
+| 3 | `faltan` | `tramos` | Sí | Tramos de esta propuesta que el anfitrión aún no ha recibido. Vacío = ya los tiene todos (subida anterior completa, o 0 bytes) |
 | 4 | `caduca` | `ms` | Sí | Hasta cuándo guarda lo subido en `staging` |
 
 El anfitrión solo lo envía después de comprobar permisos, cuota y espacio libre (ARQ 7.3, 2; SEC-15). Si el `op_id` ya tenía una subida a medias, `faltan` dice qué tramos quedan: así se reanuda una subida.
 
-**`faltan` vacío** (el anfitrión ya tiene ese contenido): solo se permite si el miembro tiene `leer` en el espacio. Si no lo tiene, el anfitrión pide la subida entera aunque ya tenga el contenido, para no decirle a quien no puede leer si un contenido está en el espacio [P-15]. Con `faltan` vacío, el anfitrión sigue sin esperar nada y responde `OP_RESULT`.
+**El anfitrión no comprueba si ya tiene ese contenido** (P-15): siempre pide la subida completa, salvo los tramos que ya recibió de **esta misma** propuesta en una subida cortada. Así nunca le dice a nadie si un contenido está en el espacio. Subir algo que ya existe solo cuesta red: el almacén guarda cada bloque una sola vez. `faltan` vacío solo ocurre cuando una subida anterior de esta propuesta llegó completa (o con un archivo de 0 bytes); entonces el anfitrión sigue sin esperar nada y responde `OP_RESULT`.
 
 #### `OP_RESULT` (32)
 
@@ -722,8 +736,9 @@ No hace falta un buzón de resultados: al conectar, el miembro vuelve a enviar t
 | Clave | Campo | Tipo | Obligatorio |
 |---|---|---|---|
 | 1 | `op_id` | `uuid` | Sí |
+| 2 | `space_id` | `uuid` | Sí |
 
-Retirar una propuesta (H-18). Solo el autor (el par de la conexión debe ser `autor`). Respuesta: `OP_RESULT`. Si estaba pendiente de aprobación, el anfitrión la retira, lo anota y responde estado 5, motivo `retirada`, con justificante. Si ya era final, responde el resultado guardado. Si no la conoce, `ERROR` `desconocida`: el miembro la quita de su bandeja. El contador queda gastado en todos los casos.
+Retirar una propuesta (H-18). Solo el autor (el par de la conexión debe ser `autor`). Respuesta: `OP_RESULT`. Si estaba pendiente de aprobación, el anfitrión la retira, lo anota y responde estado 5, motivo `retirada`, con justificante. Si ya era final, responde el resultado guardado. Si no la conoce, guarda una **marca de retirada** para `(autor, space_id, op_id)` y responde `OP_RESULT` 5 `retirada` con justificante: un `PROPOSE` posterior con ese `op_id` recibe ese mismo resultado y nunca se aplica (RP-19). El contador queda gastado en todos los casos.
 
 ### 4.5 Contenido (ARQ 7.5)
 
@@ -753,7 +768,7 @@ Requiere `leer`.
 | 6 | `content_hash` | `h32` | Sí | |
 | 7 | `tamano` | `uint` | Sí | |
 
-El anfitrión comprueba que esa versión es de ese archivo, que su hash y tamaño son esos y que conserva el contenido (si no, `version_no_disponible`); que, si es una versión antigua, el miembro puede verla (`history_since_join`); y responde con todos los tramos. Si es la versión actual y el archivo cambia en disco durante el envío, el anfitrión puede cortar con `ERROR` `contenido_cambiado`; si no lo nota, el miembro lo detecta por el hash (ARQ 7.5).
+El anfitrión comprueba que el archivo es de ese espacio y está en la vista compartida (o en la papelera, si el miembro tiene `restaurar`); si no, `version_no_disponible` (RP-21). Comprueba también que esa versión es de ese archivo, que su hash y tamaño son esos y que conserva el contenido (si no, `version_no_disponible`); que, si es una versión antigua, el miembro puede verla (`history_since_join`); y responde con todos los tramos. Si es la versión actual y el archivo cambia en disco durante el envío, el anfitrión puede cortar con `ERROR` `contenido_cambiado`; si no lo nota, el miembro lo detecta por el hash (ARQ 7.5).
 
 #### `RESUME` (43)
 
@@ -768,7 +783,7 @@ Igual que `GET_CONTENT` más `8` `tramos` (`tramos`, obligatorio): los que falta
 | 3 | `content_hash` | `h32` | Sí | Debe ser el de la propuesta |
 | 4 | `tamano` | `uint` | Sí | Debe ser el de la propuesta |
 
-Respuesta en el mismo flujo: `PUT_CONTENT` con cuerpo vacío (el anfitrión está listo) o `ERROR` (`transferencia_desconocida` si caducó o no casa con la propuesta). Después, el miembro envía un `CONTENT_BLOCK` por cada tramo de `faltan`, en orden, y cierra su lado. El anfitrión rechaza un tramo que no esté en `faltan` o con una longitud distinta de la que le toca (`mal_formado`); escribe en `staging`, nunca más allá del tamaño anunciado (SEC-15); al completar, calcula el BLAKE3 y:
+Respuesta en el mismo flujo: `PUT_CONTENT` con cuerpo vacío (el anfitrión está listo) o `ERROR` (`transferencia_desconocida` si caducó, no casa con la propuesta, el par de la conexión no es el `autor` de `op_id` o ya no tiene el permiso; RP-21). Después, el miembro envía un `CONTENT_BLOCK` por cada tramo de `faltan`, en orden, y cierra su lado. El anfitrión rechaza un tramo que no esté en `faltan` o con una longitud distinta de la que le toca (`mal_formado`); escribe en `staging`, nunca más allá del tamaño anunciado (SEC-15); al completar, calcula el BLAKE3 y:
 - si coincide, aplica la propuesta (comprobando permisos **otra vez**, ARQ 9.4) y envía `OP_RESULT` por la conexión de control;
 - si no, borra lo subido y envía `ERROR` `contenido_distinto` (con `op_id`) por la de control. No guarda nada de la propuesta.
 
@@ -784,7 +799,7 @@ Respuesta en el mismo flujo: `PUT_CONTENT` con cuerpo vacío (el anfitrión est�
 
 #### `CANCEL` (44)
 
-Por la conexión de **control**, para que llegue enseguida aunque la de datos esté llena (`D-61`): `1` `transfer_id`. Quien lo recibe deja de enviar y cierra el flujo de esa transferencia. Cancelar una subida no retira la propuesta: lo subido queda en `staging` hasta `caduca`, y la propuesta vuelve a la cola del miembro.
+Por la conexión de **control**, para que llegue enseguida aunque la de datos esté llena (`D-61`): `1` `transfer_id`. Quien lo recibe deja de enviar y cierra el flujo de esa transferencia. `CANCEL` solo afecta a transferencias en las que el emisor es la otra punta, y `transfer_id` es único por pareja: quien lo elige comprueba que no esté en uso (RP-21). Cancelar una subida no retira la propuesta: lo subido queda en `staging` hasta `caduca`, y la propuesta vuelve a la cola del miembro.
 
 ### 4.6 Avisos
 
@@ -919,13 +934,17 @@ Cada entrada del registro del espacio (`space.sqlite`, tabla `log`) tiene un **c
 | 1 | `log_id` | `uint` | |
 | 2 | `fecha` | `ms` | |
 | 3 | `equipo` | `dev` | El ID completo, no `device_no` (que es local) |
-| 4 | `accion` | `txt` | |
+| 4 | `accion` | `txt` | Lista cerrada, abajo (RP-36) |
 | 5 | `file_id` | `uuid` | Opcional |
 | 6 | `ruta` | `txt` | Opcional (`target`) |
-| 7 | `resultado` | `txt` | |
+| 7 | `resultado` | `txt` | Lista cerrada, abajo (RP-36) |
 | 8 | `seq` | `uint` | Opcional |
 | 9 | `firmado` | bytes | Opcional: `signed_bytes` de la propuesta |
 | 10 | `firma` | bytes | Opcional: su firma |
+
+`log_id` empieza en 1 y crece de 1 en 1, sin huecos; nunca se borran entradas. `LOG_PAGE` en modo 3 devuelve exactamente un resumen por `log_id` (RP-32).
+
+**Valores de `accion`** (ASCII): `crear`, `nueva_version`, `mover`, `borrar` (a la papelera), `restaurar`, `purgar` (borrado definitivo), `proteger`, `desproteger`, `retirar`, `aprobar`, `denegar`, `miembro` (alta, cambio o baja de permisos), `cambio_de_epoca`, `abrir_espacio`, `cerrar_espacio`. **Valores de `resultado`:** `aplicada`, `conflicto`, `rechazada`, `pendiente`, `hecho`. Un valor desconocido que llega de otro equipo se muestra tal cual. Añadir valores exige una capacidad nueva.
 
 ```
 resumen(e)      = SHA-256(cuerpo(e))
@@ -993,9 +1012,12 @@ Firmado por la **identidad** del emisor [P-8]. No puede ser la de administració
 | 1 | `aviso_id` | `uuid` | |
 | 2 | `emisor` | `dev` | |
 | 3 | `revocado` | `dev` | |
-| 4 | `motivo` | `enum` | 1 = perdido o robado, 2 = sustituido (`D-31`), 3 = otro |
+| 4 | `motivo` | `enum` | 1 = perdido o robado, 2 = sustituido (`D-31`), 3 = otro, 4 = anulación (RP-24) |
 | 5 | `sustituto` | `dev` | Solo si motivo = 2 |
 | 6 | `emitido` | `ms` | |
+| 7 | `anula` | `uuid` | Solo con motivo 4: el `aviso_id` que anula, que debe ser del mismo emisor |
+
+**Anulación (RP-24).** Cuando el emisor vuelve a emparejar (o reactiva) un equipo que había revocado, emite un aviso con motivo 4 que anula el anterior. Quien lo recibe: si el equipo seguía **suspendido** por ese aviso, levanta la suspensión y lo dice; si su usuario ya había **confirmado** la revocación, no deshace nada y solo lo muestra. Los avisos se reenvían solo durante **30 días** desde `emitido`.
 
 ### 5.6 Registro de par (ARQ 9.2, MODELO-DATOS 4.2)
 
@@ -1015,6 +1037,10 @@ Firmado por la clave de **administración** del propio equipo. Solo lo comprueba
 | 9 | `alg` | `enum` | 1 = ECDSA P-256 SHA-256 (`r‖s`), 2 = RSA-2048 PKCS #1 v1.5 SHA-256 |
 
 No se firman (y por tanto no protegen nada): `declared_name`, `pair_secret_ref`, `last_address`, `last_seen_at`. Para cambiar un registro (alias, estado) se firma uno nuevo con `numero` mayor; el núcleo usa, por par, el de mayor `numero` con firma válida.
+
+**El algoritmo no lo elige `alg`** (RP-33): el verificador usa el de su propia clave de administración y rechaza el registro si `alg` no coincide.
+
+**Contra volver a un registro anterior (RP-25).** Un programa con acceso a `device.sqlite` podría borrar un registro "revocado" y dejar el "activo" anterior, que también lleva firma válida. Por eso el equipo guarda en el almacén seguro del sistema (el del set E en Windows; el llavero o el archivo del Secure Enclave en macOS) el **mayor `numero`** que ha firmado con la clave de administración, y anota cada registro firmado en su registro del dispositivo, que va encadenado (5.3.1, 5.8). Al arrancar comprueba que existe un registro con ese `numero` y que, para cada par y cada miembro, el registro que usa es el último anotado. Si no cuadra, arranca en **modo seguro**: no acepta conexiones y avisa al usuario, que debe revisarlo con desbloqueo local.
 
 ### 5.7 Registro de miembro (ARQ 9.4)
 
@@ -1048,6 +1074,8 @@ Firmado por la **identidad** del equipo, con la misma regla de 1 000 entradas o 
 | 4 | `creado` | `ms` |
 
 ### 5.9 Ejemplos en hexadecimal
+
+**Faltan** (RP-30, se añaden al empezar la fase 2, con claves de prueba fijas y firmas deterministas RFC 6979): CPace (son los del borrador, B.3), secreto y huella de pareja, etiqueta mDNS, sesión, certificado de operación, propuesta, justificante, aviso de revocación, prueba de extensión con varias entradas y quitar una entrada de la huella.
 
 Generados con `scripts/manuales/vectores_protocolo.py` (codificador propio comprobado contra `cbor2` en modo canónico). Valores de ejemplo: anfitrión `11…11` (32 bytes), `space_id` `0190f3a2b4c47d8e9a0b1c2d3e4f5061`, `epoch` `…5062`, raíz `…5063`, archivo `…5064`.
 
@@ -1117,6 +1145,7 @@ Ver 3.5.
 |---|---|---|---|
 | `inactivo` | Sesión activa, `SPACE_STATE` activo, o `NOTIFY` con novedades | `SYNC_REQUEST` (con `reanudar` si hay una copia aparte a medias; con `testigo` si lo tiene) | `pidiendo` |
 | `pidiendo` | `EPOCH_CHANGED` | Marca propuestas a rehacer (6.5.1); descarta la copia aparte | `pidiendo` (espera los lotes) |
+| `inactivo`, `al_dia`, `recibiendo` o `esperando_punto` | `EPOCH_CHANGED` unilateral | Marca propuestas a rehacer; descarta la copia aparte; `SYNC_REQUEST` (RP-15) | `pidiendo` |
 | `pidiendo` | Primer `SYNC_BATCH` con `reanudada = false` | Vacía la copia aparte antes de guardarlo | `recibiendo` |
 | `pidiendo` o `recibiendo` | `SYNC_BATCH` válido | Lo guarda en la copia aparte; `ACK` con `lote_no` | `recibiendo` (o `comprobando` si `ultimo`) |
 | `pidiendo` | `ERROR` `epoca` | Descarta la copia aparte; `SYNC_REQUEST` sin `epoch` ni `reanudar` | `pidiendo` |
@@ -1124,9 +1153,9 @@ Ver 3.5.
 | `pidiendo` | `ERROR` `limite`, `ocupado` o `interno` | — | `inactivo`; reintenta con espera |
 | `pidiendo` | `ERROR` `mal_formado` (o cualquier otro) | — | `error` |
 | `comprobando` | — | Comprobaciones de árbol (4.2) | `esperando_punto` |
-| `esperando_punto` | `CHECKPOINT` | Comprueba el punto (abajo) | `publicando`, `solo_lectura` o `error` |
+| `esperando_punto` | `CHECKPOINT` | Comprueba el punto (abajo) | `publicando` (con aviso si el registro no cuadra) o `error` |
 | `publicando` | — | Cambia la réplica visible por la copia aparte de una vez; `last_seq = S`; guarda el testigo; `ACK` final; `RECEIPT` si toca (4.6) | `al_dia` |
-| `al_dia` | `NOTIFY` con `seq > last_seq` | `SYNC_REQUEST` | `pidiendo` |
+| `al_dia` | `NOTIFY` con `seq > last_seq` **o con otra época** | `SYNC_REQUEST` | `pidiendo` |
 | Cualquiera de la pasada | Lote inválido, árbol inválido | `ERROR` `mal_formado`; descarta la copia aparte; aviso | `error` |
 | Cualquiera de la pasada | Corte de conexión o 60 s | Conserva la copia aparte y el cursor del último lote confirmado | `inactivo` |
 | `error` | Nueva conexión, `NOTIFY` con otra época o `seq` mayor, o cada hora | Descarta copia aparte y testigo de esta época; `SYNC_REQUEST` sin `epoch`, con `last_seq = 0` (pasada completa desde cero). Espera entre intentos: 1 min, doblando hasta 24 h. Lo dice en la pantalla de estado (RP-09) | `pidiendo` |
@@ -1139,14 +1168,17 @@ Ver 3.5.
 1. Firma (1.5) con la clave de identidad de `anfitrion`, que debe ser el anfitrión del espacio y el otro lado de la conexión; `proto`, `space_id` y `epoch` correctos; `seq = S`.
 2. **Sin testigo** (primera sincronización de este espacio): se acepta (primer uso).
 3. **Con testigo de la misma época:** `log_id ≥ testigo.log_id` y `seq ≥ testigo.seq`. Si `log_id` es igual, `log_head` también. Si es mayor, prueba de extensión (5.3.1) con `LOG_QUERY` modo 3.
-4. **Con testigo de otra época:** prueba de extensión desde el testigo. Si sale bien, se acepta sin preguntar (el anfitrión no perdió nada de lo que este miembro vio). Si no sale bien, es el caso de `D-53`. **`EPOCH_CHANGED.motivo` y las claves 10 y 11 del punto nunca deciden**: solo sirven para el texto que se muestra.
-5. **Anfitrión sustituido** (`D-31`): si el usuario de este equipo confirmó, después de guardar el testigo, que `anfitrion` sustituye al anfitrión anterior del espacio, la firma se comprueba con la clave del nuevo y la prueba de extensión se hace igual; si falla, también es `D-53`.
+4. **Con testigo de otra época:** prueba de extensión desde el testigo. Si sale bien, se acepta sin preguntar (el anfitrión no perdió nada de lo que este miembro vio). Si no sale bien, es un **registro que no cuadra** (abajo, `D-68`). **`EPOCH_CHANGED.motivo` y las claves 10 y 11 del punto nunca deciden**: solo sirven para el texto que se muestra.
+5. **Anfitrión sustituido** (`D-31`): si el usuario de este equipo confirmó, después de guardar el testigo, que `anfitrion` sustituye al anfitrión anterior del espacio, la firma se comprueba con la clave del nuevo y la prueba de extensión se hace igual; si falla, también es un registro que no cuadra.
 6. `catalog_hash` debe ser igual a la huella de la copia aparte (siempre, porque `seq = S`; salvo en modo perezoso, 4.2).
 
 **Qué pasa si falla:**
 - Firma o campos: `error` (puede ser un fallo del anfitrión; 6.3 dice cómo se reintenta).
-- Prueba de extensión o regla 3: **`solo_lectura` (`D-53`)**: no se publica la réplica nueva, no se envían propuestas, se sigue pudiendo abrir lo descargado; se muestra desde qué `log_id` dejan de coincidir y qué entradas cambiaron (con `LOG_QUERY` modo 2 o 1 según permisos). El usuario elige, con desbloqueo local, **seguir confiando** (el punto nuevo pasa a ser el testigo, queda anotado en los dos registros y se pide una pasada completa desde cero) o **dejar de confiar** (revoca al anfitrión).
-- Huella del catálogo: se descarta la copia aparte y se pide una pasada completa; si la huella vuelve a no cuadrar, `solo_lectura` como en el caso anterior.
+- Prueba de extensión o regla 3: **registro que no cuadra** (`D-68`, que revisa `D-53`). El miembro **no bloquea la carpeta**:
+  1. Guarda como prueba el testigo anterior y el punto nuevo (los dos firmados por el anfitrión) y lo anota en su registro.
+  2. Publica la réplica recibida (si la huella del catálogo cuadra, regla 6), toma el punto nuevo como testigo y sigue funcionando con normalidad. Sus propuestas pendientes siguen su curso (si cambió la época, se rehacen, 6.5.1).
+  3. Muestra en la carpeta un **aviso que no se cierra solo** hasta que el usuario lo mira: "El historial de «carpeta» en «alias» ha cambiado: lo que viste hasta el día X ya no coincide". Tiene dos acciones: **Ver qué cambió** (desde qué `log_id` dejan de coincidir y qué entradas, con `LOG_QUERY` modo 2 o 1 según permisos, y las revisiones perdidas si fue un retroceso) y **Dejar de confiar** (revoca al anfitrión, con desbloqueo local). Lo que el miembro envió y ya no está se puede recuperar de su archivo de enviados (ARQ 8.4).
+- Huella del catálogo: se descarta la copia aparte y se pide una pasada completa; si la huella vuelve a no cuadrar, `error` (no se publica: lo recibido no es lo que el anfitrión firmó).
 
 ### 6.4 Sincronización del catálogo: el anfitrión, por miembro y espacio
 
@@ -1157,10 +1189,13 @@ Ver 3.5.
 | `esperando_ack` | `ACK` del lote | — | `enviando` o, si era el último, `cerrando` |
 | `cerrando` | — | Envía `CHECKPOINT` y los `NOTICE` pendientes | `esperando_final` |
 | `esperando_final` | `ACK` final | Guarda `last_seq` del miembro; anota en el registro de accesos | `quieto` |
-| `esperando_*` | 60 s, `ERROR` o corte | Suelta la foto | `quieto` |
+| `esperando_final` | `LOG_QUERY` del mismo miembro y espacio | Lo atiende; el plazo de 60 s vuelve a empezar (la prueba de extensión puede tardar, RP-15) | `esperando_final` |
+| `enviando` o `esperando_*` | Nuevo `SYNC_REQUEST` del mismo espacio | Abandona la pasada en curso y empieza la nueva (RP-15) | `enviando` |
+| `esperando_*` | 60 s, `ERROR` o corte | Suelta la foto, pero recuerda su `seq_foto` | `quieto` |
+| `quieto` | `ACK` final con la `seq_foto` de la última foto | Lo acepta igual que en `esperando_final` (llegó tarde) | `quieto` |
 | `quieto` | El catálogo cambia | Programa `NOTIFY` (como mucho cada 250 ms) | `quieto` |
 
-**Cambio de época en el anfitrión** (SEC-09): al abrir un espacio cuyo `seq` es menor que `hosted_spaces.max_seq_seen`, o al recibir un testigo válido con `seq` mayor (4.2), el anfitrión, antes de seguir: genera una `epoch` nueva; escribe en el registro una entrada `cambio_de_epoca` con la anterior, la nueva, el motivo y las revisiones perdidas; crea un punto de control; y envía `EPOCH_CHANGED` a los miembros conectados. Los demás lo sabrán al conectar.
+**Cambio de época en el anfitrión** (SEC-09): al abrir un espacio cuyo `seq` es menor que `hosted_spaces.max_seq_seen`, o al recibir un testigo válido con `seq` mayor (4.2), el anfitrión, antes de seguir: genera una `epoch` nueva; escribe en el registro una entrada `cambio_de_epoca` con la anterior, la nueva, el motivo y las revisiones perdidas; cierra como `OP_RESULT` 5 `epoca_cambiada` (con justificante) toda propuesta de la época anterior que estuviera pendiente de aprobación o esperando su subida, para que no se aplique dos veces cuando el miembro la rehaga (RP-20); crea un punto de control; y envía `EPOCH_CHANGED` a los miembros conectados. Los demás lo sabrán al conectar.
 
 ### 6.5 Propuestas
 
@@ -1173,7 +1208,10 @@ Los estados son los de ARQ 7.3 y `outbox.state`:
 | `en_cola` | El usuario guarda otra vez el mismo archivo | Se sustituye el contenido; se conserva la versión base de la primera (DUD-33). **Solo en `en_cola`**: lo ya firmado no se toca | `en_cola` |
 | `en_cola` | Hay conexión, el espacio está activo, es la siguiente por contador, su dependencia (si tiene) ya es final y aplicada | Si no está firmada: reserva el contador (`next_author_counter`, guardado antes de firmar), sustituye un `file_id` provisional por el definitivo si su dependencia era un `create`, firma (5.2) y guarda `signed_bytes`. `PROPOSE` | `enviando` |
 | `en_cola` | Su dependencia terminó en conflicto o rechazada | — | `conflicto` (el usuario decide) |
-| `enviando` | `PREFLIGHT` | Sube lo que falta (4.5) | `enviando` |
+| `enviando` o `retenida` | `PREFLIGHT` | Sube lo que falta (4.5) | `enviando` |
+| Cualquiera | `OP_RESULT` final (1, 4 o 5) | **Manda siempre** (RP-16): guarda el justificante y pasa al estado que diga, aunque la propuesta estuviera en otro | según resultado |
+| `enviando` | `ERROR` `sin_permiso` o `espacio_desconocido` | — (RP-16) | `retenida` hasta un `SPACE_STATE` nuevo; si el espacio queda retirado, lo que decida el usuario (DUD-25) |
+| `enviando` | `ERROR` `capacidad` | Anota | `retenida` hasta otra sesión |
 | `enviando` | `OP_RESULT` 1 | Comprueba y guarda el justificante; pasa a `sent`; el contenido cambia de papel a `enviado` sin copiarse (INV-10) | (sale de la bandeja) |
 | `enviando` | `OP_RESULT` 2 | — | `retenida` |
 | `enviando` | `OP_RESULT` 3 | — | `pendiente_aprobacion` |
@@ -1199,20 +1237,21 @@ En este orden; en cuanto un paso falla, se responde y se para:
 |---|---|---|
 | 1 | `propuesta` es `Firmado`; `signed_bytes` canónicos (1.2); `proto` correcto | `ERROR` `mal_formado` / `firma` |
 | 2 | `autor` = el par de la conexión, activo [P-12] | `ERROR` `sin_permiso` |
-| 3 | `clave` (5.1): firmada por la identidad de `autor`, `numero` y fechas válidas, vigente según 5.2 | `ERROR` `firma` / `clave_caducada` |
+| 2b | **Ya conocida** (RP-14, RP-18): se busca `(autor, space_id, op_id)`. Si hay una guardada con el mismo `hash_propuesta`, o con unos `signed_bytes` iguales salvo la clave 19 (la misma propuesta firmada de nuevo), se responde lo guardado (resultado final, estado actual si está pendiente, o un `PREFLIGHT` nuevo con lo que falta si espera la subida) **sin mirar la caducidad**: esos bytes ya se comprobaron al guardarlos. Si hay una marca de retirada (4.4 `WITHDRAW`), se responde ese resultado. Si el `op_id` está guardado con otra propuesta distinta | `ERROR` `identificador_reutilizado` |
+| 3 | `clave` (5.1): firmada por la identidad de `autor`, fechas válidas, vigente según 5.2. `numero` es **informativo**: no se exige que crezca (RP-23) | `ERROR` `firma` / `clave_caducada` |
 | 4 | Firma de la propuesta con `clave.clave`, `s` bajo | `ERROR` `firma` |
 | 5 | `anfitrion` = este equipo; `space_id` alojado | `ERROR` `destino` |
 | 6 | Regla general de 4.0 (miembro, estado, `epoch`) | `ERROR` `sin_permiso` / `espacio_desconocido` / `epoca` |
-| 7 | `op_id` ya visto: mismos bytes → responde el resultado guardado (o el estado actual si está pendiente); otro hash → | `ERROR` `identificador_reutilizado` |
-| 8 | `(autor, contador)` ya usado por otro `op_id` | `ERROR` `contador_repetido` |
-| 9 | Campos según el tipo (5.2); longitudes y límites | `ERROR` `mal_formado` |
+| 7 | (Sin uso: la búsqueda de propuestas ya conocidas es el paso 2b) | — |
+| 8 | `(autor, space_id, contador)` ya usado por otro `op_id` | `ERROR` `contador_repetido` |
+| 9 | Campos según el tipo (5.2) y, en `create`, según `clase`; longitudes y límites. Lo que depende de si la entrada **existente** es archivo o carpeta se comprueba en el paso 15 (RP-27) | `ERROR` `mal_formado` |
 | 10 | Ritmo del miembro (`ritmo`) y 32 en vuelo | `ERROR` `limite` |
 | 11 | `depende_de`: debe ser un `op_id` del mismo autor ya resuelto | `ERROR` `dependencia` |
 | 12 | Espacio congelado o no disponible | `OP_RESULT` 2 (`congelado` / `no_disponible`) |
 | — | **A partir de aquí la propuesta queda guardada** con su `hash_propuesta` | |
 | 13 | Dependencia terminada en conflicto o rechazada | `OP_RESULT` 5 `dependencia_fallida` |
-| 14 | Nombre de destino según ARQ 9.7 | `OP_RESULT` 5 `nombre_invalido` |
-| 15 | Entradas referidas existen (`file_id`, `destino_padre`, versiones), salvo los casos de 7.4 que lo resuelven. `version_restaurar` debe ser una versión de ese `file_id` que el autor pueda ver: con `history_since_join`, una versión creada antes de su alta **se trata como inexistente** (RP-13) | `OP_RESULT` 5 `no_existe` (el mismo motivo, para no revelar que existe) |
+| 14 | Nombre de destino según 1.8 | `OP_RESULT` 5 `nombre_invalido` |
+| 15 | Entradas referidas existen (`file_id`, `destino_padre`, versiones), salvo los casos de 7.4 que lo resuelven; y los campos que dependen de la clase de la entrada casan con ella (si no, `OP_RESULT` 5 `clase_distinta`). `version_restaurar` debe ser una versión de ese `file_id` que el autor pueda ver: con `history_since_join`, una versión creada antes de su alta **se trata como inexistente** (RP-13) | `OP_RESULT` 5 `no_existe` (el mismo motivo, para no revelar que existe) |
 | 16 | Permisos **por efecto** (ARQ 9.4, SEC-12) | `OP_RESULT` 5 `sin_permiso` |
 | 17 | ¿Toca algo protegido (ARQ 9.4), o el miembro tiene `revisar_cambios` (1.9)? | `OP_RESULT` 3 y `NOTICE` 3; espera al propietario |
 | 18 | Si lleva contenido y no está completo en `staging`: cuota, disco | `OP_RESULT` 2 `cuota` / `disco_lleno` |
@@ -1222,7 +1261,9 @@ En este orden; en cuanto un paso falla, se responde y se para:
 
 Las retenidas por los pasos 12, 18 y 20 **no** cuentan como guardadas: si el miembro repite, se vuelve a evaluar. Su contador tampoco se da por gastado hasta que la propuesta tenga un resultado guardado.
 
-**Al aprobar o denegar** (propietario, con desbloqueo local): se repiten los pasos 14 a 16 (incluida la regla de `history_since_join`) y 18 a 21 con el estado de ese momento (los permisos se comprueban al aplicar, ARQ 9.4). Si el autor perdió el permiso o fue revocado, `OP_RESULT` 5.
+**Esperando la subida (RP-18).** Una propuesta que recibió `PREFLIGHT` está guardada en estado "subida": cuenta entre las 32 en vuelo; un `PROPOSE` repetido recibe un `PREFLIGHT` nuevo con lo que falta; `WITHDRAW` la cierra como 5 `retirada`; `contenido_distinto` la borra; y al llegar `caduca` se borra todo (lo subido, el registro y su contador) y deja de contar. Después de borrada, un `PROPOSE` con los mismos bytes empieza de cero.
+
+**Al aprobar o denegar** (propietario, con desbloqueo local): se repiten el paso 6 (época), los pasos 14 a 16 (incluida la regla de `history_since_join`) y 18 a 21 con el estado de ese momento (los permisos se comprueban al aplicar, ARQ 9.4). Si el autor perdió el permiso o fue revocado, `OP_RESULT` 5.
 
 ### 6.6 Transferencias
 
@@ -1263,7 +1304,7 @@ Las retenidas por los pasos 12, 18 y 20 **no** cuentan como guardadas: si el mie
 | Nº | Código | Fatal | Quién lo envía y cuándo | Qué hace quien lo envía | Qué hace quien lo recibe |
 |---|---|---|---|---|---|
 | 1 | `mal_formado` | Sí en el saludo y en tramas ilegibles; no en una petición concreta | Cualquiera: CBOR inválido, tipo o longitud de campo erróneos, campo obligatorio ausente o prohibido presente, lote fuera de orden | Anota; descarta el mensaje | Anota. Es un fallo de programa o una alteración: no reintenta lo mismo. Si es su propuesta, 6.5.1 |
-| 2 | `protocolo` | Sí | Cualquiera: mensaje antes de `HELLO`, respuesta sin petición, `IDENTIDAD` o `DATA_HELLO` inválidos, tipo en la conexión equivocada. (Una etiqueta de `AUTH` que no coincide no recibe `ERROR`: se cierra sin enviar nada) | Cierra | Cierra y reconecta con espera |
+| 2 | `protocolo` | Sí | Cualquiera: mensaje antes de `HELLO`, `IDENTIDAD` o `DATA_HELLO` inválidos, tipo en la conexión equivocada. (Una etiqueta de `AUTH` que no coincide no recibe `ERROR`: se cierra sin enviar nada) | Cierra | Cierra y reconecta con espera |
 | 3 | `version` | Sí | Servidor en `HELLO` | Cierra | Aviso visible; no reintenta hasta que cambie la versión de alguno |
 | 4 | `capacidad` | Solo en `HELLO` | Cualquiera: falta una obligatoria, o un mensaje de capacidad no acordada | — | Si es en `HELLO`, como `version`. Si no, la función que lo necesitaba no está disponible con ese equipo |
 | 5 | `sin_permiso` | No | Anfitrión: falta el permiso o el par no es miembro activo | Anota el intento | Actualiza la interfaz; no reintenta hasta un `SPACE_STATE` nuevo |
@@ -1276,7 +1317,7 @@ Las retenidas por los pasos 12, 18 y 20 **no** cuentan como guardadas: si el mie
 | 12 | `transferencia_desconocida` | No | Anfitrión en `PUT_CONTENT`: `transfer_id` caducado o que no casa con la propuesta | — | Reenvía el `PROPOSE` para obtener un `PREFLIGHT` nuevo |
 | 13 | `ocupado` | No | Anfitrión: no puede atender ahora (disco del espacio no montado, base bloqueada) | — | Reintenta |
 | 14 | `interno` | No | Cualquiera: fallo propio inesperado | Anota con detalle local | Reintenta |
-| 15 | `desconocida` | No | Anfitrión en `WITHDRAW`: no conoce el `op_id` | — | Quita la propuesta de la bandeja |
+| 15 | `desconocida` | — | Reservado (ya no se usa: ver RP-19) | — | Como `interno` |
 | 16 | `firma` | No | Anfitrión o miembro: firma inválida, `s` alto, `signed_bytes` no canónicos, clave desconocida en lo firmado | Anota (posible alteración); no guarda nada | Propuesta: `rechazada` (`error_interno`), 6.5.1 |
 | 17 | `identificador_reutilizado` | No | Anfitrión: `op_id` conocido con otro `hash_propuesta` | No guarda nada | Como `firma` |
 | 18 | `clave_caducada` | No | Anfitrión: certificado de operación fuera de plazo (5.2) | No guarda nada | Vuelve a firmar con la clave actual |
@@ -1305,6 +1346,8 @@ Un código desconocido se trata como `interno`.
 | 23 | `dependencia_fallida` | 5 | Su dependencia acabó en conflicto o rechazada |
 | 24 | `retirada` | 5 | El autor la retiró (`WITHDRAW`) |
 | 25 | `denegada` | 5 | El propietario no la aprobó |
+| 26 | `epoca_cambiada` | 5 | Estaba pendiente cuando el anfitrión cambió de época; el miembro la rehace (6.5.1) (RP-20) |
+| 27 | `clase_distinta` | 5 | Un campo que depende de si la entrada es archivo o carpeta no casa con ella (RP-27) |
 
 `error_interno` no es un motivo del anfitrión: es el que pone el miembro en su propia bandeja cuando recibe un `ERROR` de los que indican fallo o alteración (6.5.1).
 
@@ -1348,7 +1391,7 @@ Atacante: un equipo emparejado y miembro de un espacio, comprometido (o con un p
 | Cambiar más de lo permitido | Permisos por efecto, comprobados al aplicar; protegidas requieren aprobación | 6.5.2 | — |
 | Rutas y nombres maliciosos | Validación en el anfitrión (ARQ 9.7); operaciones por manejador | 6.5.2 | — |
 | Subir más de lo anunciado o llenar el disco | Preflight con cuota y espacio libre antes de aceptar bytes; tamaño exacto; `staging` con caducidad | 4.5 | Con cuotas desactivadas (por defecto, ARQ 9.1) puede llenar el disco dentro de lo que su permiso permite |
-| Averiguar si el anfitrión tiene un contenido | `faltan` vacío solo para quien tiene `leer` | 4.4 | — |
+| Averiguar si el anfitrión tiene un contenido | El anfitrión nunca dice si ya lo tiene: siempre pide la subida completa (P-15) | 4.4 | — |
 | Ver hashes sin `leer` | El catálogo no los lleva; la huella del catálogo no los incluye | 4.2, 5.3.2 | — |
 | Forzar cambios de época para todos | Solo con un punto de control firmado por el propio anfitrión con `seq` mayor | 4.2 | — |
 | Inundar de mensajes | 32 peticiones y 32 propuestas en vuelo; ritmo por miembro; tramas limitadas | 1.7 | Sin `ritmo` configurado, el límite es el del propio anfitrión |
@@ -1373,7 +1416,7 @@ Atacante: el equipo que guarda un espacio, con fallos o comprometido, que intent
 | Forzar resincronizaciones completas | — | 4.2 | **Puede hacerlo**: cuesta tiempo y red. La interfaz avisa si pasa más de 3 veces en un día |
 | Engañar con avisos | `NOTICE` y `ERROR` sin texto libre; los nombres que se muestran son los de la réplica, validados | 4.6 | — |
 | Apropiarse del espacio de otro anfitrión (RP-05) | Los espacios remotos se identifican por `(anfitrión, space_id)`; cada carpeta nueva la acepta el usuario | 4.1 | Un par puede ofrecer una carpeta con el mismo nombre que otra; el usuario ve quién la ofrece |
-| Retroceder el catálogo | Cada pasada cierra con un punto de `seq = S`, así que el testigo cubre todo lo que el miembro vio; si el registro no lo continúa, `D-53` | 4.2, 6.3 | Molesta al usuario también en restauraciones legítimas (es lo buscado) |
+| Retroceder o reescribir el catálogo | Cada pasada cierra con un punto de `seq = S`, así que el testigo cubre todo lo que el miembro vio; si el registro no lo continúa, el miembro guarda las dos firmas como prueba, sincroniza y avisa al usuario (`D-68`) | 4.2, 6.3 | No se impide: un anfitrión comprometido puede reescribir lo que el miembro vio, pero queda probado y a la vista. El usuario puede dejar de confiar en él |
 | Engañar con un cambio de época sin firmar | `EPOCH_CHANGED.motivo` nunca decide; solo la prueba de extensión (RP-07) | 6.3 | — |
 | Recuperar versiones anteriores a la alta del miembro con `restore` | `history_since_join` también en `version_restaurar` (RP-13) | 6.5.2 | — |
 | Leer lo que el miembro no propone | El anfitrión solo recibe lo que el miembro envía | — | — |
@@ -1384,28 +1427,28 @@ Lo que no estaba decidido en la arquitectura, o que la cambia. Cada punto lleva 
 
 | Nº | Qué | Propuesta | Tipo | Afecta a |
 |---|---|---|---|---|
-| P-1 | Qué clave firma los justificantes | La de **operación**, no la de identidad: uno por propuesta aplicada sería un minuto de chip por cada 5 000 | Cambia el diseño | ARQ 9.2 (tabla de claves), 9.5 |
-| P-2 | Qué es `catalog_hash` | LtHash16 sobre la vista compartida sin hashes de contenido, actualizado entrada a entrada | Concreta (criptografía nueva combinada: revisar en la fase 2 con tests y, si se puede, con alguien de fuera) | ARQ 7.2, MODELO-DATOS (estado de 2 KB por espacio en anfitrión y réplica) |
-| P-3 | Cómo comprueba el miembro que el registro continúa | Cadena de 5.3.1 y prueba con resúmenes (`LOG_QUERY` modo 3) | Concreta | ARQ 7.2, 9.5 |
-| P-4 | Cómo se asocian las dos conexiones | Token de la sesión de control + mismo par + una sola de datos | Concreta (deja cerrado lo que `D-61` dejó abierto) | `D-61` |
-| P-5 | Cuándo se firma una propuesta y qué pasa si caduca la clave | Al enviarla; el anfitrión tolera 7 días; si no, se vuelve a firmar. Las dependientes se firman y envían cuando su dependencia es final | Concreta | ARQ 7.3, `outbox` |
-| P-6 | Tras un retroceso del anfitrión | Si la prueba de extensión no cuadra, el miembro pasa a `D-53` (solo lectura y decide el usuario), también en restauraciones legítimas | Cambia el diseño (ARQ 7.2 solo hablaba de resincronizar) | ARQ 7.2, `D-53` |
-| P-7 | Un miembro con `last_seq` mayor que el anfitrión | Solo provoca cambio de época si presenta un punto de control firmado por el anfitrión que lo demuestre | Cambia el diseño (endurece SEC-09) | ARQ 7.2 |
-| P-8 | Revocación | Aviso firmado con la **identidad**; los suspendidos y revocados no superan `AUTH`; la suspensión no necesita firma (es el aviso pendiente); solo se actúa sobre avisos de pares propios | Cambia el diseño (ARQ 9.2 no decía la clave; `D-60` impide la de administración) | ARQ 9.2, `revocations` |
-| P-9 | Cambios de esquema | `receipts` (los dos): tipos `resultado`, `sincronizado`, `descargado`, `exportado` (hoy no coinciden entre `space.sqlite` y `device.sqlite`, y `servido` no se usa); `witness`: añadir `log_id`; `revocations`: `aviso_id` y `emitido`, unicidad por `aviso_id`; `peers` y `members`: `admin_numero`, `admin_alg`; `members`: `review_changes` (`D-66`); anfitrión: estado de la huella del catálogo, último `ACK` por miembro, contador de `NOTICE` por miembro y la entrada `cambio_de_epoca`; `remote_spaces`: clave `(host_device_id, space_id)` (P-18) y su uso en `outbox`, `witness`, `sent`, `blob_roles` y las réplicas; `log` del espacio: el cuerpo usa el ID completo del equipo | Cambia el diseño (esquema v1.1 → v1.2) | MODELO-DATOS, `esquema/*.sql` (fase 1 o TT-0.13) |
-| P-10 | Dos conexiones de control a la vez | Gana la del cliente con ID menor; con el mismo cliente, la más nueva | Concreta | — |
-| P-11 | Campo `clase` en `create` y mensajes añadidos | Sí: `create` debe decir si es archivo o carpeta. Mensajes añadidos: `ERROR`, `PING`, `PONG`, `CHILDREN`, `HISTORY`, `TRASH`, `LOG_PAGE`, `CANCEL`, `DATA_HELLO`, `PAIR_INFO`, `PAIR_DONE` | Concreta | ARQ 7.3, 7.6 |
-| P-12 | Autor y vista compartida | El autor de una propuesta debe ser el par de la conexión (sin entregas indirectas hasta la fase 6). Un archivo no se comparte si una carpeta antecesora tiene nombre no válido | Concreta | ARQ 7.3, MODELO-DATOS (`shareable`) |
-| P-13 | Forma de las firmas | `s` bajo obligatorio | Concreta | Fase 1 (claves) |
-| P-14 | Versión de Unicode para `name_key` | 15.1, fija en la versión del protocolo | Concreta | ARQ 9.7 |
-| P-15 | Evitar subir lo que el anfitrión ya tiene | Solo si el miembro tiene `leer` | Concreta | ARQ 7.3 |
-| P-16 | Texto en avisos | Ninguno: `NOTICE` y `ERROR` llevan códigos | Concreta | ARQ 7.6, SEC-08 |
+| P-1 | Qué clave firma los justificantes | **Decidido: `D-67`** (2026-11-28). La de **operación**, no la de identidad: uno por propuesta aplicada sería un minuto de chip por cada 5 000 | Cambia el diseño | ARQ 9.2 (tabla de claves), 9.5 |
+| P-2 | Qué es `catalog_hash` | **Decidido** (2026-11-28). LtHash16 sobre la vista compartida sin hashes de contenido, actualizado entrada a entrada | Concreta (criptografía nueva combinada: revisar en la fase 2 con tests y, si se puede, con alguien de fuera) | ARQ 7.2, MODELO-DATOS (estado de 2 KB por espacio en anfitrión y réplica) |
+| P-3 | Cómo comprueba el miembro que el registro continúa | **Decidido** (2026-11-28). Cadena de 5.3.1 y prueba con resúmenes (`LOG_QUERY` modo 3) | Concreta | ARQ 7.2, 9.5 |
+| P-4 | Cómo se asocian las dos conexiones | **Decidido** (2026-11-28). Token de la sesión de control + mismo par + una sola de datos | Concreta (deja cerrado lo que `D-61` dejó abierto) | `D-61` |
+| P-5 | Cuándo se firma una propuesta y qué pasa si caduca la clave | **Decidido** (2026-11-28). Al enviarla; el anfitrión tolera 7 días; si no, se vuelve a firmar. Las dependientes se firman y envían cuando su dependencia es final | Concreta | ARQ 7.3, `outbox` |
+| P-6 | Tras un retroceso del anfitrión | **Decidido: `D-68`** (2026-11-28, revisa `D-53`). Si la prueba de extensión no cuadra, el miembro guarda las firmas como prueba, sincroniza y muestra un aviso con "Ver qué cambió" y "Dejar de confiar"; no bloquea la carpeta | Cambia el diseño (ARQ 7.2 solo hablaba de resincronizar) | ARQ 7.2, `D-53` |
+| P-7 | Un miembro con `last_seq` mayor que el anfitrión | **Decidido** (2026-11-28). Solo provoca cambio de época si presenta un punto de control firmado por el anfitrión que lo demuestre | Cambia el diseño (endurece SEC-09) | ARQ 7.2 |
+| P-8 | Revocación | **Decidido** (2026-11-28). Aviso firmado con la **identidad**; los suspendidos y revocados no superan `AUTH`; la suspensión no necesita firma (es el aviso pendiente); solo se actúa sobre avisos de pares propios | Cambia el diseño (ARQ 9.2 no decía la clave; `D-60` impide la de administración) | ARQ 9.2, `revocations` |
+| P-9 | Cambios de esquema | **Decidido** (2026-11-28): se hacen en el set I, con migración probada (esquema v1.2). `receipts` (los dos): tipos `resultado`, `sincronizado`, `descargado`, `exportado` (hoy no coinciden entre `space.sqlite` y `device.sqlite`, y `servido` no se usa); `witness`: añadir `log_id`; `revocations`: `aviso_id` y `emitido`, unicidad por `aviso_id`; `peers` y `members`: `admin_numero`, `admin_alg`; `members`: `review_changes` (`D-66`); anfitrión: estado de la huella del catálogo, último `ACK` por miembro, contador de `NOTICE` por miembro y la entrada `cambio_de_epoca`; `remote_spaces`: clave `(host_device_id, space_id)` (P-18) y su uso en `outbox`, `witness`, `sent`, `blob_roles` y las réplicas; `log` del espacio: el cuerpo usa el ID completo del equipo | Cambia el diseño (esquema v1.1 → v1.2) | MODELO-DATOS, `esquema/*.sql` (fase 1 o TT-0.13) |
+| P-10 | Dos conexiones de control a la vez | **Decidido** (2026-11-28). Gana la del cliente con ID menor; con el mismo cliente, la más nueva | Concreta | — |
+| P-11 | Campo `clase` en `create` y mensajes añadidos | **Decidido** (2026-11-28). Sí: `create` debe decir si es archivo o carpeta. Mensajes añadidos: `ERROR`, `PING`, `PONG`, `CHILDREN`, `HISTORY`, `TRASH`, `LOG_PAGE`, `CANCEL`, `DATA_HELLO`, `PAIR_INFO`, `PAIR_DONE` | Concreta | ARQ 7.3, 7.6 |
+| P-12 | Autor y vista compartida | **Decidido** (2026-11-28). El autor de una propuesta debe ser el par de la conexión (sin entregas indirectas hasta la fase 6). Un archivo no se comparte si una carpeta antecesora tiene nombre no válido | Concreta | ARQ 7.3, MODELO-DATOS (`shareable`) |
+| P-13 | Forma de las firmas | **Decidido** (2026-11-28). `s` bajo obligatorio | Concreta | Fase 1 (claves) |
+| P-14 | Versión de Unicode para `name_key` | **Decidido** (2026-11-28). Mayúsculas y minúsculas no distinguen dos nombres (INV-11); 15.1, fija en la versión del protocolo | Concreta | ARQ 9.7 |
+| P-15 | Evitar subir lo que el anfitrión ya tiene | **Decidido** (2026-11-28): no se comprueba. Siempre se sube el contenido completo; el almacén ya deduplica por bloques | Concreta | ARQ 7.3 |
+| P-16 | Texto en avisos | **Decidido** (2026-11-28). Ninguno: `NOTICE` y `ERROR` llevan códigos | Concreta | ARQ 7.6, SEC-08 |
 | P-17 | La identidad no viaja en el saludo TLS (RP-01) | **Decidido: `D-64`** (2026-11-28). Certificado TLS efímero; dentro del canal, `AUTH` con el secreto de pareja e `IDENTIDAD` con la cadena y una firma de la clave de conexión sobre el valor exportado | **Cambia el diseño**: el verificador TLS de TT-0.08 (`net/src/tls.rs`) se rehace en la fase 2; el emparejamiento envía la identidad en un mensaje | ARQ 9.1, 9.2, 9.3, `D-61`, SEC-10, SEC-20 |
 | P-18 | Identificar los espacios remotos (RP-05) | **Decidido: `D-65`** (2026-11-28). Por `(anfitrión, space_id)`, y el usuario acepta cada carpeta que le comparten | **Cambia el diseño** (un paso más en la interfaz; esquema: clave de `remote_spaces`) | ARQ 7.2, INTERFAZ, MODELO-DATOS |
-| P-19 | Implicaciones de los permisos (RP-11) | Todo permiso exige `ver`; `auditar` exige `leer`. Coherente con los perfiles de `D-66` | Concreta (ARQ 9.4 no lo decía) | ARQ 9.4, `members` |
+| P-19 | Implicaciones de los permisos (RP-11) | **Decidido** (2026-11-28). Todo permiso exige `ver`; `auditar` exige `leer`. Coherente con los perfiles de `D-66` | Concreta (ARQ 9.4 no lo decía) | ARQ 9.4, `members` |
 | — | Perfiles de permisos y revisión de cambios | **Decidido: `D-66`** (2026-11-28, idea del usuario). Cinco perfiles sobre los bits existentes (añadir y modificar son el mismo permiso) e interruptor por miembro "automática" / "revisar antes de aplicar" | Cambia el diseño (interfaz; campo nuevo firmado en `members`) | ARQ 9.4, INTERFAZ, MODELO-DATOS |
 
-**Hallazgos medios y bajos de la revisión, pendientes de decisión.** La revisión independiente ([revisiones/REVISION-PROTOCOLO.md](revisiones/REVISION-PROTOCOLO.md)) dejó 15 medios (RP-14 a RP-28) y 9 bajos (RP-29 a RP-37). Los altos están corregidos en este texto. De los demás solo se ha corregido RP-29 (una errata al copiar el ejemplo hexadecimal, sin decisión que tomar). La lista y la propuesta para cada uno está en `docs/pruebas/TT-0.10.md`.
+**Hallazgos medios y bajos de la revisión.** La revisión independiente ([revisiones/REVISION-PROTOCOLO.md](revisiones/REVISION-PROTOCOLO.md)) dejó 15 medios (RP-14 a RP-28) y 9 bajos (RP-29 a RP-37). Los autores los aceptaron todos, incluido RP-25 (2026-11-28), y están aplicados en este texto; cada cambio cita su `RP-nn`.
 
 **Nota sin decisión:** los tramos no llevan hash propio (4.5). Con BLAKE3 se podría comprobar cada tramo al llegar (es un árbol), lo que permitiría descartar solo el tramo malo en vez de todo el archivo. Queda como mejora; no cambia los mensajes si se añade con una capacidad nueva.
 
@@ -1424,3 +1467,4 @@ Lo que no estaba decidido en la arquitectura, o que la cambia. Cada punto lleva 
 | Versión | Fecha | Cambios |
 |---|---|---|
 | 1.0 | 2026-11-28 | Primera versión (set H, sesión 1). Revisión independiente (sesión 2): 0 críticos, 13 altos, 15 medios, 9 bajos. Corregidos los 13 altos (RP-01 a RP-13) y RP-29 |
+| 1.1 | 2026-11-28 | Decisiones de los autores: `D-64` a `D-68`, P-1 a P-19 (P-6 y P-15 cambiados respecto a la propuesta). Aplicados los hallazgos medios y bajos RP-14 a RP-37 |

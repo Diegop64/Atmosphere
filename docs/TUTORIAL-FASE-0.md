@@ -497,7 +497,7 @@ La próxima vez, el anfitrión presenta un punto nuevo (`h250`). ¿Cómo sabe el
 h = h100;  para cada resumen r: h = H(h ‖ r);   ¿al final h == h250?
 ```
 
-Si coincide, la historia nueva contiene la vieja tal cual. Si no, el anfitrión ha reescrito algo que este miembro ya vio: la carpeta pasa a **solo lectura** y el usuario decide (D-53), viendo desde dónde dejan de coincidir.
+Si coincide, la historia nueva contiene la vieja tal cual. Si no, el anfitrión ha reescrito algo que este miembro ya vio (o se restauró de una copia). El miembro guarda las dos firmas como prueba, sincroniza y muestra un aviso con "Ver qué cambió" y "Dejar de confiar" (D-68).
 
 ## 8.7 La huella del catálogo
 
@@ -546,21 +546,20 @@ Un agente aparte, sin ver cómo se escribió, leyó solo `PROTOCOLO.md` y el mod
 - **Estados sin salida o ambiguos:** el testigo podía quedarse por detrás de lo visto (RP-06), un campo sin firmar decidía si se aceptaba un punto (RP-07), una pasada cortada no sabía si se había reanudado (RP-08), el estado de error no tenía salida (RP-09), la suspensión por revocación necesitaba una firma con el usuario delante (RP-10), y en el emparejamiento faltaba una transición (RP-04) y el lado que no abrió la conexión no podía transferir (RP-02).
 - **Cosas que el documento daba por sabidas:** la versión exacta de CPace (RP-03), qué permite cada permiso (RP-11), las reglas de nombres (RP-12) y un `restore` que se saltaba "solo desde su alta" (RP-13).
 
-Los 13 están corregidos en el documento. Los medios y bajos esperan tu decisión: la lista, con una propuesta para cada uno, está en `docs/pruebas/TT-0.10.md`.
+Los 13 están corregidos en el documento, y los 24 medios y bajos también, tras aceptarlos todos.
 
-## 8.13 Lo que tienes que decidir
+## 8.13 Lo que decidiste
 
-El documento marca con **P-1 a P-19** todo lo que concreta o cambia el diseño, con una propuesta en cada punto. Los que **cambian** algo ya escrito o construido son:
+| Decisión | Qué cambia |
+|---|---|
+| **D-64** | La identidad no viaja en el saludo TLS: un desconocido que se conecta no se lleva ni el ID del equipo |
+| **D-65** | Una carpeta remota se identifica por quién la comparte, y aceptas cada carpeta nueva |
+| **D-66** | Permisos por perfiles (Solo ver, Leer y descargar, Añadir y modificar, Editar, Control total) y un interruptor para revisar los cambios de un equipo antes de aplicarlos |
+| **D-67** | Los justificantes los firma la clave de operación (rápida), no la del chip |
+| **D-68** | Si el historial del anfitrión no cuadra con lo que viste (por ejemplo, tras restaurar una copia), tu equipo sincroniza igual, guarda la prueba y te avisa, en vez de bloquear la carpeta |
+| P-15 | No se comprueba si el anfitrión ya tiene un archivo: siempre se sube entero (el almacén no lo duplica) |
 
-- **P-17:** sacar la identidad del saludo TLS (rehacer en la fase 2 el verificador del set F).
-- **P-18:** identificar los espacios remotos por (anfitrión, espacio) y aceptar cada carpeta nueva.
-- **P-1:** qué clave firma los justificantes.
-- **P-6:** qué hace un miembro si el anfitrión retrocede.
-- **P-7:** qué hace falta para forzar un cambio de época.
-- **P-8:** la revocación.
-- **P-9:** los cambios de esquema.
-
-La lista completa está en `PROTOCOLO.md`, apartado 9.
+El resto de puntos (P-1 a P-19) se aceptaron como estaban. Todo está en `PROTOCOLO.md` v1.1, apartado 9, y en `docs/pruebas/TT-0.10.md`. El set I lo lleva a la arquitectura y al esquema.
 
 ---
 

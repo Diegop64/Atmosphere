@@ -718,6 +718,8 @@ Como las versiones anteriores se conservan en cualquier caso, un umbral mal pues
 
 **Elegido y por qué.** La carpeta queda en solo lectura, se muestra en qué punto dejan de coincidir los dos registros y qué cambió, y el usuario elige seguir confiando o no. Puede ser manipulación, pero también una restauración mal hecha: por eso decide una persona viendo la diferencia.
 
+*Revisado en el set H (`D-68`): la carpeta ya no se bloquea; se sincroniza, se guarda la prueba y se avisa al usuario, que puede dejar de confiar.*
+
 ### D-54 — Reglas nuevas sobre lo que ya existía · Decidido
 
 **Elegido y por qué.** Al excluir una carpeta que ya estaba en la lista, sus archivos salen de la lista sin pasar por la papelera y conservan su historial; si se quita la regla, vuelven. Mandarlos a la papelera daría a entender que se han borrado, y no es así.
@@ -959,6 +961,34 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 ---
 
+### D-67 — Los justificantes se firman con la clave de operación · Decidido (set H, ajusta ARQ 9.2)
+
+**Problema.** ARQ 9.2 ponía los justificantes (ARQ 9.5, `D-29`: "apliqué tu cambio en la revisión N", "recibí el catálogo") en la clave de identidad, que vive en el chip. El protocolo (set H) da un justificante por cada propuesta aplicada: con unos 12 ms por firma en el TPM o el Secure Enclave (TT-0.06), 5 000 cambios serían un minuto solo en firmas.
+
+**Opciones.** Clave de identidad, una por justificante; clave de identidad con justificantes por lotes; clave de operación.
+
+**Elegido y por qué.** La clave de **operación**, decidida por el usuario (2026-11-28): está en memoria (0,08 ms por firma), la certifica la identidad cada 24 h y el justificante lleva su certificado, así que sigue siendo atribuible al equipo. Proteger la de identidad no aporta aquí: un programa con la sesión abierta puede usar las dos. Detalle en `PROTOCOLO.md` 5.4.
+
+**Lo que cuesta.** La tabla de claves de ARQ 9.2 cambia: la identidad firma certificados, puntos de control y avisos de revocación; la operación, propuestas y justificantes.
+
+**Revisar si** la clave de operación pasa a otro sitio menos protegido que la memoria del proceso.
+
+---
+
+### D-68 — Cuando el registro del anfitrión no cuadra: se sincroniza y se avisa · Decidido (set H, revisa D-53)
+
+**Problema.** `D-53` dejaba la carpeta en solo lectura hasta que el usuario decidiera, cada vez que el registro del anfitrión no continuaba lo que el miembro había visto. Pasa en manipulaciones, pero también en restauraciones legítimas de una copia de seguridad, y bloquear la carpeta en ese caso es molesto.
+
+**Opciones.** Solo lectura hasta que decida el usuario (`D-53`); sincronizar sin decir nada; sincronizar y avisar.
+
+**Elegido y por qué.** Sincronizar y avisar, decidido por el usuario (2026-11-28). El miembro guarda como prueba las dos firmas del anfitrión (lo que vio y lo nuevo), publica la réplica nueva y sigue trabajando. En la carpeta aparece un aviso que no se cierra solo, con "Ver qué cambió" y "Dejar de confiar". La carpeta no se bloquea, pero el cambio queda probado y a la vista. Detalle en `PROTOCOLO.md` 6.3.
+
+**Lo que cuesta.** Un anfitrión comprometido puede reescribir lo que el miembro vio y el miembro lo acepta; solo queda la prueba y el aviso. La defensa pasa a depender de que el usuario mire el aviso.
+
+**Revisar si** se ve que el aviso se ignora, o si aparece un caso en que aceptar el historial nuevo cause pérdida de datos en el miembro.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1015,7 +1045,7 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-50 | Deshacer | Decidido | 10 |
 | D-51 | Abrir sin copias; assets no editables | Decidido | 10 |
 | D-52 | Descubrimiento al emparejar | Decidido | 10 |
-| D-53 | Registro que no cuadra | Decidido | 10 |
+| D-53 | Registro que no cuadra | Decidido; revisado por D-68 | 10 |
 | D-54 | Reglas sobre lo existente | Decidido | 10 |
 | D-55 | Restaurar una carpeta entera | Decidido | 10 |
 | D-56 | Llamadas directas al sistema en `platform` | Decidido | 11 |
@@ -1029,3 +1059,5 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-64 | La identidad no viaja en el saludo TLS | Decidido (set H, ajusta TT-0.08 y D-61) | 11 |
 | D-65 | Carpetas remotas por quién las comparte; el usuario acepta cada una | Decidido (set H) | 11 |
 | D-66 | Permisos por perfiles y revisión de cambios opcional | Decidido (set H) | 11 |
+| D-67 | Justificantes con la clave de operación | Decidido (set H, ajusta ARQ 9.2) | 11 |
+| D-68 | Registro del anfitrión que no cuadra: se sincroniza y se avisa | Decidido (set H, revisa D-53) | 11 |

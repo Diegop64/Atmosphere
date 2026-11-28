@@ -1,6 +1,6 @@
 # TT-0.10 — Especificación del protocolo, escrita y revisada
 
-**Estado:** hecha (2026-11-28, set H). `docs/PROTOCOLO.md` v1.0 escrita y revisada por un revisor independiente. Están corregidos los 13 hallazgos altos (no hubo críticos). **Pendiente de los autores:** decidir los puntos P-1 a P-19 del apartado 9 del protocolo y los 24 hallazgos medios y bajos de abajo.
+**Estado:** hecha (2026-11-28, set H). `docs/PROTOCOLO.md` v1.1, escrita, revisada por un revisor independiente y con todas las decisiones tomadas por los autores: `D-64` a `D-68`, P-1 a P-19 y los 37 hallazgos (los 13 altos corregidos; los 24 medios y bajos, aceptados y aplicados). Falta llevar los cambios a la arquitectura y al esquema (set I).
 
 **Equipo de la prueba:** ninguno (documento). Comprobaciones con scripts en el entorno de Claude.
 
@@ -25,7 +25,7 @@
 
 **Revisión independiente:** 37 hallazgos. Críticos 0, altos 13, medios 15, bajos 9. El revisor no encontró forma de falsificar nada firmado ni de escribir o leer sin permiso. Lo que destaca como bien hecho: separación por dominio, comprobación de lo firmado volviendo a codificar, destino firmado en las propuestas, CPace atado al canal y prueba de extensión del registro.
 
-## Hallazgos medios y bajos, pendientes de decisión
+## Hallazgos medios y bajos (aceptados todos el 2026-11-28 y aplicados en PROTOCOLO.md v1.1)
 
 Propuesta del revisor resumida. "Mi opinión" es la de la sesión que escribió el documento. Recomiendo aceptar todos salvo que se diga otra cosa; ninguno cambia la arquitectura.
 
@@ -74,8 +74,27 @@ Pendiente de decisión de los autores (`PROTOCOLO.md`, apartado 9). Si se acepta
 
 Lo aplica el set I (TT-0.13) una vez decidido.
 
+## Decisiones tomadas (2026-11-28)
+
+| Punto | Decisión |
+|---|---|
+| P-17 (RP-01) | `D-64`: la identidad no viaja en el saludo TLS |
+| P-18 (RP-05) | `D-65`: carpetas remotas por (anfitrión, carpeta); el usuario acepta cada una |
+| RP-11 y permisos | `D-66`: cinco perfiles sobre los bits existentes; interruptor de revisión de cambios (automática / revisar antes de aplicar) |
+| P-1 | `D-67`: justificantes con la clave de operación |
+| P-6 | `D-68` (revisa `D-53`): si el registro del anfitrión no cuadra, se sincroniza, se guarda la prueba y se avisa |
+| P-7 | Aceptado: un miembro solo provoca un cambio de época con un punto de control firmado por el anfitrión |
+| P-8 | Aceptado: aviso de revocación firmado con la identidad; suspensión automática sin firma hasta que el usuario decida |
+| P-2 | Aceptado: huella de la lista de archivos (la réplica) con LtHash, sin hashes de contenido |
+| P-3 | Aceptado: prueba de que el registro continúa con resúmenes encadenados |
+| P-5 | Aceptado: la propuesta se firma al enviarla; el anfitrión acepta firmas de hasta 7 días; si es más vieja, se vuelve a firmar sola |
+| P-9 | Aceptado: los cambios de esquema (v1.2) se hacen en el set I, con migración probada |
+| P-4, P-10, P-11, P-12, P-13, P-16, P-19 | Aceptados como estaban |
+| P-14 | Aceptado: mayúsculas y minúsculas no distinguen dos nombres; Unicode 15.1 |
+| P-15 | Cambiado: el anfitrión no comprueba si ya tiene un contenido; siempre se sube completo (el almacén deduplica por bloques) |
+| RP-14 a RP-37 | Aceptados todos, incluido RP-25; aplicados en `PROTOCOLO.md` v1.1. RP-30 (vectores que faltan) se hace al empezar la fase 2 |
+
 ## Pendiente
 
-- Decidir P-1 a P-16 y P-19 y los hallazgos medios y bajos (tabla anterior). P-17 y P-18 ya están decididos (`D-64`, `D-65`).
-- Aplicar lo decidido a `PROTOCOLO.md`, a la arquitectura y al esquema (set I).
+- Llevar lo decidido a la arquitectura (ARQ 7.2, 9.1-9.5), a `INTERFAZ.md` (aceptar carpeta, permisos por perfiles, aviso de registro que no cuadra, modo seguro) y al esquema v1.2 (set I, TT-0.13). `PROTOCOLO.md` ya está al día.
 - Vectores de prueba que faltan (RP-30), al empezar la fase 2.

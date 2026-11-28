@@ -519,6 +519,6 @@ Añadido después de la revisión por la sesión que escribió el documento. El 
 | RP-12 | Alta | Corregido | 1.8 |
 | RP-13 | Alta | Corregido | 6.5.2, paso 15 y aprobación |
 | RP-29 | Baja | Corregido (errata al copiar) | 5.9 |
-| RP-14 a RP-28, RP-30 a RP-37 | Media y Baja | **Pendientes de decisión de los autores** | Propuesta para cada uno en `docs/pruebas/TT-0.10.md` |
+| RP-14 a RP-28, RP-30 a RP-37 | Media y Baja | **Aceptados por los autores (2026-11-28) y aplicados**, incluido RP-25. RP-30 (vectores) queda para el inicio de la fase 2 | Cada cambio cita su `RP-nn` en `PROTOCOLO.md` v1.1 |
 
 Para corregir RP-06 y RP-09 hacía falta además una salida para un `ERROR` en respuesta a `SYNC_REQUEST` (parte de RP-15, punto 1): está en 6.3. El resto de RP-15 sigue pendiente.
