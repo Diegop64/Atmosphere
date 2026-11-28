@@ -910,6 +910,55 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 ---
 
+### D-64 — La identidad no viaja en el saludo TLS · Decidido (set H, ajusta TT-0.08 y D-61)
+
+**Problema.** La revisión independiente del protocolo (RP-01) vio que, en TLS 1.3, el servidor envía su certificado antes de saber quién es el cliente. Con la identidad dentro del saludo, como se hizo en el set F, cualquier aparato de la red que se conecte al puerto recibe el ID fijo del equipo. No puede entrar, pero puede reconocerlo y saber cuándo está encendido y en casa, aunque el anuncio mDNS cambie cada hora. Contradice ARQ 9.1 ("un equipo no emparejado no recibe ni respuesta").
+
+**Opciones.**
+1. Dejar TLS como está y escribir en ARQ 9.1 y 9.3 que cualquiera que se conecte obtiene el ID del equipo.
+2. TLS con un certificado efímero que no identifica a nadie. Dentro del canal, el que llama demuestra que conoce el secreto de pareja (`AUTH`), y solo entonces los dos se enseñan su identidad firmada (`IDENTIDAD`).
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-11-28). La privacidad es prioridad del proyecto, y la 1 deja sin efecto las etiquetas rotativas de mDNS (SEC-20). Hacen falta las dos pruebas: el secreto de pareja esconde la identidad a los desconocidos, y la firma de la clave de conexión ata la conexión a la clave de identidad, que no sale del chip. Las dos van atadas al valor exportado de esa conexión TLS, así que no se pueden reenviar a otra. El chip sigue firmando una vez al día (el certificado de conexión de 24 h). Detalle en `PROTOCOLO.md` 2.2 y 2.2.1.
+
+**Lo que cuesta.** Rehacer en la fase 2 el verificador TLS del set F (`net/src/tls.rs`) y el paso de identidades del emparejamiento (la identidad va en un mensaje, no en el certificado TLS). Dos mensajes más antes de `HELLO`. Durante una ventana de emparejamiento, el equipo que muestra el código sigue enseñando su identidad a quien se conecte a ese puerto, solo esos 5 minutos.
+
+**Revisar si** la fase 2 encuentra un problema de rendimiento al probar los secretos de muchos pares (son pocos: uno por equipo emparejado).
+
+---
+
+### D-65 — Las carpetas remotas se identifican por quién las comparte, y el usuario acepta cada una · Decidido (set H)
+
+**Problema.** La revisión independiente del protocolo (RP-05) vio que un equipo se fiaba del **primero** que le anunciaba el identificador de una carpeta (`space_id`). Un par comprometido que es miembro de una carpeta conoce su identificador y puede anunciarla antes que su anfitrión a otro equipo. Ese equipo ignoraría para siempre al anfitrión real y enviaría al impostor lo que guardara "en" esa carpeta.
+
+**Opciones.**
+1. Mantener "el primero que la anuncia" y confiar en `HOST_MOVED` o en la sustitución de `D-31` para corregirlo (no sirven: son para otra cosa).
+2. Identificar cada carpeta remota por **(anfitrión, `space_id`)** y que el usuario acepte cada carpeta nueva que le comparten.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-11-28). Si dos equipos anuncian el mismo identificador, son dos carpetas distintas: el impostor no bloquea la real. La primera vez se muestra "«alias» quiere compartir contigo la carpeta «nombre»", con el alias que el usuario puso al emparejar (no el nombre que declara el otro). Hasta aceptar no se sincroniza nada ni se responde al anfitrión. Si ya hay otra carpeta con el mismo nombre o identificador, el aviso lo dice. Detalle en `PROTOCOLO.md` 4.1.
+
+**Lo que cuesta.** Un clic por carpeta compartida (aviso nuevo en `INTERFAZ.md`). En el esquema, `remote_spaces` pasa a tener como clave `(host_device_id, space_id)`, y lo mismo las tablas que lo referencian (`outbox`, `witness`, `sent`, `blob_roles`) y el nombre de las réplicas.
+
+**Revisar si** la fase 6 (nodo 24/7, traspaso de anfitrión con `HOST_MOVED`) necesita que una carpeta conserve su identidad al cambiar de anfitrión: entonces el traspaso debe mover la carpeta de una clave a otra con confirmación.
+
+---
+
+### D-66 — Permisos por perfiles y revisión de cambios opcional · Decidido (set H)
+
+**Problema.** Los permisos eran siete casillas (ARQ 9.4). El usuario quiere que, tras emparejar, el equipo que comparte decida de forma sencilla si su carpeta es solo de lectura y descarga o también admite cambios y archivos nuevos. La revisión del protocolo (RP-11) pedía además definir qué permite cada bit.
+
+**Opciones.**
+1. Dejar las siete casillas.
+2. Perfiles sobre los bits existentes, con una opción "Avanzado".
+3. Perfiles y además separar "añadir archivos nuevos" de "modificar los existentes" (un bit nuevo), para un perfil tipo buzón.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-11-28): añadir y modificar son el mismo permiso (`escribir`). Perfiles: **Solo ver** (1), **Leer y descargar** (3, por defecto), **Añadir y modificar** (7), **Editar** (15: más renombrar y mover) y **Control total** (63: más papelera y restaurar). `auditar` es una casilla aparte. Y un interruptor por miembro: **revisión automática** (por defecto) o **revisar antes de aplicar**, que deja toda propuesta de ese miembro pendiente de aprobación, con el mismo mecanismo que ya usan las entradas protegidas. Detalle en `PROTOCOLO.md` 1.9.
+
+**Lo que cuesta.** Un campo más, firmado, en el registro de miembro (`review_changes`) y en `SPACE_STATE`. La pantalla de permisos de `INTERFAZ.md` pasa a perfiles.
+
+**Revisar si** aparece la necesidad de un perfil "buzón" (aportar sin poder modificar lo existente): entonces habría que separar `escribir` en dos bits (opción 3).
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -977,3 +1026,6 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-61 | Dos conexiones por pareja: control y datos | Decidido (ajusta D-42) | 11 |
 | D-62 | La prueba de iPhone pasa a la fase 7 | Decidido (aplaza parte de D-10) | 11 |
 | D-63 | Claves de macOS con CryptoKit, guardadas como bloque del Secure Enclave | Decidido (set G) | 11 |
+| D-64 | La identidad no viaja en el saludo TLS | Decidido (set H, ajusta TT-0.08 y D-61) | 11 |
+| D-65 | Carpetas remotas por quién las comparte; el usuario acepta cada una | Decidido (set H) | 11 |
+| D-66 | Permisos por perfiles y revisión de cambios opcional | Decidido (set H) | 11 |

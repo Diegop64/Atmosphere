@@ -9,11 +9,11 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 9 %** · `███░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 20 de 232 puntos · 10 de 123 historias · actualizado el 2026-11-28
+**Avance global: 10 %** · `███░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 23 de 232 puntos · 11 de 123 historias · actualizado el 2026-11-28
 
 ```mermaid
 flowchart LR
-    F0["🔄 Fase 0<br/>Cimientos<br/>77 %"]:::curso
+    F0["🔄 Fase 0<br/>Cimientos<br/>88 %"]:::curso
     F1["⏳ Fase 1<br/>Motor local (Windows)<br/>0 %"]:::pend
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
@@ -31,7 +31,7 @@ flowchart LR
         S0E["✅ E · Claves y presencia"]:::hecho
         S0F["✅ F · Emparejar y conectar"]:::hecho
         S0G["✅ G · Mac"]:::hecho
-        S0H["⏳ H · La especificación del protocolo"]:::pend
+        S0H["✅ H · La especificación del protocolo"]:::hecho
         S0I["⏳ I · Mediciones y cierre"]:::pend
     end
     F0 -.- S0
@@ -42,7 +42,7 @@ flowchart LR
 
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
-| **0** · Cimientos | 🔄 en curso | `████████████░░░` 77 % | 10 / 13 |
+| **0** · Cimientos | 🔄 en curso | `█████████████░░` 88 % | 11 / 13 |
 | **1** · Motor local (Windows) | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 53 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 13 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
@@ -62,7 +62,7 @@ flowchart LR
 | **E** · Claves y presencia | ✅ hecho | [TT-0.06](docs/backlog/historias/F0/TT-0.06.md) | — |
 | **F** · Emparejar y conectar | ✅ hecho | [TT-0.07](docs/backlog/historias/F0/TT-0.07.md), [TT-0.08](docs/backlog/historias/F0/TT-0.08.md) | — |
 | **G** · Mac | ✅ hecho | [TT-0.02](docs/backlog/historias/F0/TT-0.02.md), [TT-0.06](docs/backlog/historias/F0/TT-0.06.md), [TT-0.07](docs/backlog/historias/F0/TT-0.07.md) | — |
-| **H** · La especificación del protocolo | ⏳ pendiente | [TT-0.10](docs/backlog/historias/F0/TT-0.10.md) | Nada de hardware. Los sets E y F terminados |
+| **H** · La especificación del protocolo | ✅ hecho | [TT-0.10](docs/backlog/historias/F0/TT-0.10.md) | — |
 | **I** · Mediciones y cierre | ⏳ pendiente | [TT-0.11](docs/backlog/historias/F0/TT-0.11.md), [TT-0.13](docs/backlog/historias/F0/TT-0.13.md) | Todos los sets anteriores terminados |
 
 Detalle de todas las historias: [tablero de avance](docs/backlog/TABLERO.md) (o `docs/backlog/tablero.html` en el navegador).

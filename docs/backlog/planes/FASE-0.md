@@ -265,7 +265,7 @@ Las tres tareas (TT-0.02, TT-0.06, TT-0.07) se marcan como hechas al terminar es
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
 | **Tareas** | TT-0.10 (3 puntos), en **dos sesiones** |
 | **Necesita de vosotros** | Nada de hardware. Los sets E y F terminados |
 | **Cargar, sesión 1** | La historia · `arquitectura\06-sincronizacion-y-protocolo.md` entero · `arquitectura\08-seguridad.md` secciones 9.2 a 9.5 · `MODELO-DATOS.md` sección 4 · resultados de TT-0.06, 0.07 y 0.08 |
