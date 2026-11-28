@@ -34,6 +34,12 @@
 //! simular un lector lento y probar el camino del desbordamiento sin depender de la
 //! velocidad del equipo.
 //!
+//! # Recoger mientras vigila (TT-0.11)
+//!
+//! El hilo deja las rutas en una bandeja compartida, con un solo bloqueo por lectura (no
+//! por aviso). [`Vigilante::tomar_pendientes`] la vacía sin parar la vigilancia: es lo que
+//! hace el reconciliador en marcha. Lo que no se haya tomado lo devuelve [`Vigilante::parar`].
+//!
 //! # Parar
 //!
 //! La lectura pendiente no termina hasta que hay algún cambio. Para parar se marca una señal
@@ -44,7 +50,7 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 
 use windows_sys::Win32::Foundation::{
@@ -94,6 +100,7 @@ pub struct Vigilante {
     parar: Arc<AtomicBool>,
     pausa: Arc<AtomicBool>,
     contadores: Arc<Contadores>,
+    bandeja: Arc<Mutex<HashSet<PathBuf>>>,
     hilo: Option<JoinHandle<Recogida>>,
 }
 
@@ -120,15 +127,17 @@ impl Vigilante {
         let parar = Arc::new(AtomicBool::new(false));
         let pausa = Arc::new(AtomicBool::new(false));
         let contadores = Arc::new(Contadores::default());
+        let bandeja = Arc::new(Mutex::new(HashSet::new()));
         let (listo_tx, listo_rx) = mpsc::channel::<io::Result<()>>();
         let palabras = bufer.max(4096).div_ceil(4);
 
         let p = Arc::clone(&parar);
         let z = Arc::clone(&pausa);
         let c = Arc::clone(&contadores);
+        let b = Arc::clone(&bandeja);
         let hilo = std::thread::Builder::new()
             .name("atm-vigilante".into())
-            .spawn(move || hilo_vigilante(&ancho, palabras, &p, &z, &c, &listo_tx))?;
+            .spawn(move || hilo_vigilante(&ancho, palabras, &p, &z, &c, &b, &listo_tx))?;
 
         match listo_rx.recv() {
             Ok(Ok(())) => Ok(Self {
@@ -136,6 +145,7 @@ impl Vigilante {
                 parar,
                 pausa,
                 contadores,
+                bandeja,
                 hilo: Some(hilo),
             }),
             Ok(Err(e)) => {
@@ -151,6 +161,18 @@ impl Vigilante {
     /// Contadores en vivo.
     pub fn contadores(&self) -> &Contadores {
         &self.contadores
+    }
+
+    /// Vacía las rutas recogidas hasta ahora y las devuelve, sin parar la vigilancia.
+    pub fn tomar_pendientes(&self) -> HashSet<PathBuf> {
+        let mut b = self
+            .bandeja
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut r = std::mem::take(&mut *b);
+        drop(b);
+        r.retain(|p| !p.to_string_lossy().starts_with(".atm-despertar-"));
+        r
     }
 
     /// Deja de pedir avisos a Windows (después de la lectura en curso) hasta
@@ -177,6 +199,13 @@ impl Vigilante {
             .take()
             .and_then(|h| h.join().ok())
             .unwrap_or_default();
+        let resto = std::mem::take(
+            &mut *self
+                .bandeja
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        r.pendientes.extend(resto);
         r.pendientes
             .retain(|p| !p.to_string_lossy().starts_with(".atm-despertar-"));
         r
@@ -189,6 +218,7 @@ fn hilo_vigilante(
     parar: &AtomicBool,
     pausa: &AtomicBool,
     c: &Contadores,
+    bandeja: &Mutex<HashSet<PathBuf>>,
     listo: &mpsc::Sender<io::Result<()>>,
 ) -> Recogida {
     let mut r = Recogida::default();
@@ -310,12 +340,19 @@ fn hilo_vigilante(
                 // bytes (u8 no tiene requisitos de alineación) y `n` no pasa de su
                 // longitud en bytes.
                 let datos = unsafe { std::slice::from_raw_parts(bufer.as_ptr().cast::<u8>(), n) };
+                let mut nuevas: Vec<PathBuf> = Vec::new();
                 let resultado = interpretar_avisos(datos, |accion, nombre| {
                     c.avisos.fetch_add(1, Ordering::Relaxed);
                     let i = usize::try_from(accion).ok().filter(|i| *i < 6).unwrap_or(0);
                     r.por_tipo[i] += 1;
-                    r.pendientes.insert(PathBuf::from(nombre));
+                    nuevas.push(PathBuf::from(nombre));
                 });
+                // Un solo bloqueo por lectura; el reconciliador solo lo retiene lo que
+                // tarda en cambiar el conjunto por uno vacío.
+                bandeja
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(nuevas);
                 if let Err(e) = resultado {
                     r.error = Some(format!("búfer de avisos mal formado: {e}"));
                     break;

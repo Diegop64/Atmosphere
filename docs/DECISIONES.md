@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Para qué sirve** | Explicar por qué se tomó cada decisión de arquitectura: qué problema resolvía, qué alternativas había y qué se paga por ella. |
-| **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.9 |
+| **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
 | **Documentos hermanos** | [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) (ejemplos) · [FASES-DESARROLLO.md](FASES-DESARROLLO.md) |
-| **Fecha** | 2026-11-14 |
+| **Fecha** | 2026-11-28 |
 
 **Cómo leerlo.** La parte 1 cuenta cómo cambió el diseño, porque varias decisiones solo se entienden sabiendo de dónde venían. Las partes 2 a 7 recorren las decisiones por temas, en el orden en que una depende de otra. Cada una tiene la misma ficha:
 
@@ -989,6 +989,38 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 ---
 
+### D-69 — Sustituir un archivo en dos pasos, con el diario de intenciones · Decidido (set I)
+
+**Problema.** Antes de que una propuesta de un miembro sustituya un archivo, el anfitrión comprueba que nadie lo ha editado en disco sin que la app lo haya procesado todavía (DUD-38): si no, la sustitución destruiría esa edición. ARQ 6.4 lo hacía en dos renombrados: apartar el archivo actual, comprobar que es el esperado y colocar el nuevo. La prueba de TT-0.03 usó un solo renombrado y dejó la pregunta abierta: si el proceso muere entre los dos renombrados, la ruta queda vacía, y el reconciliador podría verlo como un borrado.
+
+**Opciones.**
+1. Un solo renombrado, comprobando antes tamaño, fecha e identificador del archivo. Es atómico, pero entre comprobar y sustituir queda un instante en el que otro programa podría escribir.
+2. Dos renombrados (apartar y colocar), con el diario de intenciones anotando el apartado antes de hacerlo y cerrándolo al arrancar.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-11-28). Comprobar el archivo ya apartado es lo único que no deja hueco a una edición de última hora, que es lo que protege DUD-38. El hueco que crea (la ruta vacía si el proceso muere) lo cierra el diario: al arrancar, antes del escaneo inicial, cada intención abierta se termina (si el nuevo ya está colocado) o se deshace (el apartado vuelve a su sitio). Detalle en ARQ 6.4.
+
+**Lo que cuesta.** Un renombrado más por sustitución (en Windows, unos 3 ms con picos de 200 ms por el antivirus, fuera de la fase corta) y que el arranque resuelva las intenciones antes de escanear. La prueba de apagado de la fase 1 (`H-15`) tiene que matar el proceso también entre los dos renombrados.
+
+**Revisar si** la prueba de apagado encuentra un caso en que el diario no puede decidir (por ejemplo, el archivo apartado ya no está), o si Windows ofrece una forma atómica de sustituir comprobando a la vez.
+
+---
+
+### D-70 — El espacio de los archivos y el coste de gestionarlos, siempre a la vista · Decidido (set I, idea del usuario)
+
+**Problema.** Atmosphere ocupa disco además de los propios archivos: el historial, la papelera, la base de datos con la lista y el registro, y algunos temporales (H-22). Hasta ahora eso solo se veía al abrir el resumen de una carpeta o los ajustes. El usuario quiere saber en todo momento cuánto ocupan sus archivos y cuánto le cuesta que Atmosphere los gestione, que es justo lo que decide si la app le ahorra disco o se lo gasta.
+
+**Opciones.**
+1. Dejarlo en los paneles (V-02-E16, V-13-E04), como estaba.
+2. Mostrarlo siempre, en la barra de estado, con el desglose a un clic, y también por archivo.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-11-28). La barra de estado dice siempre, de la carpeta en la que se está, «archivos 120 GB · gestión 3,4 GB (2,8 %)»; fuera de una carpeta, el total. El desglose separa historial, papelera, lista y registro, y temporales. En una carpeta de otro equipo, lo que ocupa allí y lo que ocupa en este equipo (descargado y gestión). Al seleccionar un archivo, lo que ocupa su historial. Las cifras salen de lo que el índice ya guarda (tamaño de paquetes, archivos enteros y base), así que mantenerlas al día no cuesta nada. Detalle en INTERFAZ V-15-E03, V-02-E05 y V-02-E16, y en ARQ 6.1.
+
+**Lo que cuesta.** El historial de un archivo no es una cifra exacta y única, porque sus versiones comparten trozos entre sí y a veces con otros archivos. Se muestra lo que ocupan sus versiones contando una vez los trozos compartidos entre ellas, y se avisa si hay trozos compartidos con otros archivos (borrar este archivo no liberaría esa parte). Calcularlo exige recorrer sus versiones al seleccionarlo.
+
+**Revisar si** el cálculo por archivo resulta lento con miles de versiones (entonces, guardar el total por archivo en el índice), o si el usuario quiere también "cuánto se liberaría al borrar" como cifra aparte.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1061,3 +1093,5 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-66 | Permisos por perfiles y revisión de cambios opcional | Decidido (set H) | 11 |
 | D-67 | Justificantes con la clave de operación | Decidido (set H, ajusta ARQ 9.2) | 11 |
 | D-68 | Registro del anfitrión que no cuadra: se sincroniza y se avisa | Decidido (set H, revisa D-53) | 11 |
+| D-69 | Sustituir en dos pasos, con el diario de intenciones | Decidido (set I) | 11 |
+| D-70 | Espacio de los archivos y coste de gestión, siempre a la vista | Decidido (set I, idea del usuario) | 11 |

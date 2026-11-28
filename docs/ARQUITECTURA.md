@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Estado** | v0.10 — fase 0 en curso |
-| **Fecha** | 2026-11-14 |
+| **Estado** | v0.11 — fase 0 en su último set (I) |
+| **Fecha** | 2026-11-28 |
 | **Documentos hermanos** | [FASES-DESARROLLO.md](FASES-DESARROLLO.md) · [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) (explicación con ejemplos) · [DECISIONES.md](DECISIONES.md) (el porqué de cada decisión) · [MODELO-DATOS.md](MODELO-DATOS.md) (esquema completo) · [INTERFAZ.md](INTERFAZ.md) (pantallas) · [backlog/](backlog/TABLERO.md) (historias y tablero) · [revisiones/SEGUIMIENTO.md](revisiones/SEGUIMIENTO.md) |
 
 **Cómo revisar este documento.** Cada elemento tiene un identificador estable para poder discutirlo sin ambigüedad:
@@ -54,3 +54,4 @@ La arquitectura está repartida en módulos cortos para poder leer solo lo que h
 | 0.8 | 2026-11-15 | Integrados en el texto los hallazgos que estaban solo aceptados: nodo e iPhone (5.3, 5.4), categorías (6.3), mecánica de la vigilancia (6.5), quitar espacios (6.6), freno y aprobaciones (6.7), archivos grandes (6.12), réplica (7.2), protocolo (7.6), copias locales (8.2), matriz de permisos (9.4). El modelo de datos pasa a MODELO-DATOS.md. Decisiones D-42 a D-46. |
 | 0.9 | 2026-11-15 | Vocabulario de interfaz (D-47), segundo plano e inactividad (6.13), búsqueda (6.14), deshacer (6.15), abrir archivos sin copias (6.16), freno con número configurable (D-44), descubrimiento al emparejar (D-52), registro que no cuadra (D-53), reglas sobre lo existente (D-54). Decisiones D-47 a D-55. |
 | 0.10 | 2026-11-16 | Corrección tras medir el almacén (TT-0.05): la copia anticipada duplicaba los documentos (H-33). Pasa a ser solo para texto; los documentos usan un enlace duro, a prueba (D-58), y conservan las 10 últimas versiones (D-59). Cambian 6.1, 6.3, 6.5 e INV-04. |
+| 0.11 | 2026-11-28 | Set I (TT-0.11 y TT-0.13). Lo aprendido en las pruebas de la fase 0: bloques de 4/16/64 KB, paquetes de 128 MB y zstd 3 (6.1.1, TT-0.05); sustitución atómica en Windows, limpieza de temporales y dos renombrados con el diario de intenciones (6.4, TT-0.03, D-69); vigilancia armada antes del escaneo y diario USN como atajo opcional (6.5, TT-0.04); S-07 corregido. Lo decidido en el set H: identidad fuera del saludo TLS (D-64), carpetas remotas por quién las comparte y aceptadas por el usuario (D-65), permisos por perfiles y revisión de cambios (D-66), justificantes con la clave de operación (D-67), registro que no cuadra sin bloquear la carpeta (D-68), cambio de época solo con punto firmado (P-7), revocación firmada con la identidad (P-8), implicaciones de los permisos (P-19), modo seguro (RP-25). Cambian 7.2, 7.6 y 9.1 a 9.5. Tabla de decisiones completa hasta D-69. |

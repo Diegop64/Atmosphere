@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · El miembro: caché, edición remota, enviados y descarga independiente
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 8. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 8. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ## 8. El miembro
 

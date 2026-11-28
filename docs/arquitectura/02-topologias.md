@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · Topologías: P2P, nodo 24/7 e iPhone
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 5. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 5. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ## 5. Topologías: P2P y nodo 24/7
 

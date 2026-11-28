@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · El anfitrión: viaje en el tiempo, assets, carpetas, análisis y archivos grandes
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 6.8 a 6.16. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 6.8 a 6.16. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ### 6.8 Viaje en el tiempo
 

@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · El anfitrión: disco, almacén de versiones y cola de operaciones
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 6.1 a 6.4. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 6.1 a 6.4. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ## 6. El anfitrión: almacenamiento y versionado
 
@@ -39,9 +39,10 @@ F:\                                    ← volumen del espacio (NTFS o APFS, D-3
   - **Umbral de archivo grande** (50 MB, configurable por espacio): por encima no hay copia anticipada.
 - **Documentos** (categoría binario: Office, PDF, PSD…): **no hay copia anticipada** (`D-58`). Su copia ocuparía el 100 % del archivo (el 50 % en un PSD) y duplicaría la carpeta, que es lo que el proyecto quiere evitar.
   - Tienen versión cuando el cambio se hace **desde la app o llega de otro equipo**: la app guarda el archivo anterior en el historial antes de sustituirlo.
-  - Frente a **cambios hechos en disco**, el historial guarda un **enlace duro** al archivo (no ocupa espacio). Si el programa guarda con un archivo nuevo (Word, Excel), el enlace conserva la versión anterior; si escribe encima, se pierde y se registra (6.5). *A prueba en el set D de la fase 0.*
+  - Frente a **cambios hechos en disco**, el historial guarda un **enlace duro** al archivo (no ocupa espacio). Si el programa guarda con un archivo nuevo (Word, Excel), el enlace conserva la versión anterior; si escribe encima, se pierde y se registra (6.5). *Probado en TT-0.05:* PDF Gear y el Bloc de notas escriben encima (versión perdida, aceptado en `D-58`); Word y Excel documentan guardar con un archivo nuevo, pero no se han podido probar.
   - **Retención (`D-59`):** se conservan las 10 últimas versiones de cada documento (modificable por espacio; 0 = sin límite). Las más antiguas pasan a `storage = none`.
 - Los **assets** no se copian al almacén. Cuando se sustituyen o se borran a través de la app, el archivo entero se mueve a `whole\`, sin trocear ni comprimir, que es lo que permite hacerlo con un renombrado.
+- **Espacio a la vista (`D-70`).** La app muestra siempre, por carpeta y en total, lo que ocupan los archivos y lo que cuesta gestionarlos (historial, papelera, base de datos y temporales). Las cifras salen de lo que el índice ya sabe (tamaño de cada paquete, de cada archivo entero y de la base), se actualizan con cada lote del escritor y no obligan a recorrer el disco. Lo de un archivo concreto (sus versiones, contando una vez los trozos que comparten) se calcula al pedirlo.
 - Cada versión indica **cómo está guardada** (`storage`): `chunks` (bloques), `whole` (archivo entero) o `none` (contenido no conservado). Una versión `none` existe en el historial con su hash, tamaño y fecha, pero no se puede abrir ni restaurar (6.8).
 - **Reserva de espacio libre:** el máximo entre el 5 % del volumen y 10 GB. Si se agota, la app sigue registrando cambios hechos en disco pero ya no puede guardar su copia: lo avisa de forma visible y marca esas versiones como `none` (DUD-32).
 
@@ -52,7 +53,7 @@ Una versión nueva no guarda el archivo entero otra vez: guarda solo lo que camb
 Explicación paso a paso, con ejemplos y comparación con Git: [GUIA-CONCEPTOS.md](../GUIA-CONCEPTOS.md), apartado 2.
 
 1. Cada contenido se corta en **bloques de tamaño variable**, con los cortes decididos por el propio contenido (*content-defined chunking*, FastCDC). Así, insertar una línea al principio de un archivo solo altera el bloque donde cae; los demás quedan idénticos.
-2. Cada bloque se identifica por su hash, se comprime (zstd) y se guarda **una sola vez**, dentro de un **paquete** de 64-256 MB de solo añadir. Guardar millones de bloques como archivos sueltos haría el almacén lento y muy pesado en NTFS (ESC-04). El índice (qué bloque está en qué paquete y en qué posición) vive en `space.sqlite`.
+2. Cada bloque se identifica por su hash, se comprime (zstd) y se guarda **una sola vez**, dentro de un **paquete** de 128 MB de solo añadir (TT-0.05). Guardar millones de bloques como archivos sueltos haría el almacén lento y muy pesado en NTFS (ESC-04). El índice (qué bloque está en qué paquete y en qué posición) vive en `space.sqlite`.
 3. Una versión es una lista ordenada de hashes de bloque (su *manifiesto*), más el hash del archivo completo.
 4. Para recuperar una versión se leen sus bloques en orden y se comprueba el hash completo.
 
@@ -68,7 +69,7 @@ Por qué bloques y no "parches" encadenados de una versión a la siguiente:
 | Tipo | Ahorro entre versiones |
 |---|---|
 | Texto, código, CSV, JSON, formatos sin comprimir (PSD, volcados, imágenes de disco) | Alto: solo se guarda lo que cambió |
-| Office (`.docx`, `.xlsx`, `.pptx`), PDF comprimido, `.zip` | **Bajo.** Por dentro están comprimidos, y un cambio pequeño altera casi todos los bytes del archivo. Cada versión ocupa cerca de su tamaño completo. Le pasa igual a Git. |
+| Office (`.docx`, `.xlsx`, `.pptx`), PDF comprimido, `.zip` | **Bajo en general.** Por dentro están comprimidos, y un cambio pequeño altera casi todos los bytes del archivo. Le pasa igual a Git. **Excepción medida (TT-0.05):** cuando el mismo programa guarda dos veces, las partes del zip que no cambian salen iguales y una versión de Word o PowerPoint ocupa el 2-9 % (Excel, la mitad). Falta confirmarlo con documentos guardados por Office de verdad. |
 | Fotos, vídeo, audio | Ninguno; por eso no se versionan |
 
 Para los formatos de Office existe una mejora posible (descomprimirlos antes de trocearlos), recogida en la sección 15.
@@ -77,10 +78,12 @@ Este mecanismo no afecta a ver diferencias: el diff de texto se calcula al momen
 
 **Reglas del almacén:**
 
-- Tamaños de bloque propuestos: mínimo 16 KB, medio 64 KB, máximo 256 KB (a confirmar midiendo en la fase 0).
+- **Tamaños de bloque (fijados en TT-0.05 y TT-0.11):** mínimo 4 KB, medio 16 KB, máximo 64 KB por debajo del umbral de archivo grande; media de 1 MiB por encima. Con 16 KB las versiones ocupan entre la mitad y la cuarta parte que con 64 KB, a la misma velocidad, a cambio de un índice del 1,2 % del contenido. **zstd nivel 3**, y sin comprimir si no ahorra un 5 %.
+- Los parámetros (tamaños de bloque y de paquete, nivel de zstd) se fijan al crear el almacén y no cambian: el tamaño máximo de bloque es también el límite de descompresión (SEC-31).
 - Todo bloque se verifica contra su hash al escribirlo y al leerlo. Si llega de otro equipo, antes de escribirlo.
 - La descompresión tiene siempre un límite de salida igual al tamaño máximo de bloque.
-- Los bloques se escriben antes y fuera de la transacción, con un único `fsync` por lote. Tras un apagado, el paquete abierto se recorta al último punto confirmado.
+- Los bloques se escriben antes y fuera de la transacción, con un único `fsync` por lote. Tras un apagado, el paquete abierto se recorta al último punto confirmado; si un paquete mide menos de lo confirmado, se dice, no se tapa. Al abrir, los paquetes sin sellar, salvo el último, se sellan (TT-0.05, hallazgo 2).
+- Cada registro del paquete lleva también la huella de su bloque: permite detectar un índice que apunta al registro equivocado y rehacer el índice entero leyendo los paquetes si `space.sqlite` se perdiera (6.8).
 - No hay contador de referencias por bloque. El texto no se purga; para la purga de versiones de documentos (`D-59`) se decide en la fase 1 si esas versiones se guardan como archivo entero en `whole\` (purgar es borrar un archivo) o como bloques, calculando qué bloques siguen vivos recorriendo los manifiestos (ESC-07).
 
 ### 6.2 Identidad de un archivo
@@ -142,6 +145,8 @@ Todas las operaciones de un espacio pasan por una cola con **un único escritor*
 3. El contenido nuevo se trocea y se guardan en el almacén solo los bloques que no existían (6.1.1). La versión anterior ya está allí desde que se creó.
 4. El contenido nuevo se coloca en la ruta real con un renombrado atómico.
 
+**Cómo es el renombrado atómico en Windows (TT-0.03).** El temporal se escribe en **la misma carpeta** que el destino (y por tanto en el mismo volumen), con un nombre `.<nombre>.atm-sust-<proceso>-<n>.tmp` que el reconciliador excluye; se fuerza a disco (`FlushFileBuffers`) y se renombra sobre el destino con `SetFileInformationByHandle(FileRenameInfoEx)`, `REPLACE_IF_EXISTS` y semántica POSIX (si el sistema de archivos no la admite, `FileRenameInfo`). Con semántica POSIX, quien tiene el archivo abierto permitiendo borrarlo (visores, el Explorador, el antivirus) no impide sustituirlo y sigue viendo lo antiguo; Word, que no lo permite, da "en uso" (código 32). Probado con 500 muertes del proceso a mitad: siempre queda una versión completa. **Al arrancar se borran los temporales `*.atm-sust-*.tmp`** que hayan quedado en la carpeta compartida. En Windows la sustitución tarda unos 3 ms de media, con picos de 200 ms (probablemente el antivirus): por eso el temporal se escribe antes y fuera de la fase corta (6.4.1).
+
 Los assets siguen el camino de 6.9.
 
 En Windows, un archivo abierto por otro programa puede impedir el paso 4. La operación se aparca, se reintenta con espera creciente y, si persiste, queda como "bloqueada por archivo en uso", visible en la interfaz (`H-14`). **La cola no se detiene** por ello.
@@ -152,12 +157,14 @@ En Windows, un archivo abierto por otro programa puede impedir el paso 4. La ope
 2. Si no coinciden, primero se registra ese cambio como versión de origen `disco` y la propuesta se evalúa contra ella (normalmente acaba en conflicto).
 3. El archivo actual se aparta con un renombrado, se comprueba que es el que se esperaba y solo entonces se coloca el nuevo. Así no queda hueco entre comprobar y sustituir.
 
+**Dos renombrados, con el diario de intenciones (`D-69`).** Apartar y colocar son dos pasos: si el proceso muere entre ellos, la ruta queda vacía un momento. Por eso el diario de intenciones (paso 5) anota el apartado antes de hacerlo, y al arrancar, **antes del escaneo inicial**, cada intención abierta se cierra: si el nuevo ya está colocado, se termina; si no, el archivo apartado vuelve a su sitio. Así el reconciliador nunca ve ese hueco como un borrado. Se prueba en la prueba de apagado de la fase 1 (`H-15`). Un solo renombrado (TT-0.03) no tiene ese hueco, pero deja un instante entre comprobar y sustituir en el que otro programa podría escribir: es lo que `DUD-38` quiere evitar.
+
 #### 6.4.1 Rendimiento de la cola (ESC-01, ESC-03)
 
 Con un escritor que hace tres escrituras forzadas a disco y una firma por operación, descomprimir un zip de 50 000 archivos tardaría de minutos a casi una hora. Reglas para evitarlo:
 
 - **Las operaciones de origen `disco` no usan diario de intenciones**: el disco ya cambió; si el proceso muere, el siguiente escaneo lo detecta otra vez.
-- **Lotes:** el reconciliador entrega grupos (hasta 500 cambios o 200 ms) y el escritor los aplica en **una** transacción.
+- **Lotes:** el reconciliador entrega grupos (hasta 500 cambios o 200 ms) y el escritor los aplica en **una** transacción. Medido en TT-0.11 con la tormenta de 50 000 archivos: ver la tabla de límites de FASES-DESARROLLO.md.
 - **Fase corta:** el escritor solo comprueba, renombra y confirma (objetivo: menos de 50 ms por operación). Todo lo largo (recibir, calcular el hash mientras se recibe, trocear, comprimir, escribir bloques) ocurre antes y en paralelo.
 - **Orden por archivo, no global:** las operaciones sobre un mismo archivo (o sobre una carpeta y sus descendientes en movimientos) esperan su turno; las demás no.
 - **Prioridades:** interfaz local, después propuestas de miembros, después cambios detectados en disco.

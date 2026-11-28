@@ -19,6 +19,11 @@ use rusqlite::Connection;
 
 pub use migrate::{migrate, schema_version, Migration};
 
+/// El mismo `rusqlite` con el que se abren las bases, para que los tests de otros módulos
+/// (por ejemplo, la tormenta de TT-0.11 en `platform`) trabajen con ellas sin depender de él
+/// por su cuenta.
+pub use rusqlite;
+
 /// Clase de base de datos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DbKind {

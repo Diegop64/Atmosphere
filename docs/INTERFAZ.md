@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Estado** | v0.2 — alineada con la arquitectura v0.9 |
-| **Fecha** | 2026-11-15 |
-| **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.9 · [backlog](backlog/README.md) (cada historia cita sus pantallas y avisos) |
+| **Estado** | v0.3 — alineada con la arquitectura v0.11 |
+| **Fecha** | 2026-11-28 |
+| **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 · [backlog](backlog/README.md) (cada historia cita sus pantallas y avisos) |
 | **Documentos hermanos** | [ARQUITECTURA.md](ARQUITECTURA.md) (manda) · [FASES-DESARROLLO.md](FASES-DESARROLLO.md) · [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) · [DECISIONES.md](DECISIONES.md) |
 
 **Qué es.** La estructura, el contenido, los estados y el comportamiento de la interfaz de Atmosphere. No define estilo visual (colores exactos, tipografías, iconografía concreta): solo qué hay, dónde, qué dice y qué pasa al usarlo. Si algo de aquí contradice la arquitectura, manda la arquitectura y el conflicto va a la sección 9.
@@ -67,6 +67,7 @@ Regla: en la interfaz se usa siempre la columna central. Si una palabra no está
 | Catálogo / réplica | «la lista de archivos» | No se nombra salvo al ponerse al día: «Actualizando la lista…». |
 | Versión | **versión** (v1, v2…) | |
 | Almacén (vault), paquetes, bloques | **historial** | Espacio ocupado: «Historial: 2,3 GB». |
+| Todo lo que ocupa gestionar una carpeta (historial, papelera, base de datos, temporales) | **gestión** («espacio de gestión») | Siempre junto al de los archivos (`D-70`): «archivos 120 GB · gestión 3,4 GB». |
 | Copia anticipada de la versión actual | «protegido frente a cambios hechos fuera de Atmosphere» | |
 | Categoría texto | **Texto** — «historial completo, con diferencias línea a línea» | |
 | Categoría binario | **Documento** — «se guardan las 10 últimas versiones, sin comparar el contenido» | El número sale de la configuración (D-59). |
@@ -115,7 +116,11 @@ Regla: en la interfaz se usa siempre la columna central. Si una palabra no está
 | Log del espacio / del dispositivo | **Actividad** de la carpeta / **Actividad** de este equipo | |
 | Verificación del log | **Comprobar el registro** | |
 | Punto de control, justificante | «confirmado por `<alias>`» | Solo como marca en la actividad. |
-| Testigo (detección de reescritura) | «el registro de `<alias>` no coincide con lo que este equipo vio» | |
+| Testigo (detección de reescritura) | «el historial de `<carpeta>` en `<alias>` ha cambiado» | `D-68`: no bloquea la carpeta; avisa y guarda la prueba. |
+| Aceptar una carpeta remota (`D-65`) | «`<alias>` quiere compartir contigo `<carpeta>`» · **Aceptar** | `<alias>` es siempre el nombre que puso el usuario al emparejar, nunca el que declara el otro equipo. |
+| Modo seguro (RP-25) | **modo seguro** | «Este equipo no se conecta con ningún otro hasta que lo revises». |
+| Emparejamiento a medias o par que ya no reconoce a este equipo | «`<alias>` no reconoce a este equipo» | Desde fuera no se distingue si se cortó el emparejamiento o si `<alias>` te quitó. |
+| Desfase de reloj | «la hora de este equipo o de `<alias>` está mal» | |
 | Emparejar | **emparejar** | Palabra conocida por Bluetooth. |
 | Código de emparejamiento | **código** de 8 cifras | |
 | Revocar | **Revocar acceso** | |
@@ -128,7 +133,9 @@ Regla: en la interfaz se usa siempre la columna central. Si una palabra no está
 | Modo P2P | **Entre mis equipos** | |
 | Modo con nodo 24/7 | **Con un equipo siempre encendido** (Próximamente) | |
 | Espejo / buzón | No se muestran hasta la fase 6 | |
-| Permisos `ver`, `leer`, `escribir`, `organizar`, `borrar`, `restaurar`, `auditar` | **Ver la lista**, **Abrir y descargar**, **Añadir y modificar**, **Renombrar y mover**, **Enviar a la papelera**, **Restaurar**, **Ver toda la actividad** | Perfiles rápidos en V-07: «Solo ver», «Lectura», «Edición», «Todo». |
+| Permisos `ver`, `leer`, `escribir`, `organizar`, `borrar`, `restaurar`, `auditar` | **Ver la lista**, **Abrir y descargar**, **Añadir y modificar**, **Renombrar y mover**, **Enviar a la papelera**, **Restaurar**, **Ver toda la actividad** | Solo se ven en «Avanzado» de V-07-E16. Lo normal son los perfiles (`D-66`). |
+| Perfiles de permisos (`D-66`) | **Solo ver** · **Leer y descargar** (por defecto) · **Añadir y modificar** · **Editar** · **Control total**; «Personalizado» si no coincide con ninguno | Cada perfil incluye al anterior. «Ver toda la actividad» es una casilla aparte. |
+| Revisión de cambios (`D-66`) | **Aplicar sus cambios sin revisar** (por defecto) / **Revisar sus cambios antes de aplicarlos** | En el otro equipo: «`<alias>` revisa tus cambios antes de aplicarlos». |
 | Nombre no portable | «nombre no válido en otros equipos» | |
 | Bloqueado por archivo en uso | **En uso por otro programa** | |
 
@@ -315,7 +322,7 @@ Las acciones para las que falta permiso (carpetas de otros equipos) **no se ocul
 | V-01-E01 | Sección «En este equipo» | Lista de las carpetas compartidas que guarda este equipo, en el orden en que se crearon (reordenables arrastrando). Cada una se expande para mostrar su árbol de subcarpetas. | 1 |
 | V-01-E02 | Entrada de carpeta compartida | Nombre + indicador de estado de la carpeta (sección 4.2) con texto corto a la derecha: «✓», «Preparando 45 %», «En pausa», «Disco no encontrado»… En las de otros equipos, además el contador de cambios por entregar («3 pend.»). | 1 |
 | V-01-E03 | Botón «Añadir carpeta compartida…» | Abre V-06. | 1 |
-| V-01-E04 | Sección «En otros equipos» | Agrupada por equipo: cabecera con el nombre del equipo y su estado (sección 4.3), y debajo las carpetas que comparte con este equipo. En la fase 1-2 muestra una sola línea atenuada: «Cuando otro equipo comparta una carpeta contigo, aparecerá aquí.» (fase 1 añade «Próximamente»). | 3 (hueco desde 1) |
+| V-01-E04 | Sección «En otros equipos» | Agrupada por equipo: cabecera con el nombre del equipo y su estado (sección 4.3), y debajo las carpetas que comparte con este equipo. En la fase 1-2 muestra una sola línea atenuada: «Cuando otro equipo comparta una carpeta contigo, aparecerá aquí.» (fase 1 añade «Próximamente»). Una carpeta que un equipo te ofrece y aún no has aceptado aparece en su grupo, atenuada, como «`<nombre>` · Te la ofrece» con **Aceptar…** (A-42): hasta aceptarla no se sincroniza nada (`D-65`). Si la rechazas desaparece, y solo vuelve si `<alias>` cambia algo de ella. | 3 (hueco desde 1) |
 | V-01-E05 | Sección «Bandejas» | **Pendientes** (contador de cambios no aplicados, fase 4), **Aprobaciones** (contador de cosas que esperan tu decisión, fase 1), **Tareas y transferencias** (contador de tareas en curso, fase 1). Un contador a cero no se muestra; uno con algo que requiere acción va resaltado (con forma distinta, no solo color). | 1 (Pendientes: hueco hasta 4) |
 | V-01-E06 | Sección «Registro» | **Actividad** (V-05) y **Papelera** (V-04). | 1 |
 | V-01-E07 | Pie de la barra lateral | **Equipos** (V-08; hueco deshabilitado en la fase 1) y **Ajustes y estado** (V-13), este con un indicador si hay algún aviso de salud pendiente. | 1 |
@@ -406,7 +413,7 @@ Las acciones para las que falta permiso (carpetas de otros equipos) **no se ocul
 | V-02-E02 | Botones principales | Dos o tres según la tabla 2.3. | 1 |
 | V-02-E03 | «Más acciones ▾» | Resto de acciones según 2.3. | 1 |
 | V-02-E04 | Pestañas | **Detalles**, **Versiones**, **Actividad**. La pestaña elegida se mantiene al cambiar de selección. | 1 |
-| V-02-E05 | Bloque de detalles de archivo | Tamaño · Modificado · Último cambio (origen y equipo: «fuera de Atmosphere», «desde Atmosphere», «desde PC-Salón») · Versión actual («v7 de 7») · Tipo (Texto / Documento / Multimedia o comprimido) · si procede, «El contenido no coincide con la extensión: se trata como documento». | 1 |
+| V-02-E05 | Bloque de detalles de archivo | Tamaño · Modificado · Último cambio (origen y equipo: «fuera de Atmosphere», «desde Atmosphere», «desde PC-Salón») · Versión actual («v7 de 7») · Tipo (Texto / Documento / Multimedia o comprimido) · si procede, «El contenido no coincide con la extensión: se trata como documento». Y el espacio (`D-70`): **Tamaño** (lo que ocupa el archivo en el disco) y **Su historial** («1,1 MB en 12 versiones»), contando una vez los trozos que comparten sus versiones; si además comparte trozos con otros archivos, «una parte se comparte con otros archivos». Multimedia: «Sin historial: no ocupa nada más». Se calcula al seleccionarlo. | 1 |
 | V-02-E06 | Bloque «Cómo se protege» | Una frase según el caso: **Texto o documento bajo el umbral**: «Historial completo. También se guardan los cambios hechos fuera de Atmosphere.» (texto añade «con diferencias línea a línea»). **Archivo grande**: «Archivo grande (más de 50 MB). Sus versiones se guardan si lo cambias desde Atmosphere. Si lo cambias directamente en el Explorador, la versión anterior no se puede recuperar.» **Multimedia**: «Sin historial de versiones. Si lo sustituyes desde Atmosphere, el anterior va a la papelera. Si lo sobrescribes o lo borras en el Explorador, no se puede recuperar desde Atmosphere.» **Regla «Sin historial»**: «Sin historial por la regla `<patrón>`.» **Preparando**: «Todavía se está preparando su historial. Hasta que termine, un cambio hecho fuera de Atmosphere no se podría deshacer.» | 1 |
 | V-02-E07 | Interruptor «Protegido» | Marca o desmarca. Si la protección viene de una carpeta superior: interruptor activo y bloqueado, con «Protegido por la carpeta `x`». Debajo, una línea de ayuda: «Otros equipos necesitarán tu aprobación para borrarlo o sustituirlo.» En la fase 1 se añade: «(Se notará cuando compartas esta carpeta.)». En archivos de otro equipo es solo lectura. | 1 |
 | V-02-E08 | Bloque «Disponibilidad» | Solo en archivos de otro equipo: estado («Solo en PC-Salón», «Descargado, al día», «Descargado, desactualizado»), casilla **Disponible sin conexión**, «Ocupa en este equipo: 12 KB», botón **Quitar de este equipo**. | 3 |
@@ -416,8 +423,8 @@ Las acciones para las que falta permiso (carpetas de otros equipos) **no se ocul
 | V-02-E12 | Pestaña «Actividad» | Las últimas 10 entradas de la actividad de ese elemento, y **Ver toda** (V-05 filtrada por el elemento). | 1 |
 | V-02-E13 | Resumen de carpeta | Para una subcarpeta: nº de archivos y carpetas dentro, tamaño total (se calcula al seleccionarla: «Calculando…»), protegida o no. | 1 |
 | V-02-E14 | Resumen de carpeta compartida | Sin selección en la raíz, o al seleccionar la carpeta compartida en la barra lateral: Guardada en (Este equipo / alias) · Ubicación en el disco (con **Mostrar en el Explorador**) · Archivos y carpetas · Estado (sección 4.2) · Último cambio (fecha y nº de cambio) · Reglas activas (n, enlace a V-07) · Freno de seguridad (Activado). | 1 |
-| V-02-E15 | Bloque «Compartida con» | Lista de equipos con acceso, con sus permisos resumidos («Edición») y si están al día: «Al día» o «Va por detrás: 37 cambios (visto por última vez ayer 22:10)». En la fase 1-2: «Aún no la compartes con ningún equipo.» con el botón **Compartir con…** deshabilitado por fase. | 3 (hueco desde 1) |
-| V-02-E16 | Bloque «Espacio ocupado» | En el resumen de carpeta compartida: Archivos · Historial · Papelera · Total, con la nota «El historial vive en el mismo disco (F:)». Para una carpeta de otro equipo: «Descargado en este equipo: 1,2 GB». | 1 |
+| V-02-E15 | Bloque «Compartida con» | Lista de equipos con acceso, con su perfil («Editar»; si revisas sus cambios, «Editar · revisas sus cambios») y si están al día: «Al día» o «Va por detrás: 37 cambios (visto por última vez ayer 22:10)». En la fase 1-2: «Aún no la compartes con ningún equipo.» con el botón **Compartir con…** deshabilitado por fase. | 3 (hueco desde 1) |
+| V-02-E16 | Bloque «Espacio ocupado» (`D-70`) | En el resumen de carpeta compartida, dos cifras y su desglose: **Archivos** (lo que ocupan los archivos actuales en el disco) y **Gestión** (lo que cuesta gestionarlos, con el porcentaje sobre los archivos): Historial (versiones guardadas) · Papelera · Lista y registro (la base de datos) · Temporales en curso; y **Total**. Nota: «Todo vive en el mismo disco (F:)». Para una carpeta de otro equipo: «En PC-Salón: 120 GB · Descargado en este equipo: 1,2 GB · Gestión en este equipo: 30 MB (lista, cambios enviados)». | 1 |
 | V-02-E17 | Resumen de selección múltiple | «5 elementos · 34 MB» y las acciones comunes. | 1 |
 | V-02-E18 | Aviso contextual | Una caja de aviso, sobre el bloque de detalles, cuando el elemento está en un estado que requiere atención: en uso, nombre no válido (con **Renombrar a "x"**), contenido no conservado, copia en conflicto (con **Comparar**). | 1 |
 
@@ -756,12 +763,13 @@ V-07.b
 | V-07-E12 | Agrupar guardados automáticos | Interruptor (activado) y la frase: «Si un programa guarda el mismo archivo muchas veces seguidas, se conserva una versión cada 10 minutos como máximo. Lo que cambias desde Atmosphere siempre crea versión.» | 1 |
 | V-07-E13 | Freno de seguridad | Estado («Activado») y su regla en palabras: «Se activa si se borran o modifican más de `n` elementos en `t` minutos» (valores de `D-08`, ver `PA-06`). Sin interruptor para apagarlo (viene activado por diseño, 9.1). | 1 |
 | V-07-E14 | Elementos protegidos | Lista de entradas protegidas en esta carpeta (ruta, desde cuándo) con **Quitar protección** e **Ir**. | 1 |
-| V-07-E15 | Lista de equipos con acceso | Por equipo: nombre, perfil de permisos, estado («Al día» / «Va por detrás: `n` cambios»), última conexión. | 3 |
-| V-07-E16 | Permisos | Al editar un equipo: perfiles rápidos (**Solo ver**, **Lectura**, **Edición**, **Todo**) y las siete casillas de 1.2 con una línea de explicación cada una. Las casillas de la fase 4 están deshabilitadas por fase en la 3. Guardar pide A-09. | 3 |
+| V-07-E15 | Lista de equipos con acceso | Por equipo: nombre, perfil, revisión de cambios si está activada, estado («Esperando a que acepte» / «Al día» / «Va por detrás: `n` cambios»), última conexión. | 3 |
+| V-07-E16 | Permisos (`D-66`) | Al editar un equipo, cinco opciones, cada una con una frase de lo que permite: **Solo ver** («ve nombres, tamaños y fechas; no puede abrir nada»), **Leer y descargar** (por defecto; «además puede abrir, descargar y ver versiones anteriores»), **Añadir y modificar** («además puede crear archivos y carpetas y cambiar los que hay»), **Editar** («además puede renombrar y mover»), **Control total** («además puede enviar a la papelera y restaurar»). Debajo, la casilla **Ver toda la actividad** (desactivada; solo se puede marcar si el perfil permite abrir). **Avanzado ▸** despliega los siete permisos sueltos; una combinación que no es ningún perfil se muestra como «Personalizado». Los perfiles con escritura están deshabilitados por fase en la 3. Guardar pide A-09. | 3 (escritura: 4) |
+| V-07-E22 | Revisión de cambios (`D-66`) | Solo con un perfil que permita cambiar algo. Dos opciones: **Aplicar sus cambios sin revisar** (por defecto) y **Revisar sus cambios antes de aplicarlos** («cada cambio que haga esperará tu aprobación en Aprobaciones»). Las carpetas y archivos **protegidos** piden aprobación con cualquiera de las dos. Guardar pide A-09. | 4 |
 | V-07-E17 | Límites | **Límite de espacio** (desactivado por defecto) y **Límite de cambios por minuto** (desactivado por defecto), por equipo. | 4 |
-| V-07-E18 | «Compartir con…» | Lista de equipos emparejados que aún no tienen acceso; elegir uno abre E16 con el perfil «Lectura» preseleccionado. Pide A-09. | 3 |
+| V-07-E18 | «Compartir con…» | Lista de equipos emparejados que aún no tienen acceso; elegir uno abre E16 con el perfil «Leer y descargar» preseleccionado. Pide A-09. El otro equipo tiene que aceptar la carpeta (A-42): hasta entonces aparece en E15 como «Esperando a que acepte». | 3 |
 | V-07-E19 | «Quitar acceso» | Por equipo. Pide A-09. El equipo deja de recibir la lista al momento. | 3 |
-| V-07-E20 | Mis permisos (V-07.e) | Lo que este equipo puede hacer en la carpeta de otro equipo, en palabras, solo lectura: «Puedes ver, abrir, añadir y modificar. No puedes enviar a la papelera.» | 3 |
+| V-07-E20 | Mis permisos (V-07.e) | Lo que este equipo puede hacer en la carpeta de otro equipo, con el nombre del perfil y en palabras, solo lectura: «Añadir y modificar: puedes ver, abrir, añadir y modificar. No puedes enviar a la papelera.» Si el otro equipo revisa tus cambios: «PC-Salón revisa tus cambios antes de aplicarlos.» (fase 4). | 3 |
 | V-07-E21 | Esta carpeta en este equipo (V-07.e) | Espacio que ocupa lo descargado, **Disponible sin conexión: toda la carpeta**, **Liberar espacio** (quita lo descargado que no está fijado ni tiene cambios por entregar). | 3 |
 
 **Acciones.**
@@ -772,7 +780,8 @@ V-07.b
 | Cambiar el umbral a 10 MB | E11 actualiza «Ahora hay `n` archivos por encima»; los archivos afectados muestran «Archivo grande» en la columna Estado. |
 | Desactivar «Agrupar guardados» | Desde ese momento, cada guardado de un programa crea versión (comprobable con F-02). |
 | Quitar protección de un elemento | Desaparece de E14 y del estado de la fila. |
-| Compartir con un equipo (fase 3) | Tras A-09, el equipo aparece en E15 con «Poniéndose al día…» y luego «Al día»; en el otro equipo la carpeta aparece en V-01-E04. |
+| Compartir con un equipo (fase 3) | Tras A-09, el equipo aparece en E15 con «Esperando a que acepte»; en el otro equipo aparece A-42. Cuando acepta: «Poniéndose al día…» y luego «Al día», y la carpeta aparece en su V-01-E04. |
+| Cambiar el perfil o la revisión de cambios | Tras A-09, se aplica al momento; el otro equipo recibe A-46 y su V-07-E20 cambia. |
 
 **Estados.**
 
@@ -848,7 +857,8 @@ V-08.b (en el equipo que muestra el código)        V-08.b (en el equipo que lo 
 | V-08-E13 | Redes de casa (V-08.c) | Lista de redes conocidas: nombre, perfil de Windows (Privada/Pública), puerta de enlace, interruptor **Es mi casa**. Texto: «Atmosphere solo se anuncia y acepta conexiones en redes de casa.» Activar en una red con perfil Público: «Windows trata esta red como pública. Cámbiala a privada en Configuración de Windows.» | 2 |
 | V-08-E14 | Diagnóstico (V-08.d) | Lista de comprobaciones con ✓/(!): red marcada como casa; perfil de red privado; Atmosphere permitido en el Firewall de Windows; descubrimiento en la red local funcionando; el otro equipo responde en su última dirección conocida. Cada fallo con su arreglo en una frase y botón cuando se puede («Abrir Firewall de Windows»). | 2 |
 | V-08-E15 | Sustituir (V-08.e) | «El equipo nuevo»: lista de equipos emparejados recientes; «sustituye a»: lista de los demás. Texto: «El equipo nuevo heredará el nombre y los permisos de `<antiguo>`, y `<antiguo>` quedará revocado. Lo que `<antiguo>` tuviera por entregar se perdió con la reinstalación.» **Sustituir** (A-24, pide A-09). | 2 |
-| V-08-E16 | Avisos de revocación (V-08.f) | Equipos en suspenso: «`<A>` ha revocado a `<B>` el `<fecha>`. Mientras decides, `<B>` no recibe nada de este equipo.» **Revocar también** (A-09) / **Mantener a `<B>`**. | 2 |
+| V-08-E16 | Avisos de revocación (V-08.f) | Equipos en suspenso: «`<A>` ha revocado a `<B>` el `<fecha>`. Mientras decides, `<B>` no recibe nada de este equipo.» **Revocar también** (A-09) / **Mantener a `<B>`** (A-09). Solo se atienden avisos de equipos emparejados con este. Si `<A>` vuelve a emparejar a `<B>`, el aviso se anula: «`<A>` ha vuelto a emparejar a `<B>`; ya no está en suspenso» (si ya lo habías revocado, no se deshace). | 2 |
+| V-08-E18 | Modo seguro (RP-25) | Al arrancar en modo seguro (A-43): lista de equipos y permisos cuyo registro firmado no es el último que este equipo confirmó, con lo que dice ahora y lo último confirmado. Por cada uno, **Confirmar el último** o **Revocar**; las dos piden A-09. Cuando no queda ninguno, el equipo sale del modo seguro. El detalle se cierra en la fase 2. | 2 |
 | V-08-E17 | Papeles del equipo | En el detalle de un equipo: «Guarda carpetas», «Accede a carpetas», y en la fase 6 «Espejo de…», «Buzón para…». | 6 (hueco) |
 
 **Acciones.**
@@ -862,6 +872,8 @@ V-08.b (en el equipo que muestra el código)        V-08.b (en el equipo que lo 
 | Sustituir | El equipo nuevo toma el nombre del antiguo y sus permisos en V-07-E15; el antiguo aparece como «Revocado (sustituido por…)». |
 | Marcar una red como casa | La franja E06 pasa a «Red de casa ✓» y los equipos emparejados pasan de «En otra red» a «Conectado» o «No visible». |
 | Cambiar el nombre de un equipo | El nombre nuevo aparece en la barra lateral, la actividad y los nombres de las copias en conflicto futuras. Solo en este equipo. |
+| Conectar con un equipo que no te reconoce | El equipo pasa a EQ-08 y aparece A-44. |
+| Conectar con la hora desajustada más de 10 min | El equipo pasa a EQ-09 y aparece A-45. |
 
 **Estados.**
 
@@ -1153,7 +1165,7 @@ V-13.a
 | V-13-E01 | Resumen de estado | «Todo bien» o «`n` cosas necesitan tu atención», con la lista enlazada. Es lo que alimenta el indicador del pie de la barra lateral (V-01-E07). | 1 |
 | V-13-E02 | Cifrado del disco | Por volumen: el del sistema y cada uno que aloje una carpeta compartida, con las carpetas que contiene. ✓ activado / (!) sin cifrar con **Cómo activarlo** (abre la ayuda de BitLocker de Windows) / «No se puede comprobar». | 5 (ver `PA-03`) |
 | V-13-E03 | Espacio libre | Por volumen con carpetas compartidas: libre, reservado, y estado (A-11 si se agota la reserva). | 1 |
-| V-13-E04 | Espacio por carpeta compartida | Archivos · Historial · Papelera, por carpeta (`H-22`). | 1 |
+| V-13-E04 | Espacio por carpeta compartida | Por carpeta, y en total: Archivos · Gestión (Historial · Papelera · Lista y registro), con el mismo desglose que V-02-E16 (`H-22`, `D-70`). | 1 |
 | V-13-E05 | Registro | Última comprobación y resultado; **Comprobar ahora** (igual que V-05-E06, para todas las carpetas). | 1 |
 | V-13-E06 | Integridad del historial | Última comprobación completa (recalcular huellas del historial y del disco), resultado, **Comprobar ahora**, y frecuencia automática. | 5 |
 | V-13-E07 | Copias de seguridad | Guía: «Atmosphere no protege de que se rompa el disco. Haz copias de F:\Proyectos y F:\.atmosphere en otro disco.» y la comprobación de la fase 5. Desde la fase 1 se muestra la frase de aviso, sin comprobación. | 1 (texto) / 5 |
@@ -1260,7 +1272,7 @@ V-14.a
 |---|---|---|---|
 | V-15-E01 | Barra de menús | Tabla 2.2. | 1 |
 | V-15-E02 | Indicadores globales | En la barra superior, a la derecha, botones con texto corto e icono: **Pendientes `n`** (fase 4), **Aprobaciones `n`**, **Tareas `n`** (con un anillo de progreso si hay una en curso), **Red** (estado: «Desactivada» en la fase 1 con el texto al pasar el ratón «Atmosphere aún no se conecta a otros equipos»; desde la 2: «Red de casa · 2 equipos conectados», «No es una red de casa», «Sin red»). Cada uno abre su vista. | 1 |
-| V-15-E03 | Barra de estado | De izquierda a derecha: la tarea en curso más importante con su progreso («Preparando "Fotos": 45 %»), recuento de la lista («4 elementos, 1 seleccionado»), espacio libre del disco de la carpeta actual, estado de red. En V-14, añade «Viendo el `<fecha>`». | 1 |
+| V-15-E03 | Barra de estado | De izquierda a derecha: la tarea en curso más importante con su progreso («Preparando "Fotos": 45 %»), recuento de la lista («4 elementos, 1 seleccionado»), **espacio de la carpeta actual** (`D-70`), espacio libre del disco de la carpeta actual, estado de red. El espacio se ve **siempre**: «Proyectos: archivos 120 GB · gestión 3,4 GB (2,8 %)», o, fuera de una carpeta, el total de todas las de este equipo; en una carpeta de otro equipo, «En PC-Salón: 120 GB · en este equipo: 1,2 GB descargados + 30 MB de gestión». Se actualiza con cada cambio, sin recorrer el disco. Clic: el desglose de V-02-E16. En V-14, añade «Viendo el `<fecha>`». | 1 |
 | V-15-E04 | Franja de aviso global | Bajo la barra de menús, solo cuando hay un aviso de nivel de app: disco sin cifrar (A-10), reserva agotada (A-11), disco de una carpeta no encontrado (A-17), actualización disponible (A-37), registro no coincide (A-30). Uno a la vez, el más grave; si hay más: «y `n` avisos más» enlazando a V-13. Con **Cerrar** si el aviso lo permite (vuelve en la siguiente sesión mientras siga la causa). | 1 |
 | V-15-E05 | Notificaciones emergentes | Abajo a la derecha de la ventana, 6 s, apiladas como máximo tres: confirmación de acciones con **Deshacer** («Enviado a la papelera · Deshacer»), y avisos informativos («Nueva versión de informe.md»). No se usan para nada que requiera decidir. Se repiten en la actividad. | 1 |
 | V-15-E06 | Menú contextual | Tabla 2.4. | 1 |
@@ -1333,6 +1345,9 @@ Se muestran en la barra lateral (V-01-E02, texto corto), en la franja de la carp
 | EE-14 | **`n` por entregar** | Flecha hacia arriba con número | Aviso | Carpeta de otro equipo con cambios en Pendientes. | 4 |
 | EE-15 | **En pausa en `<alias>`** | Dos barras verticales | Aviso | El equipo que la guarda la ha congelado; tus cambios esperan. | 4 |
 | EE-16 | **Ya no tienes acceso** | Candado cerrado | Atenuado | El otro equipo te quitó el acceso; la entrada desaparece de la barra lateral al cerrar la vista. | 3 |
+| EE-17 | **Te la ofrece `<alias>`** | Carpeta con signo «+» | Informativo | Carpeta de otro equipo aún sin aceptar (A-42, `D-65`). | 3 |
+| EE-18 | **El historial ha cambiado** | Dos hojas con una diferencia marcada | Aviso | El registro de `<alias>` no continúa el que este equipo vio (`D-68`). La carpeta sigue funcionando; el estado dura hasta que se mira «Ver qué cambió» (A-30). | 3 |
+| EE-19 | **`<alias>` revisa tus cambios** | Reloj con escudo | Informativo | El otro equipo tiene activada la revisión de tus cambios (`D-66`). Solo en el panel y en la franja, no en la barra lateral. | 4 |
 
 ### 4.3 Estados de equipo
 
@@ -1345,6 +1360,8 @@ Se muestran en la barra lateral (V-01-E02, texto corto), en la franja de la carp
 | EQ-05 | **En suspenso** | Reloj de arena con exclamación | Aviso | Otro equipo pidió revocarlo (A-23). | 2 |
 | EQ-06 | **Revocado** | Círculo tachado | Atenuado | Revocado o sustituido. | 2 |
 | EQ-07 | **Versión incompatible** | Dos piezas que no encajan | Peligro | A-26. | 2 |
+| EQ-08 | **No te reconoce** | Círculo con interrogación | Aviso | Este equipo conoce a `<alias>`, pero `<alias>` no le deja pasar: emparejamiento a medias o te quitó (A-44). | 2 |
+| EQ-09 | **Hora desajustada** | Reloj con exclamación | Aviso | La hora de los dos equipos difiere más de 10 min y no se pueden conectar (A-45). | 2 |
 
 ---
 
@@ -1429,8 +1446,8 @@ Si la foto es grande (o la copia tarda más de 10 s), antes aparece A-01. Desde 
 
 ### F-07 Compartir una carpeta con otro equipo · Fase 3
 
-1. PC-Salón: seleccionar «Proyectos» → **Carpeta › Compartir con…** (V-07-E18) → elegir Portátil → perfil **Lectura** (fase 3) o **Edición** (fase 4) → **Guardar** → A-09.
-2. Portátil: mirar la barra lateral.
+1. PC-Salón: seleccionar «Proyectos» → **Carpeta › Compartir con…** (V-07-E18) → elegir Portátil → perfil **Leer y descargar** (fase 3) o **Editar** (fase 4) → **Guardar** → A-09. V-07-E15 muestra Portátil «Esperando a que acepte».
+2. Portátil: aparece A-42 «PC-Salón quiere compartir contigo la carpeta «Proyectos»» → **Aceptar**.
 
 **Resultado observable:** en PC-Salón, V-07-E15 y V-02-E15 muestran Portátil «Poniéndose al día…» y luego «Al día». En Portátil, V-01-E04 muestra «PC-Salón › Proyectos» con EE-12 y luego EE-01; los archivos aparecen con EA-16 «Solo en PC-Salón». Abrir uno: EA-20 → EA-17 y se abre. PC-Salón, V-05: «Portátil descargó informe.md · confirmado».
 
@@ -1529,14 +1546,14 @@ Si la foto es grande (o la copia tarda más de 10 s), antes aparece A-01. Desde 
 | A-20 | **Atmosphere sigue funcionando** · diálogo, solo la primera vez | Cerrar la ventana con «seguir en segundo plano» activado. | «Atmosphere sigue guardando las versiones de tus carpetas en segundo plano. Lo encontrarás en el área de notificación. Para cerrarlo del todo, usa Salir.» | **Entendido** · Cerrar del todo | 1 (ver `PA-02`) |
 | A-21 | **No se ha podido emparejar** · diálogo | Fallo en V-08.b. | Uno de: «El código no es correcto. Te quedan `n` intentos.» · «El código ha caducado. Genera uno nuevo en el otro equipo.» · «Se han agotado los intentos. Por seguridad, el otro equipo ha dejado de aceptar emparejamientos. Vuelve a empezar.» · «El otro equipo no responde. Comprueba que sigue mostrando el código.» · «Los dos equipos no han llegado al mismo resultado. Puede ser un error al escribir el código o alguien intentando interponerse. No se ha emparejado.» | **Volver a intentarlo** · Cancelar | 2 |
 | A-22 | **Revocar acceso** · diálogo | V-08-E03. | «**PC-viejo dejará de poder conectarse con este equipo** y perderá al momento el acceso a `<carpetas>`. Lo que ya descargó seguirá en ese equipo: Atmosphere no puede borrarlo. Tus otros equipos recibirán un aviso para revocarlo también.» | **Cancelar** · Revocar acceso (→ A-09) | 2 |
-| A-23 | **Aviso de revocación recibido** · diálogo y V-08.f | Llega un aviso firmado de revocación (`D-32`). | «**PC-Salón ha revocado a PC-viejo** el 14/11. Por precaución, PC-viejo está en suspenso: no recibe nada de este equipo hasta que decidas.» | Revocar también (→ A-09) · Mantener a PC-viejo · **Decidir más tarde** | 2 |
+| A-23 | **Aviso de revocación recibido** · diálogo y V-08.f | Llega un aviso firmado de revocación (`D-32`, P-8) de un equipo emparejado con este. Los de equipos desconocidos se descartan sin mostrar nada. | «**PC-Salón ha revocado a PC-viejo** el 14/11. Por precaución, PC-viejo está en suspenso: no recibe nada de este equipo hasta que decidas.» Si después llega la anulación: «PC-Salón ha vuelto a emparejar a PC-viejo; ya no está en suspenso.» | Revocar también (→ A-09) · Mantener a PC-viejo (→ A-09) · **Decidir más tarde** | 2 |
 | A-24 | **Sustituir equipo** · diálogo | V-08.e. | «**`<nuevo>` sustituirá a Portátil.** Tomará su nombre y sus permisos en `<carpetas>`, y el Portátil antiguo quedará revocado. Hazlo solo si se ha reinstalado o ya no existe.» | **Cancelar** · Sustituir (→ A-09) | 2 |
 | A-25 | **No es una red de casa** · diálogo, una vez por red, y franja V-08-E06 | Conectado a una red no marcada, con equipos emparejados. | «Estás en la red **CafeWifi**, que no es una red de casa. Atmosphere no se anuncia ni acepta conexiones aquí. ¿Es tu casa?» | Es mi casa (→ V-08.c) · **No, seguir sin conectar** | 2 |
 | A-26 | **Versión incompatible** · diálogo | La negociación de protocolo falla (`H-26`). | «**PC-Salón tiene una versión de Atmosphere que no es compatible** con la de este equipo (1.2 frente a 2.0). Actualiza el que tenga la más antigua.» | **Entendido** · Buscar actualizaciones | 2 |
 | A-27 | **Tu cambio ha llegado tarde** · notificación del sistema + V-09 | Una propuesta propia acaba en conflicto (7.4). | «**Otro equipo cambió informe.md antes que tú.** No se ha perdido nada: tu versión está guardada como "informe (conflicto Portátil 2026-11-14 1032).md" junto al original.» | **Comparar** · Más tarde | 4 |
 | A-28 | **Cambio no aplicado** · notificación + V-09 | Una propuesta propia se rechaza. | «**PC-Salón no ha aplicado tu cambio en plano.psd:** `<motivo de V-09-E04>`. Tu contenido sigue guardado en este equipo.» | **Ver en Pendientes** · Cerrar | 4 |
 | A-29 | **Cambios tuyos que ya no están** · diálogo | Tras un retroceso del equipo que guarda la carpeta (7.2, 8.4). | «PC-Salón ha vuelto a una copia anterior de Proyectos y ha perdido **`n` cambios que hiciste desde este equipo**. Tienes copia de `m` de ellos en Enviados.» | **Revisar y reenviar** · Más tarde | 4 |
-| A-30 | **El registro no coincide** · franja global | El testigo detecta que el otro equipo reescribió su pasado sin cambiar de época (SEC-13). | «**El registro de PC-Salón no coincide con lo que este equipo vio antes.** Puede ser un fallo o que alguien haya modificado ese equipo. Revisa PC-Salón antes de seguir confiando en sus cambios.» (ver `PA-14`) | **Ver detalles** · Entendido | 3 |
+| A-30 | **El historial ha cambiado** · franja en la carpeta (V-01-E11) que no se cierra sola | El registro de `<alias>` no continúa el que este equipo vio (testigo y prueba de extensión, SEC-13, `D-68`). | «**El historial de Proyectos en PC-Salón ha cambiado:** lo que viste hasta el 14/11 a las 18:30 ya no coincide. Puede ser que PC-Salón haya vuelto a una copia de seguridad, un fallo o que alguien haya modificado ese equipo. La carpeta sigue funcionando y este equipo ha guardado la prueba.» **Ver qué cambió** abre el detalle: desde qué momento dejan de coincidir los dos registros, qué archivos cambiaron o faltan y, si fue un retroceso, qué cambios se perdieron (con enlace a Enviados, A-29). La franja solo se puede cerrar después de verlo. | **Ver qué cambió** · Dejar de confiar en PC-Salón (→ A-22, A-09) | 3 |
 | A-31 | **Tiene cambios sin entregar** · diálogo | «Quitar de este equipo» o «Liberar espacio» sobre algo con cambios en Pendientes. | «**presupuesto.xlsx tiene cambios que PC-Salón aún no ha recibido.** Si lo quitas de este equipo se perderían. Espera a que se entreguen o retíralos en Pendientes.» | **Entendido** · Ver en Pendientes | 4 |
 | A-32 | **Retirar un cambio** · diálogo | «Retirar» en V-09. | «**¿Retirar tu cambio en informe.md?** No se enviará a PC-Salón. Tu versión se descartará; si quieres conservarla, guárdala antes.» | Guardar una copia… · **Cancelar** · Retirar | 4 |
 | A-33 | **Editar sin conexión** · diálogo | «Abrir para editar» con el equipo que guarda la carpeta desconectado y el archivo en caché. | «**PC-Salón no está conectado.** Vas a editar la copia que tienes en este equipo, del 12/11 a las 18:30. Si alguien la ha cambiado desde entonces, tu versión se guardará como copia en conflicto, sin perder nada.» | **Abrir para editar** · Cancelar | 4 |
@@ -1548,6 +1565,11 @@ Si la foto es grande (o la copia tarda más de 10 s), antes aparece A-01. Desde 
 | A-39 | **Historial dañado** · franja global | Una versión no se puede reconstruir (fase 1) o la comprobación de integridad falla (fase 5). | «**Parte del historial de Proyectos está dañado.** Afecta a `n` versiones de `m` archivos. Los archivos actuales no están afectados. Si tienes copia de seguridad, recupera de ella F:\.atmosphere.» | **Ver la lista** · Entendido | 1 |
 | A-40 | **Lista recargada** · notificación | Cambio de época en una carpeta de otro equipo (7.2). | «La lista de Proyectos se ha vuelto a cargar desde PC-Salón porque ese equipo ha cambiado o ha restaurado una copia.» Si hay pendientes: «Tus cambios pendientes se volverán a enviar sobre la lista nueva.» | **Cerrar** | 3 |
 | A-41 | **Atmosphere está inactiva** · notificación del sistema | Ventana cerrada y 5 minutos sin actividad (ARQ 6.13). | «**Atmosphere lleva 5 minutos sin actividad.** Se cerrará en 15 minutos.» Si este equipo guarda carpetas con acceso de otros equipos, añade: «Tus carpetas compartidas dejarán de estar disponibles para tus otros equipos hasta que vuelvas a abrirla.» | **Seguir abierta** · Cerrar ahora | Seguir abierta |
+| A-42 | **Te comparten una carpeta** · diálogo, y entrada en V-01-E04 y V-13-E01 mientras no se responda | Un equipo emparejado anuncia una carpeta que este equipo no tenía (`D-65`). | «**PC-Salón quiere compartir contigo la carpeta «Proyectos»** con el perfil «Leer y descargar».» Si ya tienes una carpeta con ese nombre: «Ya tienes otra carpeta llamada «Proyectos» de `<alias>`; esta es distinta.» Si otro equipo ya usa el mismo identificador: «**Cuidado:** Mac de Luis ya te comparte una carpeta con el mismo identificador. Puede ser un error o un intento de confundirte. Acéptala solo si esperabas que PC-Salón te la compartiera.» `PC-Salón` es siempre el nombre que tú le pusiste. | **Aceptar** · Rechazar · Ahora no | 3 |
+| A-43 | **Modo seguro** · diálogo al arrancar y franja global | Al arrancar, la lista de equipos emparejados o de permisos no coincide con el último cambio que este equipo confirmó (RP-25). | «**Atmosphere ha arrancado en modo seguro.** La lista de equipos o de permisos de este equipo no coincide con la última que confirmaste: puede que un programa la haya modificado. Mientras no la revises, **este equipo no se conecta con ningún otro**.» | **Revisar** (→ V-08-E18) · Más tarde | 2 |
+| A-44 | **`<alias>` no reconoce a este equipo** · franja en V-08 y en las carpetas de ese equipo | Al conectar, `<alias>` no acepta a este equipo: el emparejamiento se cortó a medias o `<alias>` le quitó el acceso. | «**PC-Salón no reconoce a este equipo.** Puede que el emparejamiento no terminara bien o que PC-Salón te haya quitado. No se comparte nada entre los dos hasta que lo arregléis.» | **Emparejar de nuevo** (→ V-08.b) · Quitar a PC-Salón (→ A-09) · Cerrar | 2 |
+| A-45 | **La hora está desajustada** · franja en V-08 y notificación | Más de 10 min de diferencia: no se llega a conectar. Más de 5 min: se conectan, pero se avisa (RP-37). | Más de 10 min: «**No se puede conectar con PC-Salón porque la hora de uno de los dos equipos está mal** (difieren en más de 10 minutos). Pon en hora el que esté mal: en Windows, Configuración › Hora › Sincronizar ahora.» Más de 5 min: «La hora de PC-Salón difiere de la de este equipo en 7 minutos. Si llega a 10, dejarán de conectarse.» | Abrir la configuración de hora · **Entendido** | 2 |
+| A-46 | **Han cambiado tus permisos** · notificación | El equipo que guarda una carpeta cambia tu perfil o la revisión de tus cambios (`D-66`). | «PC-Salón ha cambiado tus permisos en «Proyectos»: ahora es **Editar**.» / «PC-Salón **revisará tus cambios** en «Proyectos» antes de aplicarlos.» / «PC-Salón ya no revisa tus cambios en «Proyectos»: se aplican al momento.» | **Ver mis permisos** (→ V-07-E20) · Cerrar | 3 (revisión: 4) |
 
 ---
 
@@ -1563,8 +1585,8 @@ Si la foto es grande (o la copia tarda más de 10 s), antes aparece A-01. Desde 
 | V-04 Papelera | A. «Eliminar definitivamente» en D | = | + ver la papelera de otros equipos | + restaurar en otros equipos | + Eliminar definitivamente | = | = |
 | V-05 Actividad | A (carpetas). Ámbito «Este equipo» en D | + ámbito Este equipo | + E08 confirmaciones, descargas | + propuestas, conflictos, rechazos | + verificación completa (`PA-04`) | + estado del nodo | = |
 | V-06 Crear carpeta | A (con antivirus) | + macOS sin antivirus | = | = | = | + elegir si va al nodo | — en iPhone |
-| V-07 Ajustes carpeta | A (V-07.a-c). V-07.d en D | = | + V-07.d con Ver y Abrir; V-07.e | + resto de permisos, E17 | = | + asignación al nodo | = |
-| V-08 Equipos | D (solo E01 activo) | A | = | = | = | + E17 papeles, administración remota | = |
+| V-07 Ajustes carpeta | A (V-07.a-c). V-07.d en D | = | + V-07.d con perfiles «Solo ver» y «Leer y descargar»; V-07.e | + resto de perfiles, E22 revisión de cambios, E17 | = | + asignación al nodo | = |
+| V-08 Equipos | D (solo E01 activo) | A (con E18 modo seguro, A-43 a A-45) | = | = | = | + E17 papeles, administración remota | = |
 | V-09 Pendientes | D | D | D | A | = | + entrega vía buzón | + móvil |
 | V-10 Aprobaciones | A (freno fuera de Atmosphere). E05-E06 en D | = | = | + E05-E07, freno de otros equipos | = | = | = |
 | V-11 Primer arranque | A (modo nodo en D) | + macOS | = | = | + E06 recuperar carpetas | + modo nodo A | + versión móvil |
@@ -1640,7 +1662,7 @@ La barra de acciones (V-01-E12) pasa a iconos con texto accesible y menú «Más
 
 Cada pregunta señala algo de la arquitectura o del plan que no se puede representar bien o es confuso para el usuario. Las recomendaciones no cambian nada hasta que los autores decidan.
 
-**Todas las preguntas están resueltas (arquitectura v0.9, 2026-11-15).** La tabla de más abajo se conserva como registro de lo que se planteó. Donde el cuerpo de este documento discrepe de estas resoluciones, valen las resoluciones.
+**Todas las preguntas están resueltas (arquitectura v0.9, 2026-11-15; PA-14 revisada con la v0.11).** La tabla de más abajo se conserva como registro de lo que se planteó. Donde el cuerpo de este documento discrepe de estas resoluciones, valen las resoluciones.
 
 | ID | Resolución | Dónde |
 |---|---|---|
@@ -1657,7 +1679,7 @@ Cada pregunta señala algo de la arquitectura o del plan que no se puede represe
 | PA-11 | Durante el emparejamiento el equipo se anuncia sin identidad y muestra su dirección junto al código, que se teclea a mano. | `D-52`, ARQ 9.2, HU-2.05 |
 | PA-12 | Devolver una carpeta entera a una fecha: fase 5. | `D-55`, HU-5.11 |
 | PA-13 | «Abrir» en el propio equipo lanza el archivo real, sin copias. Fotos, vídeos y similares son no editables: solo «Abrir», nunca «Abrir para editar». Sin copias de trabajo permanentes. | `D-51`, ARQ 6.16, HU-1.53 |
-| PA-14 | Solo lectura, mostrar la diferencia entre los dos registros y elegir «Seguir confiando» o «Dejar de confiar». | `D-53`, ARQ 7.2, HU-3.17 |
+| PA-14 | Resuelta primero con `D-53` (solo lectura hasta decidir). **Revisada por `D-68` (set H, 2026-11-28):** la carpeta no se bloquea; se sincroniza, se guarda la prueba y se avisa con A-30 («Ver qué cambió», «Dejar de confiar»). | `D-68`, ARQ 7.2, HU-3.17 |
 
 **Preguntas tal como se plantearon:**
 
@@ -1686,3 +1708,4 @@ Cada pregunta señala algo de la arquitectura o del plan que no se puede represe
 |---|---|---|
 | 0.1 | 2026-11-15 | Primera versión, a partir de la arquitectura v0.7. |
 | 0.2 | 2026-11-15 | Preguntas abiertas resueltas (tabla de la sección 9). Aviso A-41 de inactividad. Aviso de cifrado en la fase 1. Número del freno y tiempos de inactividad en Ajustes. |
+| 0.3 | 2026-11-28 | Set I (TT-0.13), lo decidido en el set H: aceptar una carpeta compartida (`D-65`: A-42, EE-17, V-01-E04); permisos por perfiles y revisión de cambios (`D-66`: V-07-E16, V-07-E22, EE-19, A-46); historial que ha cambiado sin bloquear la carpeta (`D-68`: A-30, EE-18, PA-14); modo seguro (RP-25: A-43, V-08-E18); el otro equipo no te reconoce (A-44, EQ-08); hora desajustada (RP-37: A-45, EQ-09); anulación de un aviso de revocación (RP-24: A-23, V-08-E16). Además, espacio de los archivos y coste de gestión siempre a la vista (`D-70`: V-15-E03, V-02-E05, V-02-E16, V-13-E04). |

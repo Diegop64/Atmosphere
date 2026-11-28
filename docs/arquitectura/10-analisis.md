@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · Análisis de lo hablado: fallos, vacíos y ambigüedades
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 12. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 12. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ## 12. Análisis de lo hablado: fallos, vacíos y ambigüedades
 

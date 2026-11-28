@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Estado** | v0.9 |
-| **Fecha** | 2026-11-14 |
+| **Estado** | v0.11 |
+| **Fecha** | 2026-11-28 |
 | **Documento hermano** | [ARQUITECTURA.md](ARQUITECTURA.md) |
 
 Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de arquitectura.
@@ -39,7 +39,7 @@ Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de ar
 
 ## Límites y objetivos de rendimiento
 
-Sustituyen al supuesto S-04. Proceden de la revisión de escalabilidad (ESC-24) y son **estimaciones** hasta que las pruebas de concepto de la fase 0 las confirmen o las corrijan; a partir de ahí son compromisos. Cada objetivo es un criterio de salida de la fase indicada, aunque no se repita en la lista de esa fase.
+Sustituyen al supuesto S-04. Proceden de la revisión de escalabilidad (ESC-24). **Desde el set I de la fase 0 (TT-0.11) ninguna cifra es una estimación:** cada una está **medida** en la fase 0, **fijada** como parámetro (con la medida que la justifica) o es un **objetivo** que solo se puede comprobar con el código de una fase posterior; en ese caso se da el dato de la fase 0 que lo respalda, si lo hay. La columna "Dato de la fase 0" dice cuál es cada caso y de dónde sale (`pruebas/TT-0.nn.md`). Cada objetivo es un criterio de salida de la fase indicada, aunque no se repita en la lista de esa fase.
 
 **Equipos de referencia** (para que los objetivos sean comprobables):
 
@@ -50,59 +50,64 @@ Sustituyen al supuesto S-04. Proceden de la revisión de escalabilidad (ESC-24) 
 | **Red de referencia** | Gigabit cableado; y Wi-Fi 5 GHz con ≥ 30 MB/s útiles |
 | **Nodo de referencia** | ARM64 de 4 núcleos, 4 GB de RAM, datos en SSD o HDD por USB 3 (ESC-22) |
 
+Las medidas de la fase 0 se tomaron en el PC de pruebas (Windows 11, Defender activo, disco `F:` y disco mecánico `E:`) y en un Mac M1; las de TT-0.11 son del PC de pruebas (2026-11-28, `F:`, Defender activo).
+
 ### Límites soportados
 
 "Soportado" significa probado en la fase indicada; por encima, la app avisa y no garantiza los objetivos.
 
-| Magnitud | Límite soportado | Objetivo de diseño (uso cómodo) | Origen | Se prueba en |
-|---|---|---|---|---|
-| Entradas activas por espacio | 1 000 000 | 100 000 | ESC-12, ESC-13 | Fase 5 |
-| Filas históricas por espacio (versiones + lápidas + historia de entradas) | 5 000 000 | — | ESC-06, ESC-24 | Fase 5 |
-| Tamaño de un archivo | 100 GB | — | ESC-16 | Fase 1 (local), fase 4 (subida) |
-| Umbral de archivo grande | 50 MB (configurable por espacio) | — | D-21 | Fase 0 |
-| Umbral de texto | 5 MB | — | 6.3 | Fase 0 |
-| Espacios por anfitrión | 32 | ≤ 10 | ESC-20 | Fase 5 |
-| Espacios remotos por miembro | 32 | ≤ 10 | ESC-12 | Fase 5 |
-| Miembros por espacio | 8 | ≤ 4 | S-03, ESC-14 | Fase 4 |
-| Dispositivos emparejados por dispositivo | 16 | — | S-03 | Fase 2 |
-| Réplica completa en iPhone | 100 000 entradas (por encima, catálogo perezoso) | — | ESC-21 | Fase 7 |
-| Ráfaga de cambios en disco | 200 000 cambios en 1 min, sin pérdida | — | ESC-24 (S-07) | Fase 1 |
-| Ritmo sostenido aplicado por el escritor | 100 operaciones/s en SSD | — | ESC-13 | Fase 3 |
-| Ruta relativa al espacio | 200 caracteres UTF-16; componente 255 **[V el de 255 como valor habitual]** | — | DUD-41 | Fase 1 |
-| Propuestas en la bandeja de un miembro | 10 000 por espacio; aviso con más de 5 GB de contenido pendiente | — | DUD-33 | Fase 4 |
-| Bloques (bajo el umbral) | Mín. 16 KB / media 64 KB / máx. 256 KB | — | ESC-04 | Fase 0 |
-| Bloques (sobre el umbral) y lista de hashes de contenido no troceado | Media 1 MiB | — | ESC-04, ESC-17 | Fase 0 |
-| Paquetes del almacén | 64-256 MB | — | ESC-04 | Fase 0 |
-| Caducidad de `staging` sin actividad | 7 días | — | ESC-17 | Fase 4 |
-| Transferencias simultáneas por miembro | 2-4 flujos; < 64 MB de búfer por transferencia | — | ESC-17 | Fase 3 |
-| Sistemas de archivos de un espacio | NTFS, APFS (ext4 en el nodo); no exFAT, FAT32 ni red | — | ESC-20 | Fase 1 |
-| Reserva de espacio libre | máx(5 % del volumen, 10 GB) | — | ESC-15, DUD-32 | Fase 1 |
+| Magnitud | Límite soportado | Objetivo de diseño (uso cómodo) | Dato de la fase 0 | Origen | Se prueba en |
+|---|---|---|---|---|---|
+| Entradas activas por espacio | 1 000 000 | 100 000 | Objetivo. Con 100 000 entradas y 500 000 cambios, listar una carpeta en cualquier revisión tarda 3,2 ms (p95, TT-0.11) | ESC-12, ESC-13 | Fase 5 |
+| Filas históricas por espacio (versiones + lápidas + historia de entradas) | 5 000 000 | — | Objetivo. Cada cambio ocupa 625 bytes en `space.sqlite` (TT-0.11): en el límite, la base ronda los **4,1 GB** | ESC-06, ESC-24 | Fase 5 |
+| Tamaño de un archivo | 100 GB | — | Objetivo. El troceo y la huella van en streaming, con memoria constante (TT-0.05) | ESC-16, D-43 | Fase 1 (local), fase 4 (subida) |
+| Umbral de archivo grande | **50 MB** (configurable por espacio) | — | **Fijado.** Con `D-58` solo decide la copia anticipada del texto y qué bloques se usan. Un texto de 50 MB con bloques de 16 KB son ~3 200 bloques y ~190 KB de índice (TT-0.05: 1,2 %) | D-21, D-58 | Fase 0 (hecho) |
+| Umbral de texto | **5 MB** | — | **Fijado.** Por encima, un texto se trata como binario (sin diferencias línea a línea). Ninguna medida pide moverlo | 6.3 | Fase 0 (hecho) |
+| Espacios por anfitrión | 32 | ≤ 10 | Objetivo | ESC-20 | Fase 5 |
+| Espacios remotos por miembro | 32 | ≤ 10 | Objetivo | ESC-12 | Fase 5 |
+| Miembros por espacio | 8 | ≤ 4 | Objetivo | S-03, ESC-14 | Fase 4 |
+| Dispositivos emparejados por dispositivo | 16 | — | Objetivo. El anuncio mDNS reparte sus etiquetas para que quepan (RP-28) | S-03 | Fase 2 |
+| Réplica completa en iPhone | 100 000 entradas (por encima, catálogo perezoso) | — | Objetivo (fase 7, `D-62`) | ESC-21 | Fase 7 |
+| Ráfaga de cambios en disco | **200 000 cambios seguidos, sin pérdida** | — | **Medido** (TT-0.04): 200 000 cambios en ~100 s, 0 avisos perdidos con búfer de 64 KB y de 1 MB. Un solo programa no pasa de ~2 000 cambios/s en el PC de pruebas, así que "en 1 minuto" no se puede generar (S-07 corregido) | ESC-24 (S-07) | Fase 1 |
+| Ritmo sostenido aplicado por el escritor | 100 operaciones/s en SSD | — | Objetivo. La fase corta del catálogo cuesta 0,2 ms por operación (p95) en lotes de 500 (TT-0.11); lo que pesa es confirmar cada lote en disco (ver "Fase corta del escritor") | ESC-13 | Fase 3 |
+| Ruta relativa al espacio | 200 caracteres UTF-16; componente 255 **[V el de 255 como valor habitual]** | — | Objetivo | DUD-41 | Fase 1 |
+| Propuestas en la bandeja de un miembro | 10 000 por espacio; aviso con más de 5 GB de contenido pendiente | — | Objetivo | DUD-33 | Fase 4 |
+| Bloques (bajo el umbral) | **Mín. 4 KB / media 16 KB / máx. 64 KB** | — | **Medido y fijado** (TT-0.05): las versiones ocupan entre la mitad y la cuarta parte que con 64 KB, a la misma velocidad (también en disco mecánico); índice del 1,2 % del contenido. TT-0.11: 19 versiones de un archivo de 40 MB, 2,7 MB (3,7 MB con 64 KB) | ESC-04 | Fase 0 (hecho) |
+| Bloques (sobre el umbral) y lista de hashes de contenido no troceado | Media 1 MiB | — | **Fijado sin medida propia.** Con `D-58` por encima del umbral no hay copia anticipada; solo se trocean así las versiones de documentos grandes que pasan por la app y las listas de hashes de las transferencias. Se comprueba en la fase 1 (HU del almacén) | ESC-04, ESC-17 | Fase 1 |
+| Paquetes del almacén | **128 MB** | — | **Medido y fijado** (TT-0.05): +7 % de espacio frente a +78-113 % con un archivo por bloque; con Defender, 5,5 veces más rápidos al escribir y sin coste al recorrer o borrar | ESC-04 | Fase 0 (hecho) |
+| Compresión | **zstd nivel 3**; sin comprimir si no ahorra un 5 % | — | **Medido y fijado** (TT-0.05): el nivel 1 deja el almacén un 17 % mayor sin ganar velocidad | ESC-04 | Fase 0 (hecho) |
+| Caducidad de `staging` sin actividad | 7 días | — | Objetivo | ESC-17 | Fase 4 |
+| Transferencias simultáneas por miembro | 2-4 flujos; < 64 MB de búfer por transferencia | — | Objetivo. Los flujos se reparten el caudal por igual (TT-0.08); el control va en su propia conexión (`D-61`) | ESC-17 | Fase 3 |
+| Sistemas de archivos de un espacio | NTFS, APFS (ext4 en el nodo); no exFAT, FAT32 ni red | — | Objetivo. La sustitución atómica está probada en NTFS (TT-0.03) | ESC-20, D-35 | Fase 1 |
+| Reserva de espacio libre | máx(5 % del volumen, 10 GB) | — | Objetivo | ESC-15, DUD-32 | Fase 1 |
+
+**Parámetros de comportamiento fijados en la fase 0:** ventana de autoguardado **10 minutos** (`D-36`; ninguna medida la mueve: un texto con un cambio pequeño cuesta 0,0-0,5 % por versión, pero un archivo pequeño es otra copia comprimida del 20-45 %, TT-0.05, y eso es lo que acota); freno **más de 100 entradas borradas o modificadas en 5 minutos** (`D-44`; descomprimir 50 000 archivos no lo dispara, porque solo cuenta borrados y modificaciones, TT-0.11); ventana de estabilidad **2 s** y espera máxima **5 min** (ARQ 6.5; la tormenta de TT-0.11 se mide con ellas); conservación de **10 versiones** por documento (`D-59`).
 
 ### Objetivos de rendimiento
 
 Cada uno es un criterio de salida en la fase indicada, medido en el equipo de referencia correspondiente.
 
-| Objetivo | Valor | Origen | Criterio de salida en |
-|---|---|---|---|
-| Tormenta: 50 000 archivos (1 GB) descomprimidos en un espacio | Catálogo al día < 3 min tras terminar la extracción (SSD); operación de interfaz durante la tormenta < 1 s (p95) | ESC-01, ESC-03 | Fase 1 |
-| Fase corta del escritor | < 50 ms por operación (p95) | ESC-03 | Fase 1 |
-| Indexación, fase A (solo metadatos) | 100 000 archivos navegables < 60 s | ESC-09 | Fase 1 |
-| Indexación, fase B | ≥ 70 % del caudal secuencial en archivos grandes; 50 000 archivos / 20 GB < 10 min (SSD); < 300 MB de memoria | ESC-09 | Fase 1 |
-| Escaneo completo sin cambios | 100 000 entradas < 10 s; 1 M < 2 min (SSD, caché caliente); < 200 MB de memoria | ESC-10 | Fase 1 (100 000), fase 5 (1 M) |
-| Pérdida de eventos | Tras 200 000 eventos, catálogo y disco coinciden sin esperar al escaneo periódico | ESC-10 | Fase 1 |
-| Viaje en el tiempo | Con 1 M de entradas y 5 M de cambios, listar una carpeta de 1 000 hijos en cualquier revisión < 200 ms | ESC-06 | Fase 1 (con 100 000 / 500 000), fase 5 (completo) |
-| Almacén con cambios pequeños | 19 versiones adicionales de un archivo de 40 MB con cambios de pocas líneas < 5 MB | DUD-03 | Fase 1 |
-| Metadatos por entrada | `space.sqlite` ≤ 1,6 GB con 1 M de entradas (con log e historia de entradas) | ESC-12 | Fase 5 |
-| Verificación del log | 1 M de entradas < 30 s | ESC-19 | Fase 5 |
-| Resincronización | 100 000 entradas < 15 s; 1 M < 3 min (Gigabit), con el anfitrión aplicando 100 operaciones/s y el WAL < 200 MB | ESC-13 | Fase 3 (100 000), fase 5 (1 M) |
-| Propagación de un cambio a un miembro conectado | < 2 s en LAN (p95) | ESC-14 | Fase 3 |
-| Puesta al día tras 1 000 cambios | < 5 s en LAN | 7.2, ESC-14 | Fase 3 |
-| Transferencia de archivos grandes | ≥ 80 % del caudal del enlace (≥ 1 GB); < 150 MB de memoria con 50 GB; una reanudación repite ≤ 4 MiB | ESC-17 | Fase 3 |
-| Transferencia de archivos pequeños | 10 000 archivos de 10 KB a ≥ 500 archivos/s (cableado) | ESC-17 | Fase 3 |
-| Aplicación de una propuesta sin contenido | < 1 s desde que llega hasta su confirmación (p95) | ESC-03 | Fase 4 |
-| Firma de propuestas | La firma no supera el 5 % del tiempo total al subir 5 000 fotos | ESC-02 | Fase 4 |
-| Nodo de referencia | La mitad del caudal de los objetivos de escritorio | ESC-22 | Fase 6 |
-| Pruebas con entradas aleatorias | 24 h de CPU por analizador sin caídas | DUD-39 | Fase 5 |
+| Objetivo | Valor | Dato de la fase 0 | Origen | Criterio de salida en |
+|---|---|---|---|---|
+| Tormenta: 50 000 archivos (1 GB) descomprimidos en un espacio | Catálogo al día < 3 min tras terminar la extracción (SSD); operación de interfaz durante la tormenta < 1 s (p95) | **Medido** (TT-0.11), con lotes de 500 y la vigilancia de TT-0.04 (151 000 avisos, 0 desbordamientos). Catálogo al día **29 s** tras la extracción (76 s para 1 GB); guardando además la copia anticipada de todo, **105 s**. Listar una carpeta: **p95 3,8-5,2 ms**, pero **con pausas aisladas de hasta 4,6 s**. Catálogo y disco coinciden exactamente | ESC-01, ESC-03 | Fase 1 |
+| Fase corta del escritor | < 50 ms por operación (p95) | **Medido** (TT-0.11): **p95 0,2 ms por operación** (máx. 88 ms). Pero la transacción entera de un lote tarda p95 0,3-1,3 s y como mucho 4,9 s: casi todo es confirmar en disco (`fsync` del WAL con Defender). La sustitución en disco (2,9 ms de media y picos de 216 ms, TT-0.03) queda fuera de la fase corta, como dice 6.4 | ESC-03 | Fase 1 |
+| Indexación, fase A (solo metadatos) | 100 000 archivos navegables < 60 s | **Medido**: un escaneo de 60 709 entradas tarda 0,15 s con la caché caliente (TT-0.04) | ESC-09 | Fase 1 |
+| Indexación, fase B | ≥ 70 % del caudal secuencial en archivos grandes; 50 000 archivos / 20 GB < 10 min (SSD); < 300 MB de memoria | **En riesgo.** 20 GB en 10 min piden 34 MB/s. El almacén da 110-120 MB/s con los archivos en memoria, pero leyendo del disco en frío con Defender se midieron 24-35 MB/s (TT-0.05). La medida de una carpeta real (TT-0.11, opcional) no se ha lanzado. Si no llega, la fase 1 lee con varios hilos (hallazgo 4 de TT-0.05). La memoria no se ha medido | ESC-09 | Fase 1 |
+| Escaneo completo sin cambios | 100 000 entradas < 10 s; 1 M < 2 min (SSD, caché caliente); < 200 MB de memoria | **Medido**: ~400 000 entradas/s con la caché caliente (TT-0.04). La memoria no se ha medido | ESC-10 | Fase 1 (100 000), fase 5 (1 M) |
+| Pérdida de eventos | Tras 200 000 eventos, catálogo y disco coinciden sin esperar al escaneo periódico | **Medido** (TT-0.04): 0 avisos perdidos en 200 000 cambios; un desbordamiento forzado se avisa y el reescaneo recupera todo | ESC-10 | Fase 1 |
+| Viaje en el tiempo | Con 1 M de entradas y 5 M de cambios, listar una carpeta de 1 000 hijos en cualquier revisión < 200 ms | **Medido** con 100 000 entradas y 500 000 cambios (TT-0.11): **p95 3,2 ms**. "Qué cambió entre dos revisiones" recorre toda la historia (62-112 ms con 600 000 filas): con 5 M, del orden de 1 s, salvo que se añada un índice sobre `seq_from` | ESC-06 | Fase 1 (con 100 000 / 500 000), fase 5 (completo) |
+| Almacén con cambios pequeños | 19 versiones adicionales de un archivo de 40 MB con cambios de pocas líneas < 5 MB | **Medido** (TT-0.11): **2,7 MB** con bloques de 16 KB (3,7 MB con 64 KB) | DUD-03 | Fase 1 |
+| Metadatos por entrada | `space.sqlite` ≤ 1,6 GB con 1 M de entradas y 1,5 versiones por entrada (con log, historia de entradas y bloques) | **Medido** (TT-0.11): 999 bytes por entrada y 625 por cambio, es decir, **1,31 GB** con ese supuesto. En el límite de 5 M de filas históricas, **4,1 GB** | ESC-12 | Fase 5 |
+| Verificación del log | 1 M de entradas < 30 s | **Medido** (TT-0.11): rehacer la cadena de huellas cuesta **0,5 s por millón**. Las firmas de los puntos de control son pocas (una por punto) | ESC-19 | Fase 5 |
+| Resincronización | 100 000 entradas < 15 s; 1 M < 3 min (Gigabit), con el anfitrión aplicando 100 operaciones/s y el WAL < 200 MB | Objetivo; sin dato de la fase 0 (necesita el protocolo de la fase 3) | ESC-13 | Fase 3 (100 000), fase 5 (1 M) |
+| Propagación de un cambio a un miembro conectado | < 2 s en LAN (p95) | Objetivo. Eco de un mensaje de control: 5-34 ms para el saludo TLS por Wi-Fi; con transferencias en la misma conexión, ~200 ms, por eso el control va en otra (`D-61`, TT-0.08) | ESC-14 | Fase 3 |
+| Puesta al día tras 1 000 cambios | < 5 s en LAN | Objetivo; sin dato de la fase 0 | 7.2, ESC-14 | Fase 3 |
+| Transferencia de archivos grandes | ≥ 80 % del caudal del enlace (≥ 1 GB); < 150 MB de memoria con 50 GB; una reanudación repite ≤ 4 MiB | Objetivo. El cifrado da 535-860 MB/s en un núcleo (TT-0.08): no limita un enlace Gigabit (~118 MB/s). Por Wi-Fi, 14-20 MB/s entre el PC y el Mac; por cable no se ha medido | ESC-17 | Fase 3 |
+| Transferencia de archivos pequeños | 10 000 archivos de 10 KB a ≥ 500 archivos/s (cableado) | Objetivo; sin dato de la fase 0 | ESC-17 | Fase 3 |
+| Aplicación de una propuesta sin contenido | < 1 s desde que llega hasta su confirmación (p95) | Objetivo. La parte del catálogo cuesta 0,2 ms (TT-0.11) | ESC-03 | Fase 4 |
+| Firma de propuestas | La firma no supera el 5 % del tiempo total al subir 5 000 fotos | **Medido** (TT-0.06): con la clave de operación en memoria, 0,03-0,08 ms por firma; 5 000 firmas, menos de 0,5 s | ESC-02 | Fase 4 |
+| Nodo de referencia | La mitad del caudal de los objetivos de escritorio | Objetivo (fase 6) | ESC-22 | Fase 6 |
+| Pruebas con entradas aleatorias | 24 h de CPU por analizador sin caídas | Objetivo | DUD-39 | Fase 5 |
 
 ---
 
@@ -408,4 +413,5 @@ Cada uno es un criterio de salida en la fase indicada, medido en el equipo de re
 | 0.7 | 2026-11-14 | Tabla de límites y objetivos de rendimiento. Especificación del protocolo en la fase 0. Trabajo y criterios nuevos de las revisiones en las fases 0 a 5. Copia de recuperación sustituida por readopción. |
 | 0.8 | 2026-11-15 | El detalle de cada fase pasa al backlog de historias. Transporte decidido (D-42). |
 | 0.9 | 2026-11-15 | 12 historias nuevas (búsqueda, segundo plano, inactividad, deshacer, accesibilidad, ayuda, registro que no cuadra, restaurar una carpeta entera). En la interfaz, "espacio" se llama "carpeta compartida". |
-| 1.0 | 2026-11-20 | La prueba de iPhone pasa de la fase 0 a la fase 7 (D-62). |
+| 0.10 | 2026-11-20 | La prueba de iPhone pasa de la fase 0 a la fase 7 (D-62). (Numerada antes como 1.0 por error.) |
+| 0.11 | 2026-11-28 | Set I (TT-0.11): la tabla de límites y objetivos deja de tener estimaciones; cada fila dice su dato de la fase 0. Bloques de 4/16/64 KB, paquetes de 128 MB y zstd 3 fijados; S-07 corregido. |

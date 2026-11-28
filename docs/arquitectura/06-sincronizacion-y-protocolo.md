@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · Sincronización de estado, propuestas, conflictos y protocolo
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 7. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 7. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ## 7. Sincronización de estado
 
@@ -18,20 +18,28 @@ El contenido **no** se sincroniza: se pide cuando hace falta.
 
 **En el anfitrión.** Cada entrada del catálogo guarda `changed_seq`: el valor de `seq` de su último cambio (alta, nueva versión, renombrado, movimiento, borrado, cambio de protección).
 
-**En el miembro.** Por cada espacio guarda `(epoch, last_seq)`: hasta dónde está al día.
+**En el miembro.** Por cada espacio remoto guarda `(epoch, last_seq)`, hasta dónde está al día, y su **testigo**: el último punto de control firmado que aceptó.
 
-**Al conectar:**
+**Un espacio remoto se identifica por quién lo comparte (`D-65`).** La clave es `(anfitrión, space_id)`, donde el anfitrión es el par de la conexión. Si dos equipos anuncian el mismo `space_id`, son dos carpetas distintas: un par comprometido que conoce el identificador de una carpeta ajena no puede suplantar a su anfitrión. **La primera vez que un anfitrión comparte una carpeta, el usuario la acepta**: "«alias» quiere compartir contigo la carpeta «nombre»", con el alias que puso al emparejar, no con el nombre que declara el otro. Hasta aceptar no se sincroniza nada ni se responde al anfitrión; si ya hay otra carpeta con el mismo nombre o identificador, el aviso lo dice. Solo `HOST_MOVED` (fase 6) o una sustitución confirmada (`D-31`) cambian el anfitrión de una carpeta existente.
+
+**Al conectar** (`PROTOCOLO.md` 4.2 y 6.3):
 
 ```
-Miembro  ──►  HELLO { space_id, epoch, last_seq }
-Anfitrión:
-   · epoch distinta, o last_seq > seq del anfitrión  →  RESYNC (réplica descartada, envío completo)
-   · last_seq == seq                                 →  UP_TO_DATE
-   · en otro caso                                    →  entradas con changed_seq > last_seq,
-                                                        en orden de changed_seq, por lotes
-Miembro: monta los lotes en una copia aparte de la réplica; al terminar, la publica de una vez.
-Anfitrión: cierra la puesta al día con un PUNTO DE CONTROL firmado {space_id, epoch, seq, cabeza del log, hash del catálogo}
-Miembro  ──►  ACK { last_seq } y un JUSTIFICANTE firmado de lo recibido (9.5)
+Miembro  ──►  SYNC_REQUEST { space_id, epoch, last_seq, testigo }
+Anfitrión, sobre una foto fija de su catálogo con revisión S:
+   · misma época y last_seq > S   →  solo con un testigo firmado por él con seq > S:
+                                     retroceso, cambio de época y envío completo (SEC-09, P-7)
+                                     sin ese testigo: error, y no cambia nada
+   · época distinta               →  EPOCH_CHANGED y envío completo
+   · last_seq == S                →  lote vacío (al día)
+   · en otro caso                 →  entradas con changed_seq > last_seq, en orden de
+                                     (changed_seq, file_id), por lotes; completo si es más barato
+Miembro: monta los lotes en una copia aparte de la réplica.
+Anfitrión: cierra cada pasada con un PUNTO DE CONTROL firmado con seq = S exactamente
+           {space_id, epoch, seq, log_id, cabeza del log, huella del catálogo}
+Miembro: comprueba el punto (firma, testigo, prueba de extensión, huella), publica la réplica
+         de una vez y guarda el punto como testigo nuevo
+Miembro  ──►  ACK { last_seq = S } y, si toca, un JUSTIFICANTE firmado de lo recibido (9.5)
 ```
 
 **Mientras siguen conectados**, el anfitrión empuja cada cambio nuevo por la misma conexión.
@@ -44,13 +52,14 @@ Miembro  ──►  ACK { last_seq } y un JUSTIFICANTE firmado de lo recibido (9
 - **Idempotente.** Recibir una entrada dos veces no cambia nada: se ignora si su `changed_seq` no es mayor que el ya aplicado.
 - **Coherente (INV-08).** Aplicar lotes directamente sobre la réplica visible no era suficiente: podía mostrar un archivo cuya carpeta aún no había llegado, o dos archivos con el mismo nombre (DUD-37). Montarla aparte y publicarla de una vez sí lo garantiza.
 - **El miembro valida todo lo que recibe** (INV-05, 9.7): nombres, que el árbol no tenga ciclos, que `changed_seq` crezca y no supere el `seq` anunciado, y límites de tamaño. Un anfitrión con fallos o comprometido no puede escribir fuera de sus carpetas en el disco del miembro.
-- **Testigo.** El miembro guarda el último punto de control y exige que el siguiente lo extienda. Si el anfitrión reescribe su pasado, el miembro lo detecta (SEC-13).
+- **Testigo.** El miembro guarda el último punto de control y exige que el siguiente lo extienda: si el `log_id` es mayor, pide al anfitrión la **prueba de extensión**, hecha con resúmenes encadenados del registro (P-3). Si el anfitrión reescribe su pasado, el miembro lo detecta (SEC-13). Como **cada pasada cierra con un punto de `seq = S`** (RP-06), un miembro legítimo siempre tiene un testigo de lo último que publicó.
+- **Huella del catálogo** (P-2): el punto de control lleva una huella LtHash de la vista compartida, sin hashes de contenido, que el anfitrión actualiza entrada a entrada. El miembro la calcula sobre su copia aparte antes de publicarla: si no coincide, lo recibido no es lo que el anfitrión firmó y no se publica.
 - **Los borrados viajan como lápidas**: una entrada marcada como borrada, con su `changed_seq`. El miembro la retira de la vista y elimina su copia en caché.
 - **Sin resurrecciones.** Como la réplica del miembro es solo una vista, un miembro desactualizado no puede "devolver" al anfitrión un archivo borrado. Lo máximo que puede hacer es proponer un cambio sobre una versión antigua, que se resuelve como conflicto.
 
 **La época** cubre el caso en que el catálogo del anfitrión "retrocede" (restauración de una copia de seguridad) o cambia de manos (traspaso o reinstalación, 9.2). Sin ella, un miembro con `last_seq = 500` frente a un anfitrión restaurado en `seq = 430` se saltaría para siempre los cambios 431-500 nuevos.
 
-**Detectar el retroceso (SEC-09).** El anfitrión guarda fuera de `space.sqlite` el mayor `seq` alcanzado por época. Si al abrir el espacio la base está por detrás, cambia de época antes de aceptar conexiones. Y si cualquier miembro presenta un `last_seq` mayor que el del anfitrión, la época cambia para todos. En ambos casos se avisa de qué cambios se han perdido en el anfitrión; los miembros pueden recuperarlos de su archivo de enviados (8.4).
+**Detectar el retroceso (SEC-09).** El anfitrión guarda fuera de `space.sqlite` el mayor `seq` alcanzado por época. Si al abrir el espacio la base está por detrás, cambia de época antes de aceptar conexiones. Y si un miembro presenta un `last_seq` mayor que el del anfitrión **junto con un punto de control firmado por el anfitrión que lo demuestra** (su testigo), la época cambia para todos. Sin ese punto no cambia nada y el intento se anota: un miembro no puede forzar un cambio de época con una cifra inventada (P-7). En ambos casos se avisa de qué cambios se han perdido en el anfitrión; los miembros pueden recuperarlos de su archivo de enviados (8.4). Al cambiar de época, el anfitrión cierra como `epoca_cambiada` las propuestas de la época anterior que esperaban aprobación, para que no se apliquen dos veces al rehacerlas (RP-20).
 
 **Qué significa "pendiente" en esta dirección.** No hay cola: es la diferencia entre el `seq` del anfitrión y el último `ACK` de cada miembro, calculada al momento. Si PC1 añade un archivo con PC2 apagado, no se guarda ninguna tarea; PC2 lo verá al conectar porque su `last_seq` va por detrás.
 
@@ -62,11 +71,13 @@ Miembro  ──►  ACK { last_seq } y un JUSTIFICANTE firmado de lo recibido (9
 - **Lotes** de hasta 1 000 entradas o 256 KB, con confirmación antes del siguiente.
 - **Resincronización completa:** el anfitrión vuelca una foto fija a un archivo temporal y envía desde ahí, sin mantener abierta la base. Solo envía entradas activas. Si un miembro atrasado tendría que recibir más de la mitad del catálogo, se usa este camino directamente.
 
-**Cuando el registro del otro equipo no cuadra (`D-53`).** Si el testigo detecta que el anfitrión presenta un registro que no continúa el que este equipo vio:
+**Cuando el registro del otro equipo no cuadra (`D-68`, que revisa `D-53`).** Si la prueba de extensión muestra que el anfitrión presenta un registro que no continúa el que este equipo vio (una manipulación, pero también una restauración legítima de una copia de seguridad), **la carpeta no se bloquea**:
 
-1. La carpeta queda **en solo lectura** en este equipo: no se envían cambios ni se aceptan listas nuevas. Lo ya descargado se puede seguir abriendo.
-2. Se muestra **la diferencia**: hasta qué revisión coincidían los dos registros y qué entradas cambiaron o faltan a partir de ahí.
-3. El usuario elige, con desbloqueo local: **Seguir confiando** (se acepta el registro nuevo como punto de partida y queda constancia en la actividad de ambos equipos) o **Dejar de confiar** (se revoca al equipo).
+1. El miembro guarda **como prueba** las dos firmas del anfitrión (el testigo anterior y el punto nuevo) y lo anota en su registro.
+2. Publica la réplica recibida (si la huella del catálogo cuadra), toma el punto nuevo como testigo y sigue trabajando. Sus propuestas pendientes siguen su curso; si cambió la época, se rehacen.
+3. Muestra en la carpeta un **aviso que no se cierra solo** hasta que el usuario lo mira, con dos acciones: **Ver qué cambió** (desde qué punto dejan de coincidir los dos registros, qué entradas cambiaron o faltan y, si fue un retroceso, qué revisiones se perdieron) y **Dejar de confiar** (revoca al anfitrión, con desbloqueo local). Lo que el miembro envió y ya no está se recupera de su archivo de enviados (8.4).
+
+Lo que cuesta: un anfitrión comprometido puede reescribir lo que el miembro vio y el miembro lo acepta; queda la prueba firmada y el aviso, y la defensa depende de que el usuario lo mire. Si el punto de control está mal firmado o la huella del catálogo no cuadra, no es este caso: es un error y no se publica nada (`PROTOCOLO.md` 6.3).
 
 ### 7.3 Propuestas: de los miembros al anfitrión
 
@@ -152,20 +163,23 @@ No hay bloqueo de archivos ni aviso de "lo estoy editando": con un solo usuario 
 
 El protocolo se define sobre "flujos", sin depender del transporte: uno de control (catálogo, avisos, propuestas) y uno por transferencia. Si algún día hiciera falta, QUIC se añade debajo sin cambiar los mensajes.
 
-**Dos conexiones por pareja (`D-61`).** El flujo de control va en una conexión TLS propia, siempre abierta; las transferencias, multiplexadas, en otra que se abre cuando hacen falta. En el set F se midió que, compartiendo conexión, un mensaje de control esperaba ~200 ms detrás de dos transferencias por Wi-Fi.
+**Dos conexiones por pareja (`D-61`).** El flujo de control va en una conexión TLS propia, siempre abierta; las transferencias, multiplexadas, en otra que se abre cuando hacen falta. En el set F se midió que, compartiendo conexión, un mensaje de control esperaba ~200 ms detrás de dos transferencias por Wi-Fi. La de datos se asocia a la de control con un token de la sesión, el mismo par y una sola conexión de datos a la vez (P-4, `DATA_OPEN`).
+
+**La identidad no viaja en el saludo TLS (`D-64`).** El certificado TLS es efímero y no identifica a nadie. Dentro del canal, antes de `HELLO`, el que llama demuestra que conoce el secreto de pareja (`AUTH`) y solo entonces los dos se enseñan su identidad firmada (`IDENTIDAD`); las dos pruebas van atadas al valor exportado de esa conexión TLS (9.3).
 
 **Formato.** Cada mensaje es un bloque con longitud por delante, codificado en CBOR. Todo lo que se firma (propuestas, puntos de control, justificantes, avisos de revocación, registros de pares) usa CBOR determinista: los mismos datos dan siempre los mismos bytes, y se guardan los bytes exactos que se firmaron.
 
-**Catálogo de mensajes** (se detalla en la especificación de la fase 0; cada uno lleva su bandera de capacidad):
+**Catálogo de mensajes.** La especificación completa, con los bytes exactos de lo firmado, las máquinas de estado y los errores, está en [PROTOCOLO.md](../PROTOCOLO.md) (v1.1, TT-0.10). Cada mensaje lleva su bandera de capacidad. Resumen:
 
 | Grupo | Mensajes |
 |---|---|
-| Sesión | `HELLO` (versión, capacidades, roles), `SPACE_STATE` (activo, congelado, no disponible, retirado) |
-| Catálogo | `SYNC_REQUEST`, `SYNC_BATCH`, `CHECKPOINT`, `ACK`, `NOTIFY` (hay novedades), `EPOCH_CHANGED`, `LIST_CHILDREN` |
-| Consultas | `HISTORY_QUERY`, `TRASH_QUERY`, `LOG_QUERY` |
+| Sesión | `AUTH` e `IDENTIDAD` (`D-64`), `HELLO` (versión, capacidades, roles), `SPACE_STATE` (activo, congelado, no disponible, retirado; permisos y revisión de cambios), `ERROR`, `PING`/`PONG`, `DATA_HELLO` |
+| Catálogo | `SYNC_REQUEST`, `SYNC_BATCH`, `CHECKPOINT`, `ACK`, `NOTIFY` (hay novedades), `EPOCH_CHANGED`, `LIST_CHILDREN`/`CHILDREN` |
+| Consultas | `HISTORY_QUERY`/`HISTORY`, `TRASH_QUERY`/`TRASH`, `LOG_QUERY`/`LOG_PAGE` (también la prueba de extensión del registro) |
 | Propuestas | `PROPOSE`, `PREFLIGHT` (autorización de subida), `OP_RESULT` (también asíncrono, para aprobaciones), `WITHDRAW` (retirar una propuesta) |
-| Contenido | `GET_CONTENT`, `PUT_CONTENT`, `CONTENT_BLOCK`, `RESUME` |
-| Avisos | `NOTICE` (conflicto, aprobación, congelación), `REVOCATION`, `RECEIPT` (justificante) |
+| Contenido | `GET_CONTENT`, `PUT_CONTENT`, `CONTENT_BLOCK`, `RESUME`, `CANCEL` |
+| Avisos | `NOTICE` (con códigos, sin texto: P-16), `REVOCATION`, `RECEIPT` (justificante) |
+| Emparejamiento | Tramas de CPace (sin CBOR), `PAIR_INFO`, `PAIR_DONE` |
 | Nodo (fase 6) | `HOST_MOVED`, mensajes de espejo y buzón |
 
 Los avisos se guardan también en la actividad del anfitrión, que el miembro lee al conectar, para no depender de que estuviera conectado en ese momento.

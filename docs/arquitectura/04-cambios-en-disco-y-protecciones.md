@@ -1,6 +1,6 @@
 # Atmosphere — Arquitectura · El anfitrión: vigilancia de la carpeta, papelera y protecciones
 
-> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · secciones 6.5 a 6.7. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
+> Parte de [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · secciones 6.5 a 6.7. Los identificadores (`D-xx`, `INV-xx`, `H-xx`, `S-xx`) se explican en el índice.
 
 ### 6.5 Cambios hechos directamente en el disco del anfitrión
 
@@ -32,12 +32,14 @@ El árbol real se puede tocar con el Explorador o con cualquier programa (`S-02`
 
 **Mecánica (ESC-10, ESC-11, DUD-28):**
 
-- Los avisos del sistema solo alimentan un **conjunto de rutas pendientes de revisar**, sin duplicados. Nunca se genera una operación por aviso.
-- Si el sistema avisa de que se perdieron eventos, se reescanea de inmediato el subárbol afectado. Es un camino normal y se prueba como tal.
+- Los avisos del sistema solo alimentan un **conjunto de rutas pendientes de revisar**, sin duplicados. Nunca se genera una operación por aviso. Un **hilo dedicado** solo vacía el búfer del sistema en ese conjunto y no hace nada más (TT-0.04: cada archivo produce ~4,7 avisos; 472 000 avisos quedan en 100 632 rutas).
+- En Windows: `ReadDirectoryChangesW` asíncrona, con llamadas directas al sistema (`D-56`), porque la librería habitual pierde avisos sin decirlo.
+- **La vigilancia se arma antes del escaneo inicial, nunca después** (TT-0.04). Windows solo guarda avisos a partir de la primera lectura pedida; lo que cambie entre escanear y armar la vigilancia se perdería sin aviso.
+- Si el sistema avisa de que se perdieron eventos, se reescanea de inmediato el subárbol afectado (en Windows, que no dice cuál, la carpeta vigilada entera). Es un camino normal y se prueba como tal. Con un hilo dedicado es **raro**: en TT-0.04, 200 000 cambios con búferes de 64 KB y 1 MB no desbordaron nunca; solo se desborda si el hilo se retrasa (se probó forzándolo, y el reescaneo recupera todo).
 - **Identificador del sistema de archivos** (`fs_id`: referencia de archivo en NTFS, inodo en APFS): un renombrado o movimiento dentro del volumen lo conserva, así que se detecta sin leer el contenido. El hash queda como confirmación. Los guardados "seguros" de los editores cambian el `fs_id`; esos los resuelve la ventana por ruta.
 - **Ventana de estabilidad:** 2 segundos. Para archivos grandes se comprueba además que nadie los tiene abiertos para escritura, y se comparan tamaño y fecha antes y después de leer.
 - **Espera máxima:** 5 minutos. Un archivo que no deja de cambiar pasa al estado visible "cambia sin parar" en lugar de reintentarse en silencio. Las relecturas se espacian en proporción a lo que cuesta leer el archivo.
-- **Escaneo completo:** al arrancar y cada 6 horas, con prioridad baja. Al arrancar se intenta antes recuperar los cambios ocurridos con la app cerrada (eventos guardados de FSEvents en macOS; diario USN de NTFS en Windows, a confirmar en la fase 0).
+- **Escaneo completo:** al arrancar y cada 6 horas, con prioridad baja; es **obligatorio** y es la red de seguridad. Al arrancar se intenta antes recuperar los cambios ocurridos con la app cerrada: eventos guardados de FSEvents en macOS; en Windows, el **diario USN como atajo opcional** (TT-0.04). Se lee sin administrador (`FSCTL_READ_UNPRIVILEGED_USN_JOURNAL`) y trae por identificador los archivos creados, modificados, renombrados y borrados, sin sus nombres (que se leen del disco por `fs_id`). Solo sirve si el volumen tiene el diario activado (activarlo exige administrador, y en el disco de datos del PC de pruebas no lo estaba) y si la marca guardada sigue dentro del diario; si se recreó o ya descartó lo ocurrido, escaneo completo. Que el instalador ofrezca activarlo queda como idea, no como decisión.
 - **Exclusiones sugeridas añadidas:** `*.pst`, `*.ost`, `*.vhdx`, `*.vmdk`, `*-wal`, `*-shm`, `*.lock`, `*.crdownload`, `*.part`.
 - **Emparejar desapariciones y apariciones:** los borrados se retienen unos segundos antes de registrarse, y en un escaneo completo se emparejan todas las desapariciones con todas las apariciones.
 
@@ -53,7 +55,7 @@ El árbol real se puede tocar con el Explorador o con cualquier programa (`S-02`
 
 - **Texto:** el contenido anterior sigue en el almacén, porque se copió allí cuando se creó esa versión (6.1). El reconciliador solo tiene que guardar el contenido nuevo como versión siguiente.
 - **Texto por encima del umbral de archivo grande:** no hay copia anticipada, así que el contenido anterior se pierde, igual que en un asset. Se registra y se avisa.
-- **Documento (binario), `D-58`:** no hay copia anticipada. Si el programa guardó con un archivo nuevo, el enlace duro del historial conserva el contenido anterior y pasa a ser esa versión; se crea un enlace nuevo al archivo actual. Si el programa escribió encima, el contenido anterior se pierde: se registra y se avisa. *(Enlace duro a prueba en la fase 0; sin él, siempre se pierde.)*
+- **Documento (binario), `D-58`:** no hay copia anticipada. Si el programa guardó con un archivo nuevo, el enlace duro del historial conserva el contenido anterior y pasa a ser esa versión; se crea un enlace nuevo al archivo actual. Si el programa escribió encima, el contenido anterior se pierde: se registra y se avisa. *(Probado en TT-0.05: PDF Gear y el Bloc de notas escriben encima; aceptado en `D-58`.)*
 - **Asset sobrescrito:** el contenido anterior se pierde. Queda registrado su hash y el aviso en la actividad, pero no es recuperable. Es la única excepción a INV-04 y es coherente con que los assets no se versionan.
 - **Asset borrado desde el Explorador:** igual; el archivo va a la papelera de Windows o macOS, no a la de Atmosphere.
 

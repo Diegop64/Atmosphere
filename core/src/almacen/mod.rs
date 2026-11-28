@@ -794,6 +794,20 @@ impl Write for HasherEscritor {
     }
 }
 
+/// Huella BLAKE3 de unos bytes.
+pub fn huella_de_bytes(datos: &[u8]) -> Huella {
+    *blake3::hash(datos).as_bytes()
+}
+
+/// Huella BLAKE3 de un archivo, leyéndolo en streaming (memoria constante). Es lo que
+/// hace el reconciliador con un archivo que no se guarda en el almacén (TT-0.11).
+pub fn huella_de_archivo(ruta: &Path) -> io::Result<Huella> {
+    let mut f = io::BufReader::with_capacity(1 << 20, File::open(ruta)?);
+    let mut h = HasherEscritor(blake3::Hasher::new());
+    io::copy(&mut f, &mut h)?;
+    Ok(*h.0.finalize().as_bytes())
+}
+
 /// Paquete tocado por un lote: hay que sincronizarlo al confirmar.
 #[derive(Debug)]
 struct Tocado {
