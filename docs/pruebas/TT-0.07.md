@@ -1,6 +1,6 @@
 # TT-0.07 — Prueba de concepto: emparejamiento CPace
 
-**Estado:** parte portable hecha (2026-11-19): CPace propio, atado al canal TLS y con confirmación en ambos sentidos; pasa los vectores del borrador y todas las verificaciones del set F en Linux. Windows: tests rápidos y batería correctos. **PC con Windows y Mac M1 emparejados por Wi-Fi** (2026-11-19). **Pendiente:** la parte de iPhone (set G).
+**Estado:** **hecha.** CPace propio, atado al canal TLS y con confirmación en ambos sentidos; pasa los vectores del borrador y todas las verificaciones del set F en Linux (2026-11-19). Windows: tests rápidos y batería correctos. **PC con Windows y Mac M1 emparejados por Wi-Fi** (2026-11-19). **macOS:** compilado en el propio Mac, tests rápidos y batería correctos (set G, 2026-11-28). La compilación para iPhone pasa a la fase 7 (`D-62`).
 
 ## Qué librería y por qué
 
@@ -80,7 +80,20 @@ Ninguna librería de PAKE equilibrado para Rust tiene auditoría independiente. 
 | Código nuevo | EMPAREJADOS. Huella del secreto de pareja igual en los dos (9FE2-9036-97F0-7F8E) |
 | Después | Cada uno guarda el ID del otro y se conectan con identidad fijada (TT-0.08) |
 
+## macOS (set G, 2026-11-28)
+
+En el set F, el programa del Mac se compiló en el PC (`cargo zigbuild`). Ahora el módulo se compila y se prueba en el propio Mac M1 (macOS 14.6.1, Rust 1.97.0), sin cambios en el código:
+
+| Prueba | Resultado |
+|---|---|
+| `cargo test -p atmosphere-net` (tests rápidos: vectores del borrador, emparejamiento, conexión) | Correctos. Los tests de la batería aparecen como `ignored`: solo corren con `--ignored` |
+| Batería del set F (`cargo test --release -p atmosphere-net --test fase0_set_f -- --ignored --nocapture --test-threads=1`) | Correcta |
+
+Con esto, la librería elegida compila y funciona en Windows y en macOS (verificación 2 de la historia, salvo iOS).
+
+**Qué cambia en el diseño (macOS):** nada.
+
 ## Pendiente
 
-- iPhone (set G): compilar `atmosphere-net` para `aarch64-apple-ios` (todo es Rust puro salvo `ring`, que admite iOS).
+- iPhone (fase 7, `D-62`): compilar `atmosphere-net` para `aarch64-apple-ios` (todo es Rust puro salvo `ring`, que admite iOS).
 - Fase 2: la denegación de SEC-03, 6 (un dispositivo de la red puede quemar los tres códigos). Aquí solo se comprueba que no puede acertar.

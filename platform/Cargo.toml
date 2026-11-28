@@ -35,3 +35,14 @@ windows = { version = "0.62", features = [
     "Security_Cryptography_Core",
     "Storage_Streams",
 ] }
+
+# Set G: claves de macOS (Secure Enclave y Touch ID con CryptoKit, en Swift).
+# swift-rs compila `swift/ClavesSE` y enlaza el runtime de Swift (ver build.rs). Ya estaba
+# en Cargo.lock a través de Tauri (1.0.9); no entra ningún paquete nuevo.
+[target.'cfg(target_os = "macos")'.build-dependencies]
+swift-rs = { version = "1.0.9", features = ["build"] }
+
+# Set G: los tests y el programa de ejemplo verifican las firmas con ring, como lo hará el
+# otro equipo (módulo net), y miden la clave de operación en memoria. Ya estaba en Cargo.lock.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+ring = "0.17.14"

@@ -1,4 +1,7 @@
-//! Programa de prueba del set E (TT-0.06): claves en el TPM y Windows Hello.
+//! Programa de prueba de TT-0.06: claves en el TPM y Windows Hello (set E) y en el Secure
+//! Enclave con Touch ID (set G).
+//!
+//! **Windows:**
 //!
 //! ```text
 //! cargo run --release -p atmosphere-platform --example claves -- <orden> [opciones]
@@ -19,17 +22,50 @@
 //!   hello-borrar             Borra la clave de administración de prueba.
 //! ```
 //!
+//! **macOS:**
+//!
+//! ```text
+//! cargo run --release -p atmosphere-platform --example claves -- <orden> [opciones]
+//!
+//!   info                     ¿Hay Secure Enclave? ¿Touch ID con huellas? No pide nada.
+//!   prueba [--n 1000]        Crea la clave de identidad en el Secure Enclave, firma y
+//!                            verifica fuera del chip, comprueba que una firma alterada no
+//!                            vale, intenta exportar la clave privada (debe negarse) y mide n
+//!                            firmas en el Secure Enclave y en memoria. Deja la clave creada.
+//!   usar                     Abre la clave creada antes (p. ej. tras reiniciar), firma y
+//!                            verifica.
+//!   borrar                   Borra la clave de identidad de prueba.
+//!   admin-crear              Crea la clave de administración (no pide nada al crearla).
+//!   admin-firmar             Firma con ella: pide Touch ID o la contraseña. Probad a aceptar
+//!                            y, en otra ejecución, a cancelar.
+//!   admin-borrar             Borra la clave de administración de prueba.
+//! ```
+//!
+//! En macOS las claves de prueba se guardan en `atm-pruebas/temporales/claves-macos/`.
+//!
 //! Sale con 0 si todo lo comprobado es correcto, 1 si algo falla y 2 si falta algo en el
-//! equipo (sin TPM, sin Windows Hello configurado).
+//! equipo (sin TPM, sin Windows Hello configurado, sin Secure Enclave).
 
 #![allow(clippy::unwrap_used)]
 
 use std::process::ExitCode;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main() -> ExitCode {
-    eprintln!("Este programa solo funciona en Windows. La parte de macOS va en el set G.");
+    eprintln!("Este programa solo funciona en Windows y en macOS.");
     ExitCode::from(2)
+}
+
+#[cfg(target_os = "macos")]
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match en_macos::ejecutar(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("ERROR: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -367,5 +403,336 @@ mod en_windows {
 
     fn hex(b: &[u8]) -> String {
         b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod en_macos {
+    use std::path::PathBuf;
+    use std::process::ExitCode;
+    use std::time::Instant;
+
+    use atmosphere_platform::claves::macos::{
+        disponible, hex, info, intentar_exportar_privada, sha256, verificar_p256, ClaveEnclave,
+        Dialogo, ErrorMac, Uso,
+    };
+    use atmosphere_platform::claves::{ErrorClaves, Tiempos};
+    use ring::rand::SystemRandom;
+    use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+
+    const TEXTO: &[u8] = b"Atmosphere TT-0.06: texto de prueba firmado por el equipo";
+
+    type Res = Result<ExitCode, ErrorClaves>;
+
+    fn carpeta() -> PathBuf {
+        atmosphere_core::pruebas::raiz().join("claves-macos")
+    }
+
+    fn ruta_identidad() -> PathBuf {
+        carpeta().join("identidad.se")
+    }
+
+    fn ruta_administracion() -> PathBuf {
+        carpeta().join("administracion.se")
+    }
+
+    fn opcion<'a>(args: &'a [String], nombre: &str) -> Option<&'a str> {
+        args.iter()
+            .position(|a| a == nombre)
+            .and_then(|i| args.get(i + 1))
+            .map(String::as_str)
+    }
+
+    fn bien(ok: bool) -> &'static str {
+        if ok {
+            "BIEN"
+        } else {
+            "MAL"
+        }
+    }
+
+    fn salida(ok: bool) -> ExitCode {
+        if ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    }
+
+    pub fn ejecutar(args: &[String]) -> Res {
+        match args.first().map(String::as_str) {
+            Some("info") => {
+                println!("{}", info().describir());
+                Ok(ExitCode::SUCCESS)
+            }
+            Some("prueba") => prueba(
+                opcion(args, "--n")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(1000),
+            ),
+            Some("usar") => usar(),
+            Some("borrar") => borrar(ruta_identidad()),
+            Some("admin-crear") => admin_crear(),
+            Some("admin-firmar") => admin_firmar(),
+            Some("admin-borrar") => borrar(ruta_administracion()),
+            _ => {
+                eprintln!("Uso: claves info | prueba [--n 1000] | usar | borrar | admin-crear | admin-firmar | admin-borrar");
+                Ok(ExitCode::from(2))
+            }
+        }
+    }
+
+    fn sin_enclave() -> Option<ExitCode> {
+        if disponible() {
+            return None;
+        }
+        println!("Sin Secure Enclave no se puede crear la clave en el chip (Mac Intel sin T2 o máquina virtual).");
+        Some(ExitCode::from(2))
+    }
+
+    fn crear_carpeta() -> Result<(), ErrorClaves> {
+        std::fs::create_dir_all(carpeta()).map_err(|e| {
+            ErrorMac::Archivo {
+                que: "crear la carpeta de las claves de prueba",
+                detalle: e.to_string(),
+            }
+            .into()
+        })
+    }
+
+    /// Firma y verifica; devuelve `true` si todo cuadra.
+    fn firmar_y_verificar(clave: &ClaveEnclave) -> Result<bool, ErrorClaves> {
+        let firma = clave.firmar(TEXTO)?;
+        let publica = clave.publica();
+        let valida = verificar_p256(&publica, TEXTO, &firma)?;
+        println!(
+            "  Firma del texto de prueba verificada con la clave pública: {}",
+            bien(valida)
+        );
+        let mut otra = firma;
+        otra[10] ^= 1;
+        let alterada = verificar_p256(&publica, TEXTO, &otra)?;
+        println!("  Firma alterada en un bit rechazada: {}", bien(!alterada));
+        let cambiado = verificar_p256(&publica, b"otro texto", &firma)?;
+        println!(
+            "  La misma firma con otro texto rechazada: {}",
+            bien(!cambiado)
+        );
+        println!(
+            "  Huella de la clave pública (SHA-256): {}",
+            hex(&sha256(&publica))
+        );
+        Ok(valida && !alterada && !cambiado)
+    }
+
+    fn medir(
+        n: usize,
+        mut firmar: impl FnMut(&[u8]) -> Result<(), ErrorClaves>,
+    ) -> Result<Tiempos, ErrorClaves> {
+        let mut v = Vec::with_capacity(n);
+        for i in 0..n {
+            let m = format!("mensaje {i}");
+            let t = Instant::now();
+            firmar(m.as_bytes())?;
+            v.push(t.elapsed());
+        }
+        Ok(Tiempos::de(v))
+    }
+
+    fn prueba(n: usize) -> Res {
+        println!("{}", info().describir());
+        if let Some(c) = sin_enclave() {
+            return Ok(c);
+        }
+        crear_carpeta()?;
+        let ruta = ruta_identidad();
+        println!(
+            "\n1. Crear la clave de identidad en el Secure Enclave ({})",
+            ruta.display()
+        );
+        let inicio = Instant::now();
+        let clave = match ClaveEnclave::crear(&ruta, Uso::Identidad) {
+            Ok(c) => c,
+            Err(ErrorClaves::Mac(ErrorMac::YaExiste(_))) => {
+                println!("  Ya existe una clave de prueba. Usad «claves usar» o borradla con «claves borrar».");
+                return Ok(ExitCode::from(2));
+            }
+            Err(e) => return Err(e),
+        };
+        println!(
+            "  Creada en {:.0} ms. Archivo de {} bytes (bloque cifrado por el Secure Enclave).",
+            inicio.elapsed().as_secs_f64() * 1000.0,
+            std::fs::metadata(&ruta).map(|m| m.len()).unwrap_or(0)
+        );
+
+        println!("\n2. Firmar y verificar");
+        let mut todo = firmar_y_verificar(&clave)?;
+
+        println!("\n3. Intentar exportar la clave privada (debe negarse)");
+        let i = intentar_exportar_privada()?;
+        if i.exportada {
+            todo = false;
+            println!("  ¡SE EXPORTÓ (borrada sin mostrar)! — MAL");
+        } else {
+            println!("  Negado: {} — BIEN", i.detalle);
+        }
+        println!(
+            "  CryptoKit no tiene ninguna función para sacar la clave privada del Secure Enclave."
+        );
+
+        println!("\n4. Medir {n} firmas");
+        let chip = medir(n, |m| clave.firmar(m).map(|_| ()))?;
+        println!("  Secure Enclave: {chip}");
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+            .map_err(|_| ErrorClaves::Inesperado("ring: generar la clave".into()))?;
+        let mem = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .map_err(|_| ErrorClaves::Inesperado("ring: abrir la clave".into()))?;
+        let m = medir(n.max(1000), |x| {
+            mem.sign(&rng, x)
+                .map(|_| ())
+                .map_err(|_| ErrorClaves::Inesperado("ring: firmar".into()))
+        })?;
+        println!("  memoria (ring, clave de operación): {m}");
+        println!(
+            "  → Una firma en el chip cuesta lo que {:.0} en memoria. Firmar 5000 propuestas: {:.1} s en el chip, {:.3} s en memoria.",
+            chip.media.as_secs_f64() / m.media.as_secs_f64().max(1e-12),
+            chip.media.as_secs_f64() * 5000.0,
+            m.media.as_secs_f64() * 5000.0
+        );
+
+        println!("\nLa clave de prueba queda guardada. Reiniciad y ejecutad «claves usar» para comprobar que sigue funcionando; «claves borrar» la quita.");
+        println!(
+            "\nRESULTADO: {}",
+            if todo { "todo correcto" } else { "HAY FALLOS" }
+        );
+        Ok(salida(todo))
+    }
+
+    fn usar() -> Res {
+        println!("{}", info().describir());
+        if let Some(c) = sin_enclave() {
+            return Ok(c);
+        }
+        let ruta = ruta_identidad();
+        println!("Abrir la clave existente ({})", ruta.display());
+        let clave = match ClaveEnclave::abrir(&ruta) {
+            Ok(c) => c,
+            Err(ErrorClaves::NoExiste(_)) => {
+                println!("  No existe. Creadla antes con «claves prueba».");
+                return Ok(ExitCode::from(2));
+            }
+            Err(e) => return Err(e),
+        };
+        let ok = firmar_y_verificar(&clave)?;
+        println!(
+            "\nRESULTADO: {}",
+            if ok {
+                "la clave sigue ahí y firma"
+            } else {
+                "HAY FALLOS"
+            }
+        );
+        Ok(salida(ok))
+    }
+
+    fn borrar(ruta: PathBuf) -> Res {
+        match ClaveEnclave::abrir(&ruta) {
+            Ok(c) => {
+                c.borrar()?;
+                println!("Borrada {}.", ruta.display());
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(ErrorClaves::NoExiste(_)) => {
+                println!("No había ninguna clave en {}.", ruta.display());
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn admin_crear() -> Res {
+        let i = info();
+        println!("{}", i.describir());
+        if let Some(c) = sin_enclave() {
+            return Ok(c);
+        }
+        if !i.presencia {
+            println!("El usuario no puede identificarse (ni Touch ID ni contraseña): la clave no se podría usar.");
+            return Ok(ExitCode::from(2));
+        }
+        crear_carpeta()?;
+        let ruta = ruta_administracion();
+        match ClaveEnclave::crear(&ruta, Uso::Administracion) {
+            Ok(c) => {
+                println!(
+                    "Creada la clave de administración en {} (crearla no pide nada).",
+                    ruta.display()
+                );
+                println!(
+                    "  Clave pública P-256, huella {}",
+                    hex(&sha256(&c.publica()))
+                );
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(ErrorClaves::Mac(ErrorMac::YaExiste(_))) => {
+                println!(
+                    "Ya existe. Usad «claves admin-firmar» o borradla con «claves admin-borrar»."
+                );
+                Ok(ExitCode::from(2))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn admin_firmar() -> Res {
+        let ruta = ruta_administracion();
+        let c = match ClaveEnclave::abrir(&ruta) {
+            Ok(c) => c,
+            Err(ErrorClaves::NoExiste(_)) => {
+                println!("No existe la clave de administración. Creadla con «claves admin-crear».");
+                return Ok(ExitCode::from(2));
+            }
+            Err(e) => return Err(e),
+        };
+        println!("Firmando con la clave de administración. Aparecerá el diálogo de Touch ID o de la contraseña.");
+        println!("Probad a aceptar y, en otra ejecución, a cancelar. Para cancelar, usad el botón Cancelar SIN tocar el sensor.");
+        let t = Instant::now();
+        match c.firmar_con(
+            TEXTO,
+            Dialogo::Permitido {
+                motivo: "probar la clave de administración de Atmosphere",
+            },
+        ) {
+            Ok(firma) => {
+                let ok = verificar_p256(&c.publica(), TEXTO, &firma)?;
+                println!(
+                    "  FIRMÓ tras {:.1} s (incluye lo que tardaste en el diálogo). Firma de {} bytes. Verificación: {}",
+                    t.elapsed().as_secs_f64(),
+                    firma.len(),
+                    bien(ok)
+                );
+                println!(
+                    "\nRESULTADO: {}",
+                    if ok {
+                        "firma con presencia y verificable"
+                    } else {
+                        "LA FIRMA NO SE VERIFICA"
+                    }
+                );
+                Ok(salida(ok))
+            }
+            Err(ErrorClaves::Mac(ErrorMac::Cancelado)) => {
+                println!(
+                    "  NO FIRMÓ tras {:.1} s: cancelado por el usuario. Es lo correcto si cancelaste.",
+                    t.elapsed().as_secs_f64()
+                );
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(e) => {
+                println!("  NO FIRMÓ: {e}");
+                Ok(ExitCode::from(2))
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 # TT-0.02 — Ventana Tauri 2 que habla con el núcleo
 
-**Estado:** funciona en Windows (2026-11-16) y en Linux: la ventana muestra los datos del núcleo y cambia al cambiar el dato en Rust. La parte de Windows (set B) está completa; macOS e iPhone son el set G.
+**Estado:** funciona en Windows (2026-11-16), en Linux y en macOS (Mac M1, 2026-11-28, set G): la ventana muestra los datos del núcleo y cambia al cambiar el dato en Rust. **Hecha.** La parte de iPhone pasa a la fase 7 (`D-62`).
 
 **Equipo de la prueba:** entorno Linux de la sesión (Ubuntu 24.04, WebKitGTK 2.52, pantalla virtual), Rust 1.97.0, Tauri 2.12.5. En Windows: PC de sobremesa con placa Gigabyte B650 EAGLE AX, Windows 11 Pro N (10.0.26200), WebView2 157.0.4341.46.
 
@@ -55,7 +55,38 @@ Windows 10 y 11 traen WebView2; si faltara, la app no abre ventana y el error lo
 
 Nada en la arquitectura. Cambia la política de dependencias (licencias y dos avisos ignorados), explicada arriba y en `deny.toml`.
 
+## macOS (set G, 2026-11-28)
+
+**Equipo:** MacBook Air con chip M1, macOS 14.6.1 (Sonoma), Xcode 16.2, Rust 1.97.0, Tauri 2.12.5 (WebKit del sistema).
+
+**Sin cambios en el código:** la misma app de `app/` compila y funciona en macOS tal cual.
+
+**Cómo ejecutarlo (en el Mac):**
+
+```
+cargo run -p atmosphere-app                   # versión de depuración
+cargo build -p atmosphere-app --release       # ejecutable final: target/release/atmosphere
+./target/release/atmosphere
+```
+
+| Medida | macOS (Mac M1) |
+|---|---|
+| Compila sin avisos (`clippy -D warnings`) | Sí |
+| Test `el_nucleo_devuelve_las_tres_versiones_de_esquema` | Correcto |
+| La ventana muestra el dato del núcleo | Sí: versión de la app, SQLite y versión 1 en las tres bases |
+| Cambiar el dato en Rust cambia la ventana | Sí: con `version_app: "prueba"` la ventana muestra "prueba" |
+| Tamaño del ejecutable `--release` | 12 MB (Windows: 10 MB), también sin optimizar el tamaño |
+| Arranque hasta la primera respuesta (`--release`) | **Primera apertura tras compilar: 1133 ms. Siguientes: 282, 286 y 292 ms (media 287 ms)**, lo mismo que en Windows (280 ms) |
+
+- **La primera apertura tarda más** (1,1 s) porque es la primera vez que se ejecuta ese ejecutable recién compilado: macOS lo revisa antes de abrirlo y carga desde el disco el motor web (WebKit). La comparación justa con Windows son las siguientes. El arranque en frío tras reiniciar no se ha medido.
+- **Basta con las herramientas de línea de órdenes de Apple.** Para la app de escritorio, Tauri no necesita Xcode completo (lo dice su guía de requisitos); Xcode solo hace falta para el iPhone (fase 7). En el Mac de pruebas había que seleccionar Xcode con `xcode-select -s` porque estaban activas las herramientas de línea de órdenes.
+- Tras subir `url` (2.5.9) y `cookie` (0.18.3) por dos avisos de seguridad nuevos que llegan por Tauri (ver abajo), la app compila y arranca igual en el Mac.
+
+**Dos avisos de seguridad nuevos en paquetes de Tauri (set G, 2026-11-28).** Se publicaron después del set F y hacían fallar `cargo deny` y `cargo audit` sin que el código cambiara: `url` 2.5.8 (RUSTSEC-2026-0592: una dirección con miles de prefijos `blob:` agota la pila y cierra el programa) y `cookie` 0.18.2 (RUSTSEC-2026-0594: cookies cifradas en procesos que se duplican con `fork`). Los dos llegan solo a través de Tauri (`cargo tree -i`), no los usan core, net ni platform, y en la práctica no afectan a Atmosphere (la ventana solo carga páginas propias; no hay cookies ni `fork`). **Decidido por el usuario: subir a las versiones corregidas** (`url` 2.5.9, `cookie` 0.18.3 y `form_urlencoded` 1.2.3, que sube con `url`): solo cambia `Cargo.lock`, sin paquetes nuevos. De paso, dos excepciones de `deny.toml` (glib, RUSTSEC-2024-0429, y chrono, RUSTSEC-2026-0543) se quitan porque `cargo deny` ya no las detecta; siguen en `.cargo/audit.toml`, porque `cargo audit` revisa `Cargo.lock` entero sin mirar el sistema de destino.
+
+**Qué cambia en el diseño (macOS):** nada.
+
 ## Pendiente
 
-- Opcional: el arranque en frío (primera apertura tras reiniciar el equipo).
-- macOS e iPhone: set G.
+- Opcional: el arranque en frío (primera apertura tras reiniciar el equipo), en Windows y en macOS.
+- iPhone: fase 7 (`D-62`).

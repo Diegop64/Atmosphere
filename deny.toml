@@ -16,16 +16,14 @@ targets = [
 yanked = "deny"
 unmaintained = "all"
 ignore = [
-    # Los dos llegan solo a través de gtk-rs 0.18, que Tauri usa únicamente en Linux.
-    # Atmosphere no se distribuye para Linux (D-10: Windows, macOS e iPhone); en esas
-    # plataformas ninguno de los dos se compila (comprobado con `cargo tree --target`).
-    # Revisar al subir de Tauri: si dejan de aparecer, quitar estas líneas.
+    # Llega solo a través de gtk-rs 0.18, que Tauri usa únicamente en Linux. Atmosphere no
+    # se distribuye para Linux (D-10: Windows, macOS e iPhone); en esas plataformas no se
+    # compila (comprobado con `cargo tree --target`). Revisar al subir de Tauri: si deja de
+    # aparecer, quitar esta línea.
+    # Las excepciones de glib (RUSTSEC-2024-0429) y chrono (RUSTSEC-2026-0543) se quitaron
+    # de aquí en el set G (2026-11-28): `cargo deny` ya no las detecta. Siguen en
+    # .cargo/audit.toml, porque `cargo audit` sí.
     { id = "RUSTSEC-2024-0370", reason = "proc-macro-error sin mantenimiento; solo en Linux, vía glib-macros (set B, TT-0.02)" },
-    { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter; solo en Linux, vía gtk (set B, TT-0.02)" },
-    # chrono, marcado sin mantenimiento el 2026-11-18 (no es una vulnerabilidad y no hay
-    # versión que lo corrija). Llega solo a través de Tauri: tauri-utils → serde_with →
-    # chrono. Atmosphere no lo usa directamente. Revisar al subir de Tauri.
-    { id = "RUSTSEC-2026-0543", reason = "chrono sin mantenimiento; solo vía Tauri (tauri-utils → serde_with)" },
 ]
 
 [licenses]

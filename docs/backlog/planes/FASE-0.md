@@ -242,7 +242,7 @@ A ──┬── B ──┐
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
 | **Tareas** | Las partes de macOS de TT-0.02, TT-0.06 y TT-0.07 (sin puntos propios: cierra esas tres en la fase 0). Las de iPhone pasan a la fase 7 (`D-62`) |
 | **Necesita de vosotros** | El Mac con Xcode (unos 16-20 GB libres) |
 | **Cargar** | Los resultados `docs\pruebas\TT-0.02.md`, `TT-0.06.md` y `TT-0.07.md` · `arquitectura\02-topologias.md` sección 5.4 · `DECISIONES.md` D-62 |

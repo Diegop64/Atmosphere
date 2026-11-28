@@ -827,7 +827,7 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 - Firma RSA-2048 con **PKCS #1 v1.5 y SHA-256** (no PSS, aunque lo diga la documentación de Microsoft); clave pública en `BCRYPT_RSAPUBLIC_BLOB`.
 - **Sin Windows Hello configurado** no hay clave de administración: la app pide configurarlo (basta un PIN) antes de la primera acción delicada. Se detecta con `KeyCredentialManager.IsSupportedAsync`, que en las pruebas respondió bien en los dos casos.
 - Desde la app el diálogo puede aparecer detrás de la ventana (fallo de Windows): pedirlo con la ventana de la app como propietaria (`IKeyCredentialManagerInterop`).
-- En macOS e iPhone, P-256 en el Secure Enclave con Touch ID o el código del equipo (set G).
+- En macOS e iPhone, P-256 en el Secure Enclave con Touch ID o el código del equipo. En macOS, probado en el set G (`D-63`).
 
 **Lo que cuesta.** Dos algoritmos para la clave de administración según la plataforma, en una verificación que solo hace el propio equipo.
 
@@ -879,6 +879,34 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 **Lo que cuesta.** Se construye la interfaz de escritorio sin saber si Tauri valdrá en iPhone. Si no vale, la interfaz del iPhone se hace aparte (por ejemplo, en Swift sobre el mismo núcleo en Rust), con más trabajo en la fase 7. Mientras tanto, conviene que la interfaz siga siendo una capa fina sobre el núcleo.
 
 **Revisar si** Tauri 3 sale estable antes de la fase 7 (ver TT-0.02), o si se adelanta el iPhone.
+
+### D-63 — En macOS, las claves se crean con CryptoKit y se guardan como bloque del Secure Enclave · Decidido (set G)
+
+**Problema.** ARQ 9.2 pone las claves de identidad y de administración del Mac en el Secure Enclave. La forma habitual de guardar una clave así es el llavero, pero macOS solo lo permite a programas firmados con un perfil de Apple, que exige una cuenta de desarrollador; sin él responde -34018 (comprobado con una sonda en el set G). Además, los tests de `cargo test` son programas sueltos que no pueden llevar ese perfil.
+
+**Opciones.**
+1. El crate `security-framework`, guardando en el llavero.
+2. El crate `objc2-security`, guardando en el llavero.
+3. Llamadas directas a Security.framework, guardando en el llavero.
+4. CryptoKit desde un archivo en Swift: el Secure Enclave entrega un bloque cifrado por él mismo, que solo ese chip sabe usar, y el programa lo guarda en un archivo.
+
+**Elegido y por qué.** La 4, decidida por los autores (2026-11-28) tras la evaluación y la sonda.
+
+- Funciona sin cuenta de Apple ni perfiles, también en los tests y en los programas de prueba. Las opciones 1 a 3 firman, pero no pueden guardar la clave sin el perfil.
+- No entra ningún paquete nuevo: `swift-rs`, que compila la parte en Swift, ya estaba en `Cargo.lock` por Tauri.
+- La protección es la misma que en Windows con el TPM, que también guarda en disco la clave cifrada por el chip: el archivo no sirve en otro Mac y la clave privada nunca sale del chip. La clave de administración exige Touch ID o la contraseña del Mac en cada firma, y eso lo aplica el Secure Enclave, no el archivo.
+- Las tres claves del Mac son ECDSA P-256: en macOS no hace falta la excepción de D-60.
+
+**Detalles para la fase 1.**
+- Dónde vive el archivo: en la carpeta de datos de la app, con permisos 0600, como `device.sqlite`. Formato del set G: 8 bytes de cabecera (`ATMSE1`, uso, reservado) más el bloque.
+- La firma recibe el mensaje, no un resumen (CryptoKit no admite resúmenes de fuera). Coincide con el rasgo `FirmanteIdentidad` del módulo net; Windows firma resúmenes y el rasgo común debe unificarlo.
+- Cada firma de administración abre la clave con un contexto de autenticación nuevo, para que una autorización no sirva para la siguiente. Para la de identidad, que no pide nada, se puede mantener abierta (ahorra unos 2,4 ms de los 11,9 ms por firma).
+- Sin Secure Enclave (Mac Intel sin chip T2, máquinas virtuales) se detecta y se dice; el plan B de ARQ 9.2 queda por decidir si se da soporte a esos Mac.
+- Para compilar `platform` en el Mac hacen falta Xcode o las herramientas de línea de órdenes de Apple; desde Windows ya no se puede compilar `platform` para macOS (net sí).
+
+**Lo que cuesta.** Swift entra en la compilación del Mac, con una frontera C entre Swift y Rust (`unsafe` acotado en `platform/src/claves/macos.rs`, D-56). Como en Windows, cualquier programa de la sesión del usuario puede usar la clave de identidad mientras esté en el equipo, cosa que ARQ 9.2 ya asume; con el llavero y una cuenta de desarrollador se podría limitar a la app.
+
+**Revisar si** se contrata la cuenta de desarrollador de Apple (por ejemplo, para distribuir la app firmada y notarizada): entonces conviene valorar el llavero de protección de datos, que ata la clave a la firma de la app.
 
 ---
 
@@ -948,3 +976,4 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-60 | Clave de administración en Windows: RSA-2048 con Windows Hello | Decidido (excepción acotada a SEC-21) | 11 |
 | D-61 | Dos conexiones por pareja: control y datos | Decidido (ajusta D-42) | 11 |
 | D-62 | La prueba de iPhone pasa a la fase 7 | Decidido (aplaza parte de D-10) | 11 |
+| D-63 | Claves de macOS con CryptoKit, guardadas como bloque del Secure Enclave | Decidido (set G) | 11 |

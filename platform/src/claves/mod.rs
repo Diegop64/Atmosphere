@@ -1,21 +1,21 @@
-//! Claves del equipo en el chip de seguridad y presencia del usuario (TT-0.06, set E; ARQ 9.2,
-//! D-30, SEC-11, SEC-21, ESC-02).
+//! Claves del equipo en el chip de seguridad y presencia del usuario (TT-0.06, sets E y G;
+//! ARQ 9.2, D-30, SEC-11, SEC-21, ESC-02).
 //!
 //! La arquitectura pide tres claves por equipo:
 //!
-//! | Clave | Dónde | Cómo se prueba aquí |
+//! | Clave | Windows (set E) | macOS (set G) |
 //! |---|---|---|
-//! | Identidad | Chip de seguridad (TPM) o, si no hay, almacén del sistema | [`windows::ClaveGuardada`] con [`Almacen::Tpm`] o [`Almacen::Sistema`] |
-//! | Administración | Chip o almacén, **con presencia** (Windows Hello) | [`hello`] |
-//! | Operación | Memoria, rotada | [`windows::ClaveMemoria`] |
+//! | Identidad | TPM o, si no hay, almacén del sistema: `windows::ClaveGuardada` con [`Almacen::Tpm`] o [`Almacen::Sistema`] | Secure Enclave: `macos::ClaveEnclave` con `macos::Uso::Identidad` |
+//! | Administración | Windows Hello, **con presencia**: `hello` | Secure Enclave con Touch ID o la contraseña: `macos::Uso::Administracion` |
+//! | Operación | Memoria: `windows::ClaveMemoria` | Memoria: la de `atmosphere-net` |
 //!
 //! Todas son ECDSA P-256 (SEC-21) **salvo la de Windows Hello**: Windows solo crea claves
-//! RSA de 2048 bits con presencia (`KeyCredentialManager`). Es uno de los resultados del set.
+//! RSA de 2048 bits con presencia (`KeyCredentialManager`; D-60). En macOS las tres son P-256.
 //!
 //! Este archivo es portable (tipos, errores y estadísticas de tiempos, probados en todos los
-//! sistemas). Las llamadas a Windows están en `windows.rs` y `hello.rs`, con `unsafe`
-//! permitido solo allí y cada bloque justificado con `SEGURIDAD:` (D-56). Fuera de Windows
-//! no hay nada que probar: el Mac va en el set G.
+//! sistemas). Las llamadas al sistema están en `windows.rs` y `hello.rs` (Windows) y en
+//! `macos.rs` con su parte en Swift (`platform/swift/ClavesSE`), con `unsafe` permitido solo
+//! allí y cada bloque justificado con `SEGURIDAD:` (D-56).
 
 use std::fmt;
 use std::time::Duration;
@@ -26,6 +26,11 @@ pub mod windows;
 
 #[cfg(windows)]
 pub mod hello;
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+// D-56: llamadas a la parte en Swift, cada bloque justificado con `SEGURIDAD:`
+pub mod macos;
 
 /// Dónde se guarda una clave persistente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +69,9 @@ pub enum ErrorClaves {
     Hello(String),
     /// Respuesta inesperada (tamaños, formatos).
     Inesperado(String),
+    /// Error de las claves de macOS: Secure Enclave, Touch ID o el archivo de la clave.
+    #[cfg(target_os = "macos")]
+    Mac(macos::ErrorMac),
 }
 
 impl ErrorClaves {
@@ -88,6 +96,8 @@ impl fmt::Display for ErrorClaves {
             ),
             ErrorClaves::Hello(m) => write!(f, "Windows Hello: {m}"),
             ErrorClaves::Inesperado(m) => write!(f, "respuesta inesperada: {m}"),
+            #[cfg(target_os = "macos")]
+            ErrorClaves::Mac(e) => write!(f, "macOS: {e}"),
         }
     }
 }

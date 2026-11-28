@@ -435,9 +435,12 @@ Resources               : 1 total\r\n\
 
     #[test]
     fn sin_defender_es_no_analizado_nunca_limpio() {
-        let carpeta = atmosphere_core::pruebas::raiz();
+        // Carpeta propia: antes se usaba la raíz de los temporales, que puede no existir
+        // todavía si este test corre antes que los demás (set G, en el Mac con `cargo test`).
+        let d = atmosphere_core::pruebas::CarpetaDePrueba::nueva("defender-sin").unwrap();
+        let carpeta = d.ruta();
         // Defender no instalado o sin MpCmdRun.exe (otro antivirus lo ha retirado).
-        let inf = analizar_con(None, &carpeta, Modo::SoloInformar);
+        let inf = analizar_con(None, carpeta, Modo::SoloInformar);
         assert!(
             matches!(inf.resultado, Resultado::NoAnalizado { .. }),
             "{:?}",
@@ -445,7 +448,7 @@ Resources               : 1 total\r\n\
         );
         // MpCmdRun.exe localizado pero imposible de lanzar.
         let falso = carpeta.join("no-existe-atmosphere").join("MpCmdRun.exe");
-        let inf = analizar_con(Some(falso), &carpeta, Modo::SoloInformar);
+        let inf = analizar_con(Some(falso), carpeta, Modo::SoloInformar);
         let Resultado::NoAnalizado { motivo } = inf.resultado else {
             panic!("se esperaba NoAnalizado: {:?}", inf.resultado);
         };
