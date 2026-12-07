@@ -14,7 +14,7 @@
 //!
 //! Variables: `ATM_SET_I_ENTRADAS` (100 000) y `ATM_SET_I_CAMBIOS` (500 000) para el viaje
 //! en el tiempo; `ATM_SET_I_INDEXAR=<carpeta>` para la indexación (se lee, no se toca).
-//! Cada prueba deja su tabla en `target\tt011-<prueba>.md`.
+//! Cada prueba deja su tabla en `target\tt011-<prueba>.md` (en la raíz del proyecto).
 
 // Los fallos de preparación de una prueba deben detenerla: aquí `unwrap` es lo correcto.
 #![allow(clippy::unwrap_used)]
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use atmosphere_core::almacen::{self, Almacen, Parametros};
 use atmosphere_core::db::rusqlite::{params, Connection};
 use atmosphere_core::db::{self, DbKind};
-use atmosphere_core::pruebas::{carpeta_del_proyecto, CarpetaDePrueba};
+use atmosphere_core::pruebas::CarpetaDePrueba;
 
 // ── Utilidades ──────────────────────────────────────────────────────────────────
 
@@ -82,7 +82,10 @@ fn cumple(ok: bool) -> &'static str {
 
 fn guardar_informe(nombre: &str, texto: &str) {
     println!("{texto}");
-    let destino = carpeta_del_proyecto().join("target");
+    // `<proyecto>\target`, como las baterías anteriores (carpeta_del_proyecto es atm-pruebas).
+    let destino = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("target");
     if fs::create_dir_all(&destino).is_ok() {
         let _ = fs::write(destino.join(format!("tt011-{nombre}.md")), texto);
     }

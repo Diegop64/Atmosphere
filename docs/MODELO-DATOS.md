@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Estado** | v1.1 (esquema 1) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.9 |
-| **Fecha** | 2026-11-15 |
-| **Archivos SQL** | [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql) |
-| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. No se ha probado con volumen real (tarea TT-0.11). |
+| **Estado** | v1.2 (esquema 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Fecha** | 2026-11-28 |
+| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql) |
+| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
 
 Este documento manda sobre los datos. Si la arquitectura y este documento discrepan en un nombre de tabla o de campo, vale este.
 
@@ -17,7 +17,7 @@ Este documento manda sobre los datos. Si la arquitectura y este documento discre
 |---|---|---|---|---|
 | **`space.sqlite`** | En el disco del espacio: `<volumen>\.atmosphere\<space_id>\` | Una por carpeta compartida | El equipo anfitrión | Todo lo que **es** el espacio: catálogo, versiones, historial, registro. Viaja con el disco. |
 | **`device.sqlite`** | En la carpeta de datos del equipo | Una por equipo | Ese equipo | Todo lo que es **confianza y trabajo propio**: identidad, equipos emparejados, permisos, cambios pendientes. No viaja con ningún disco. |
-| **`replicas/<space_id>.sqlite`** | En la carpeta de datos del equipo | Una por espacio de otro equipo | Ese equipo | La lista de archivos de un espacio ajeno, para poder explorarlo. Se puede borrar y reconstruir. |
+| **`replicas/<anfitrión>-<space_id>.sqlite`** | En la carpeta de datos del equipo | Una por espacio de otro equipo, identificado por quién lo comparte (`D-65`) | Ese equipo | La lista de archivos de un espacio ajeno, para poder explorarlo. Se puede borrar y reconstruir. |
 
 Por qué tres y no una:
 
@@ -58,7 +58,7 @@ Por qué tres y no una:
 
 | Tabla | Para qué sirve | Crece con | ¿Solo añadir? |
 |---|---|---|---|
-| `space` | Identidad, revisión actual (`seq`), época y ajustes del espacio. Una fila. | — | No |
+| `space` | Identidad, revisión actual (`seq`), época y ajustes del espacio; desde la v1.2, también los parámetros del almacén (inmutables) y el estado de la huella del catálogo. Una fila. | — | No |
 | `rules` | Reglas por patrón: versionar, sin historial o excluir. | Reglas | No |
 | `devices` | Equipos que aparecen en el espacio, con un número corto. | Equipos | Sí |
 | `entries` | **Catálogo**: el estado actual de cada archivo y carpeta. | Archivos | No |
@@ -68,9 +68,10 @@ Por qué tres y no una:
 | `contents` | Cada contenido completo y su lista de bloques. | Contenidos distintos | Sí |
 | `packs` | Paquetes donde se guardan los bloques. | Datos guardados | Sí |
 | `chunks` | Dónde está cada bloque: paquete y posición. | Bloques distintos | Sí |
-| `member_state` | Hasta dónde está al día cada miembro y sus contadores. | Miembros | No |
+| `member_state` | Hasta dónde está al día cada miembro (último `ACK` y cuándo llegó) y sus contadores, incluido el de sus `NOTICE`. | Miembros | No |
+| `notices` | Avisos para cada miembro (`NOTICE`), que se reenvían al conectar los que no ha recibido (v1.2). | Avisos | No |
 | `applied_ops` | Propuestas ya resueltas, para no aplicarlas dos veces. | Propuestas (se limpia a los 90 días) | No |
-| `approvals` | Propuestas que esperan aprobación o están retenidas por el freno. | Pendientes | No |
+| `approvals` | Propuestas que esperan aprobación: por protección, por el freno o porque el miembro tiene la revisión de cambios activada (`revision`, `D-66`). | Pendientes | No |
 | `brake_events` | Cada vez que salta el freno de cambios masivos. | Eventos | No |
 | `intents` | Diario de lo que se está haciendo, para recuperarse de un apagado. | Operaciones en curso | No |
 | `transfers` | Subidas y descargas en curso con otros equipos. | Transferencias activas | No |
@@ -97,6 +98,10 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
 4. `versions.storage` vale `none` cuando el contenido no se pudo conservar; entonces no hay fila en `contents`.
 5. Los bloques se escriben en el paquete **antes** de la transacción; `packs.size` solo avanza al confirmarla.
 6. `devices`, `versions`, `contents`, `chunks`, `entry_revs` y `log` nunca se reescriben: es lo que permitirá a un espejo copiarlas por tramos.
+7. **El estado de la huella del catálogo** (`space.catalog_lthash`, P-2) se actualiza en la misma transacción que cambia el catálogo. Si está vacío (base migrada desde la v1), se calcula entero al abrir el espacio.
+8. **Los parámetros del almacén** (`chunk_*`, `pack_size`, `zstd_level`) se ponen al crear el espacio; en una base migrada desde la v1 se copian una vez de `parametros.txt`, que después deja de usarse. El esquema impide cambiarlos (SEC-31).
+9. **El cuerpo de cada entrada de `log`** usa el identificador completo del equipo (32 bytes), no `device_no`, para que la cadena sea la misma en cualquier copia (PROTOCOLO 5.3.1). `action` y `result` son de la lista cerrada de PROTOCOLO 5.3.1 (RP-36), entre ellos `cambio_de_epoca`.
+10. **Una propuesta retirada** por su autor se guarda en `applied_ops` con resultado `rechazada` y detalle `retirada`, para que no se aplique si reaparece (RP-19).
 
 ### 3.4 Esquema
 
@@ -404,6 +409,19 @@ CREATE TRIGGER entry_revs_close_only BEFORE UPDATE ON entry_revs
                                      BEGIN SELECT RAISE(ABORT, 'en entry_revs solo se puede cerrar la fila vigente'); END;
 ```
 
+### 3.5 Migración 2 (esquema v1.2)
+
+Archivo: [esquema/migraciones/space-2.sql](esquema/migraciones/space-2.sql). Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `space`: `chunk_min`, `chunk_avg`, `chunk_max`, `chunk_large_avg`, `pack_size`, `zstd_level`, con disparadores que exigen los seis juntos y coherentes, e impiden cambiarlos una vez puestos | Parámetros del almacén dentro de la base (set I, punto 4; TT-0.05, hallazgo 1). Valores de un espacio nuevo: 4 096 / 16 384 / 65 536 / 1 048 576 / 134 217 728 / 3 |
+| `space.catalog_lthash` (2 048 bytes) | Estado de la huella del catálogo (P-2) |
+| `member_state.acked_at`, `member_state.next_notice_no` y la tabla `notices` | Último `ACK` de cada miembro y sus avisos numerados (P-9) |
+| `approvals.reason` admite `revision` | Revisión de cambios del miembro (`D-66`) |
+| `receipts.kind`: `resultado`, `sincronizado`, `descargado`, `exportado` | Los mismos tipos en las dos bases (P-9) |
+| Índice `entry_revs_seq` sobre `entry_revs (seq_from)` | "Qué cambió entre dos revisiones" sin recorrer toda la historia (TT-0.11) |
+
 ## 4. `device.sqlite`
 
 ### 4.1 Tablas
@@ -412,13 +430,13 @@ CREATE TRIGGER entry_revs_close_only BEFORE UPDATE ON entry_revs
 |---|---|
 | `identity` | Este equipo: identificador, claves públicas, nombre y modo. Una fila. |
 | `operation_keys` | Claves de operación, que firman las propuestas y se renuevan cada 24 h. |
-| `peers` | **Equipos emparejados**, con el alias que les pone el usuario. Cada fila va firmada con la clave de administración. |
-| `revocations` | Avisos de revocación emitidos o recibidos, y si se han confirmado. |
+| `peers` | **Equipos emparejados**, con el alias que les pone el usuario. Cada fila va firmada con la clave de administración, con su número y su algoritmo (`admin_numero`, `admin_alg`). |
+| `revocations` | Avisos de revocación emitidos o recibidos, únicos por `aviso_id`, y si se han confirmado, descartado o anulado (P-8, RP-24). |
 | `home_networks` | Redes marcadas como "casa". Fuera de ellas la app no anuncia ni escucha. |
 | `hosted_spaces` | Espacios que este equipo aloja, y la mayor revisión vista de cada uno, para detectar un retroceso. |
-| `members` | **Quién accede a qué espacio y con qué permisos.** Cada fila va firmada con la clave de administración. |
-| `remote_spaces` | Espacios de otros equipos a los que este tiene acceso. |
-| `witness` | Último punto de control visto de cada espacio remoto, para detectar que su anfitrión reescribe el pasado. |
+| `members` | **Quién accede a qué espacio y con qué permisos**, y si sus cambios se revisan antes de aplicarlos (`review_changes`, `D-66`). Cada fila va firmada con la clave de administración. |
+| `remote_spaces` | Espacios de otros equipos, por **(anfitrión, `space_id`)** (`D-65`): los ofrecidos sin aceptar, los rechazados y aquellos a los que este tiene acceso. |
+| `witness` | Último punto de control visto de cada espacio remoto, con su `log_id`, para detectar que su anfitrión reescribe el pasado. |
 | `blobs`, `blob_roles` | Contenido de espacios ajenos guardado aquí, y el papel que cumple: caché, fijado, pendiente o enviado. |
 | `pin_rules` | Archivos y carpetas marcados para tener sin conexión. |
 | `work_copies` | Archivos de otros equipos abiertos para editar. |
@@ -433,7 +451,10 @@ CREATE TRIGGER entry_revs_close_only BEFORE UPDATE ON entry_revs
 - **Un registro de `peers` o `members` sin firma de administración válida se ignora.** Añadir una fila a mano en la base no da acceso a nadie.
 - **Las claves privadas no están en la base.** Viven en el chip de seguridad o en el almacén del sistema; aquí solo hay claves públicas y referencias.
 - **Una propuesta sale de `outbox` solo cuando el anfitrión la resuelve** (INV-10). Si lleva contenido y se aplica, pasa a `sent` y su contenido cambia de papel sin copiarse.
-- **`outbox.author_counter` no se repite por espacio**: es lo que impide que una propuesta se aplique dos veces o se reenvíe.
+- **`outbox.author_counter` no se repite por espacio remoto** (anfitrión y `space_id`): es lo que impide que una propuesta se aplique dos veces o se reenvíe.
+- **Permisos (P-19):** el esquema rechaza un permiso sin `ver` y `auditar` sin `leer`.
+- **Una carpeta ofrecida no se usa hasta aceptarla** (`D-65`): con `state = 'ofrecida'` no hay réplica, ni bandeja, ni testigo. Al aceptar pasa a `activo`; al rechazar, a `rechazada`, y solo se vuelve a preguntar si su `SPACE_STATE` cambia.
+- **Contra volver a un registro anterior (RP-25):** el mayor `admin_numero` firmado no se guarda aquí, sino en el almacén seguro del sistema, y se compara al arrancar.
 - **Ajustes de la app en `settings`** (clave y valor por defecto): `brake_count` = 100 (archivos en 5 minutos; 0 desactiva el freno), `idle_warn_min` = 5, `idle_close_min` = 20 (0 = no cerrar nunca), `run_in_background` = 1, `start_with_system` = 1, `cache_max_bytes`, `sent_max_bytes`.
 
 ### 4.3 Esquema
@@ -698,13 +719,29 @@ CREATE TABLE settings (
 ) WITHOUT ROWID;
 ```
 
-## 5. `replicas/<space_id>.sqlite`
+### 4.4 Migración 2 (esquema v1.2)
+
+Archivo: [esquema/migraciones/device-2.sql](esquema/migraciones/device-2.sql). Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `peers`: `admin_numero`, `admin_alg` | Número y algoritmo de cada registro firmado (PROTOCOLO 5.6; RP-25) |
+| `members`: `admin_numero`, `admin_alg`, `review_changes` y la comprobación de las implicaciones de los permisos | PROTOCOLO 5.7, `D-66`, P-19 |
+| `revocations`: `aviso_id` (único), `motivo`, `sustituto`, `anula`, `emitido`, estado `anulada` | PROTOCOLO 5.5 (P-8, RP-24) |
+| `remote_spaces`: clave `(host_device_id, space_id)`, estados `ofrecida` y `rechazada`, `last_notice`, `review_changes` | `D-65` (P-18), PROTOCOLO 4.1 y 4.2 |
+| `witness`, `outbox`, `sent`, `blob_roles`: con `host_device_id`; `witness.log_id` | `D-65`; prueba de extensión del registro (P-3) |
+| `receipts.kind`: los cuatro tipos comunes (`aplicada` pasa a `resultado`; `servido`, a `descargado`) | P-9 |
+
+Las tablas que cambian de clave se rehacen: una nueva con el sufijo `_v2`, se copian las filas (con el anfitrión sacado de `remote_spaces`), se borra la vieja y se renombra la nueva. Una carpeta remota que ya se usaba queda `activo`: no hay que volver a aceptarla.
+
+## 5. `replicas/<anfitrión>-<space_id>.sqlite`
 
 Lo que un miembro sabe de un espacio ajeno. Solo guarda entradas activas: cuando el anfitrión borra algo, la fila desaparece de aquí. La papelera y el historial se piden al anfitrión cuando se abren.
 
 - Con permiso `ver` pero sin `leer`, `content_hash` llega vacío.
 - En modo perezoso (iPhone con espacios grandes), `children_loaded_seq` indica de qué carpetas se han cargado los hijos.
 - `meta.seq` es la revisión del anfitrión que refleja la réplica entera. Nunca hay una mezcla de dos revisiones.
+- Desde la v1.2, `meta.host_device_id` dice quién la comparte (`D-65`; el nombre del archivo lleva los dos identificadores en hexadecimal) y `meta.catalog_lthash` guarda la huella del catálogo calculada sobre la réplica, para comprobar el punto de control antes de publicarla (P-2).
 
 ```sql
 -- replicas/<space_id>.sqlite — una por espacio remoto, en el miembro.
@@ -783,7 +820,7 @@ WHERE seq_from > :n1 AND seq_from <= :n2
 ORDER BY seq_from;
 ```
 
-Esta consulta recorre la tabla por orden de cambio; con espacios grandes necesita un índice adicional sobre `seq_from`, que se añadirá si las mediciones de la fase 0 lo piden.
+Usa el índice `entry_revs_seq` (v1.2). Sin él recorría toda la historia: 62-112 ms con 600 000 filas en el PC de pruebas (TT-0.11), del orden de 1 s con 5 millones.
 
 **Historial de un archivo:**
 
@@ -837,7 +874,7 @@ En todas las que cambian algo: `space.seq` sube en uno y `children_seq` de la ca
 
 ## 8. Tamaño esperado
 
-Estimaciones de la revisión de escalabilidad; hay que medirlas en la fase 0.
+Estimaciones de la revisión de escalabilidad, por fila. **Medido en TT-0.11** (PC de pruebas, esquema 1): **999 bytes por entrada** (con su primera versión, dos bloques, su historia y su registro) y **625 bytes por cambio** (versión, dos bloques, historia y registro). El índice `entry_revs_seq` de la v1.2 añade unos 20 bytes por fila de historia.
 
 | Dato | Tamaño aproximado por fila |
 |---|---|
@@ -848,15 +885,16 @@ Estimaciones de la revisión de escalabilidad; hay que medirlas en la fase 0.
 | Entrada del registro | 300 bytes |
 | Entrada en la réplica de un miembro | 280 bytes |
 
-Ejemplo: un espacio con 100 000 archivos y 500 000 cambios acumulados ocupa del orden de 250 MB de base de datos, sin contar el contenido. Límite soportado: 1 000 000 de entradas activas y 5 000 000 de filas históricas por espacio.
+Ejemplo medido: un espacio con 100 000 archivos y 500 000 cambios acumulados ocupa **393 MB** de base de datos (se estimaban 250 MB), sin contar el contenido. Límite soportado: 1 000 000 de entradas activas y 5 000 000 de filas históricas por espacio, unos **4,1 GB** de base.
 
 ## 9. Lo que queda abierto
 
 | Qué | Cuándo se cierra |
 |---|---|
-| Formato exacto de `contents.manifest` y de los paquetes | Especificación de la fase 0 |
-| Formato de los bytes firmados (CBOR determinista) de propuestas, puntos de control, justificantes y registros de pares | Especificación del protocolo, fase 0 |
-| Índice adicional para comparar dos revisiones en espacios grandes | Fase 0, según mediciones (TT-0.11) |
+| Formato exacto de `contents.manifest` y de los paquetes | Implementado en el prototipo de TT-0.05 (32 bytes de huella + u32 de longitud por bloque; paquetes `ATMPAQ01`); se escribe aquí en la fase 1 |
+| ~~Formato de los bytes firmados de propuestas, puntos de control, justificantes y registros de pares~~ | Hecho: `PROTOCOLO.md` apartado 5 (TT-0.10) |
+| Dónde espera una propuesta a que termine su subida (estado "subida", RP-18) | Fase 4 |
+| ~~Índice adicional para comparar dos revisiones en espacios grandes~~ | Hecho en la v1.2: `entry_revs_seq` (TT-0.11) |
 | Tablas de espejo, buzón y traspaso de anfitrión | Antes de la fase 6 |
 | Procedimiento de purga (desactiva los disparadores de solo añadir) | Fase 5 |
 
@@ -864,9 +902,9 @@ Ejemplo: un espacio con 100 000 archivos y 500 000 cambios acumulados ocupa del 
 
 El código crea las bases a partir de los archivos de `esquema/`, incrustados al compilar (`core/src/db/schema.rs`). La versión del esquema se guarda en `PRAGMA user_version`.
 
-- **Mientras no haya ninguna versión publicada de la app**, el esquema 1 se puede corregir editando directamente los archivos de `esquema/` y este documento.
-- **Desde la primera versión publicada**, esos archivos quedan congelados. Cada cambio es una migración nueva, con el número siguiente, añadida al final de la lista en `schema.rs`, y su descripción aquí.
-- Cada migración se aplica en una transacción: o entra entera, o la base queda como estaba. Una base creada por una versión más nueva de la app no se abre.
+- **Desde el set I de la fase 0 (v1.2) cada cambio es una migración**, aunque aún no haya ninguna versión publicada: así el sistema de migraciones se prueba con cambios de verdad antes de que haga falta. Los archivos de la versión 1 (`esquema/*.sql`) quedan congelados; cada migración es un archivo `esquema/migraciones/<base>-<n>.sql`, añadido al final de la lista en `schema.rs`, y su descripción aquí.
+- Cada migración se aplica en una transacción: o entra entera, o la base queda como estaba. Mientras dura, las claves foráneas están desactivadas (lo pide SQLite para rehacer una tabla: crear la nueva, copiar, borrar la vieja y renombrar), y antes de confirmar se comprueban todas con `PRAGMA foreign_key_check`; si alguna fila no cuadra, la migración se deshace. Una base creada por una versión más nueva de la app no se abre.
+- Cada migración trae su test con datos de la versión anterior (`core/tests/esquema_v2.rs` para la 2).
 
 ## Historial del documento
 
@@ -874,3 +912,4 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 |---|---|---|
 | 1.0 | 2026-11-15 | Primera versión del esquema. |
 | 1.1 | 2026-11-15 | Al escribir los tests (TT-0.12) aparecieron dos consultas que recorrían la tabla entera: se añade el índice parcial `entries_trash` para la papelera y se corrige la consulta de contenido ya existente. Nueva sección 10. |
+| 1.2 | 2026-11-28 | Set I (TT-0.13): esquema 2 por migración (secciones 3.5, 4.4 y 5), con lo que pide el protocolo (P-9 de `PROTOCOLO.md`: `D-65`, `D-66`, P-2, P-3, P-8, P-19, RP-24), los parámetros del almacén dentro de `space.sqlite` y el índice `entry_revs_seq`. Las migraciones desactivan y comprueban las claves foráneas (sección 10). |

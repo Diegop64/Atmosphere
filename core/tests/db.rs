@@ -123,14 +123,14 @@ fn rejected(conn: &Connection, sql: &str) {
 #[test]
 fn crea_las_tres_bases_desde_el_esquema() {
     for (kind, tables) in [
-        (DbKind::Space, 20),
+        (DbKind::Space, 21),
         (DbKind::Device, 20),
         (DbKind::Replica, 2),
     ] {
         let conn = db::open_in_memory(kind).unwrap();
         assert_eq!(table_count(&conn), tables, "{kind:?}");
-        assert_eq!(schema_version(&conn).unwrap(), 1, "{kind:?}");
-        assert_eq!(kind.latest_version(), 1);
+        assert_eq!(schema_version(&conn).unwrap(), 2, "{kind:?}");
+        assert_eq!(kind.latest_version(), 2);
         let ok: String = conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .unwrap();
@@ -159,8 +159,8 @@ fn en_disco_usa_wal_y_reabrir_no_cambia_nada() {
         .unwrap();
     }
     let conn = db::open(&path, DbKind::Space).unwrap();
-    assert_eq!(schema_version(&conn).unwrap(), 1);
-    assert_eq!(table_count(&conn), 20);
+    assert_eq!(schema_version(&conn).unwrap(), 2);
+    assert_eq!(table_count(&conn), 21);
     let devices: i64 = conn
         .query_row("SELECT count(*) FROM devices", [], |r| r.get(0))
         .unwrap();
@@ -330,7 +330,7 @@ fn una_base_mas_nueva_que_el_programa_no_se_toca() {
             err,
             DbError::TooNew {
                 found: 99,
-                supported: 1
+                supported: 2
             }
         ),
         "{err}"
@@ -397,6 +397,13 @@ fn las_consultas_de_referencia_usan_indice() {
              WHERE parent_id = {folder} AND seq_from <= 5
                AND (seq_to IS NULL OR seq_to > 5) AND deleted = 0"
         ),
+        None,
+    );
+    uses_index(
+        &conn,
+        "qué cambió entre dos revisiones",
+        "SELECT file_id, seq_from, parent_id, name, version_id, deleted FROM entry_revs
+         WHERE seq_from > 5 AND seq_from <= 9 ORDER BY seq_from",
         None,
     );
     uses_index(

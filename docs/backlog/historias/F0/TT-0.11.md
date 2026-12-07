@@ -4,7 +4,7 @@ titulo: Confirmar límites, objetivos y parámetros con mediciones
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [TT-0.04, TT-0.05]
 vistas: []
 avisos: []
@@ -16,9 +16,9 @@ avisos: []
 
 ## Cómo se comprueba
 
-- [ ] Cada fila de la tabla de límites y objetivos está confirmada o corregida.
-- [ ] Quedan fijados el umbral de archivo grande, el de texto, la ventana de autoguardado y el umbral del freno.
-- [ ] Se mide la tormenta de 50 000 archivos con lotes de 500 cambios.
+- [x] Cada fila de la tabla de límites y objetivos está confirmada o corregida.
+- [x] Quedan fijados el umbral de archivo grande, el de texto, la ventana de autoguardado y el umbral del freno.
+- [x] Se mide la tormenta de 50 000 archivos con lotes de 500 cambios.
 
 ## Referencias
 
@@ -27,4 +27,5 @@ avisos: []
 
 ## Notas de desarrollo
 
+- 2026-11-28, set I: hecha. Resultado en `docs/pruebas/TT-0.11.md`: tabla de límites sin estimaciones; hallazgos (pausas de varios segundos, índice `entry_revs_seq`) llevados a la fase 1 y al esquema v1.2.
 - 2026-11-16, D-58/D-59: los límites y objetivos de espacio deben contar con que los documentos no se duplican y conservan 10 versiones.

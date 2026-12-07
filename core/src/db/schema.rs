@@ -1,22 +1,44 @@
 //! Esquema de cada clase de base de datos, como lista de migraciones.
 //!
-//! La versión 1 es, literalmente, el archivo de `docs/esquema/`. Para cambiar el esquema
-//! NO se edita ese archivo: se añade una migración nueva al final de la lista, con el
+//! La versión 1 es, literalmente, el archivo de `docs/esquema/`; cada versión siguiente,
+//! un archivo de `docs/esquema/migraciones/` (`<base>-<n>.sql`). Para cambiar el esquema
+//! NO se edita ninguno de ellos: se añade una migración nueva al final de la lista, con el
 //! número siguiente, y se actualiza `docs/MODELO-DATOS.md`.
 
 use super::Migration;
 
-pub(super) const SPACE: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../../../docs/esquema/space.sql"),
-}];
+pub(super) const SPACE: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../../../docs/esquema/space.sql"),
+    },
+    // Esquema v1.2 (set I de la fase 0): P-9 de PROTOCOLO.md y lo decidido en el set I.
+    Migration {
+        version: 2,
+        sql: include_str!("../../../docs/esquema/migraciones/space-2.sql"),
+    },
+];
 
-pub(super) const DEVICE: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../../../docs/esquema/device.sql"),
-}];
+pub(super) const DEVICE: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../../../docs/esquema/device.sql"),
+    },
+    // Esquema v1.2 (set I de la fase 0): P-9 de PROTOCOLO.md y lo decidido en el set I.
+    Migration {
+        version: 2,
+        sql: include_str!("../../../docs/esquema/migraciones/device-2.sql"),
+    },
+];
 
-pub(super) const REPLICA: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../../../docs/esquema/replica.sql"),
-}];
+pub(super) const REPLICA: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../../../docs/esquema/replica.sql"),
+    },
+    // Esquema v1.2 (set I de la fase 0): P-9 de PROTOCOLO.md y lo decidido en el set I.
+    Migration {
+        version: 2,
+        sql: include_str!("../../../docs/esquema/migraciones/replica-2.sql"),
+    },
+];

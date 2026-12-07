@@ -19,13 +19,15 @@ avisos: []
 - [ ] Un miembro con solo "ver" navega la carpeta compartida, pero Abrir y Descargar están deshabilitados y explican por qué.
 - [ ] Un cliente de prueba con solo "ver" que pide contenido es rechazado por el anfitrión.
 - [ ] Al añadirle "leer", puede abrir archivos sin reiniciar.
+- [ ] El perfil "Solo ver" muestra nombres, tamaños y fechas, pero ningún contenido ni hash (`D-66`, SEC-25).
 
 ## Referencias
 
+- Set I: D-66
 - ARQ 9.4 · SEC-25
 - Pantallas (INTERFAZ.md): V-07, V-01
 - Depende de: HU-3.02
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: D-66.

@@ -19,9 +19,11 @@ avisos: [A-23]
 - [ ] Revoco C desde A con B apagado: al encender B, C aparece "suspendido" y B me pregunta si confirmo.
 - [ ] Al confirmar, C queda revocado en B; al descartar, vuelve a activo.
 - [ ] Mientras está suspendido, C no intercambia nada con B.
+- [ ] Solo se atienden avisos de revocación de equipos emparejados con este; un aviso se reenvía durante 30 días; la anulación levanta la suspensión (RP-24).
 
 ## Referencias
 
+- Set I: P-8, RP-24 · PROTOCOLO 6.7
 - ARQ 9.2 · D-32 · SEC-04
 - Pantallas (INTERFAZ.md): V-08
 - Avisos (INTERFAZ.md, sección 6): A-23
@@ -29,4 +31,4 @@ avisos: [A-23]
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: P-8 y RP-24 (set H).

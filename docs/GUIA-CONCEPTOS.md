@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Para qué sirve** | Explicar con ejemplos las ideas del diseño que cuestan más de ver. No decide nada: lo que manda es [ARQUITECTURA.md](ARQUITECTURA.md). |
-| **Corresponde a** | Arquitectura v0.10. En pantalla, un "espacio" se llama "carpeta compartida". |
+| **Corresponde a** | Arquitectura v0.11. En pantalla, un "espacio" se llama "carpeta compartida". |
 | **Fecha** | 2026-11-14 (apartado 10 y cambios de D-58/D-59: 2026-11-17) |
 
 Cada apartado termina con la sección de la arquitectura donde está la versión formal.
@@ -121,7 +121,7 @@ se inserta "¡" al principio
 después:  [¡HOLA ][MUNDO ][QUE ][TAL]        ← solo cambia el primer bloque
 ```
 
-Esta técnica se llama *content-defined chunking*; el algoritmo concreto que se propone es FastCDC. Los bloques salen de tamaño variable, alrededor de un tamaño medio que se fijará en la fase 0 midiendo con archivos reales.
+Esta técnica se llama *content-defined chunking*; el algoritmo concreto que se propone es FastCDC. Los bloques salen de tamaño variable, alrededor de un tamaño medio de 16 KB (fijado en la fase 0, TT-0.05) midiendo con archivos reales.
 
 ### 2.4 "Pero Git guarda las diferencias"
 
@@ -163,7 +163,7 @@ Si el cambio se hace desde la propia app (o lo envía otro equipo), este problem
 
 ### 2.6 El umbral de archivo grande
 
-Para un documento de 1 GB, esa copia anticipada sí pesa. Por eso solo se hace por debajo de un tamaño (propuesto: 50 MB).
+Para un documento de 1 GB, esa copia anticipada sí pesa. Por eso solo se hace por debajo de un tamaño (50 MB, fijado en la fase 0).
 
 | | Por debajo del umbral | Por encima del umbral |
 |---|---|---|
@@ -187,7 +187,7 @@ Así que cada versión de un `.docx` ocupa cerca de su tamaño completo (medido 
 
 Lo mismo ocurre con `.xlsx`, `.pptx`, PDF comprimidos, `.zip`, fotos, vídeo y audio.
 
-Cifras **orientativas** para hacerse una idea (las reales se medirán en la fase 0):
+Cifras **orientativas** para hacerse una idea. Lo medido en la fase 0 (TT-0.05, TT-0.11): 19 versiones de un texto de 40 MB con cambios de pocas líneas ocupan 2,7 MB; un PSD o una base de datos con un cambio pequeño, un 0,1-0,5 % por versión; y una versión de Word o PowerPoint guardada otra vez por el mismo programa, solo un 2-9 %.
 
 | Archivo | Tamaño | 20 versiones con copias completas | 20 versiones con bloques |
 |---|---|---|---|

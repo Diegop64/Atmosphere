@@ -6,7 +6,7 @@ El desarrollo está troceado en **historias pequeñas, cada una comprobable por 
 |---|---|
 | **Tablero** | [TABLERO.md](TABLERO.md) (texto) · [tablero.html](tablero.html) (visual, tipo kanban; ábrelo con doble clic) |
 | **Historias** | `historias/F0` … `historias/F5`, un archivo por historia |
-| **Corresponde a** | [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 · [INTERFAZ.md](../INTERFAZ.md) · [MODELO-DATOS.md](../MODELO-DATOS.md) |
+| **Corresponde a** | [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · [INTERFAZ.md](../INTERFAZ.md) · [MODELO-DATOS.md](../MODELO-DATOS.md) |
 
 ## Cómo se trabaja
 

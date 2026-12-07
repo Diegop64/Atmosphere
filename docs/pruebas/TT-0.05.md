@@ -270,6 +270,12 @@ El mecánico es algo más lento (60-80 MB/s frente a 80-120), pero **no penaliza
 - **Bloques de 16 KB de media (4 / 16 / 64 KB)** por debajo del umbral de 50 MB. Las versiones ocupan entre la mitad y una cuarta parte que con 64 KB (también en Office, el 2-5 %), y la velocidad es la misma, también en el disco mecánico (la lentitud medida la primera vez era la caché, no el bloque). A cambio, el índice es 2,3 veces mayor: 1,2 % del contenido (1,9 MB por cada 162 MB), frente al 0,5 %. Por encima de 50 MB, la propuesta de ESC-04 (media de 1 MiB).
 - **zstd nivel 3**, sin comprimir si no ahorra un 5 %.
 
+## Qué cambia en el diseño
+
+- **`D-58` y `D-59`** (arriba): copia anticipada solo para texto; documentos sin duplicar, con enlace duro frente a cambios en disco y las 10 últimas versiones. Cambian ARQ 6.1, 6.3, 6.5 e INV-04 (arquitectura v0.10).
+- **`D-24`, parámetros fijados:** paquetes de 128 MB; bloques de 4/16/64 KB por debajo del umbral y 1 MiB de media por encima; zstd 3, sin comprimir si no ahorra un 5 %. Están en ARQ 6.1.1 y en la tabla de límites desde el set I.
+- **Set I:** los parámetros pasan de `parametros.txt` a `space.sqlite` (migración 2, hallazgo 1); los hallazgos 0 y 2 a 5 están en ARQ 6.1.1 y en el plan de la fase 1.
+
 ## Hallazgos para la fase 1
 
 0. **Cómo guardar las versiones de documentos (D-59).** Office y PDF no deduplican (100 % por versión) y ahora se purgan al pasar de 10 versiones. Guardarlos como archivo entero en `whole\` hace que purgar sea borrar un archivo; en bloques habría que compactar paquetes. Los PSD sí deduplican (0,2 % por versión): conviene decidir por si el contenido se comprime o no, no por la extensión. Decidir con las medidas de archivos reales.

@@ -20,13 +20,15 @@ avisos: []
 - [ ] Arriba a la derecha hay indicadores de Aprobaciones y Tareas con su número; Pendientes y Red aparecen deshabilitados con "próximamente".
 - [ ] Una acción como enviar a la papelera muestra una notificación breve con su resultado.
 - [ ] Un aviso de la app (disco sin cifrar, poco espacio, disco no encontrado) aparece como franja bajo los menús hasta que se resuelve.
+- [ ] La barra de estado muestra siempre el espacio de la carpeta actual: archivos y coste de gestión (`D-70`; el desglose y su comprobación, en HU-1.10).
 
 ## Referencias
 
+- Set I: D-70 · INTERFAZ V-15-E03
 - INTERFAZ V-15
 - Pantallas (INTERFAZ.md): V-15
 - Depende de: HU-1.10
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: D-70, idea del usuario.

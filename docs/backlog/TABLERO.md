@@ -3,17 +3,17 @@
 Generado el 2026-11-28 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 10 %
+## Avance global: 11 %
 
-`████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 23 de 232 puntos · 11 de 123 historias
+`████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 26 de 234 puntos · 13 de 124 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
-| 0 · Cimientos | 13 | 11 | 23/26 | `██████████████████░░` 88 % |
+| 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
 | 1 · Motor local (Windows) | 53 | 0 | 0/95 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
-| 2 · Identidad y enlace | 13 | 0 | 0/24 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
+| 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 5 · Endurecimiento | 11 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -24,7 +24,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
-| E0.1 Cimientos técnicos | 13 | 11 | `█████████░` 88 % |
+| E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
 | E1.1 Esqueleto de la app | 9 | 0 | `░░░░░░░░░░` 0 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 0 | `░░░░░░░░░░` 0 % |
 | E1.3 Versiones | 10 | 0 | `░░░░░░░░░░` 0 % |
@@ -35,7 +35,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | E1.8 Actividad y protecciones | 6 | 0 | `░░░░░░░░░░` 0 % |
 | E1.9 Robustez | 3 | 0 | `░░░░░░░░░░` 0 % |
 | E2.1 macOS | 2 | 0 | `░░░░░░░░░░` 0 % |
-| E2.2 Emparejar equipos | 5 | 0 | `░░░░░░░░░░` 0 % |
+| E2.2 Emparejar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
 | E2.3 Gestionar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
 | E3.1 Compartir y explorar | 6 | 0 | `░░░░░░░░░░` 0 % |
 | E3.2 Descargar | 8 | 0 | `░░░░░░░░░░` 0 % |
@@ -62,7 +62,6 @@ Ninguna.
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [HU-1.01](historias/F1/HU-1.01.md) | Abrir la app y ver la ventana principal | M | E1.1 Esqueleto de la app |
-| [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | M | E0.1 Cimientos técnicos |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
 
@@ -82,9 +81,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 8. [x] [TT-0.08](historias/F0/TT-0.08.md) Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados (M)
 9. [x] [TT-0.09](historias/F0/TT-0.09.md) Prueba de concepto: análisis con Microsoft Defender desde la app (S)
 10. [x] [TT-0.10](historias/F0/TT-0.10.md) Especificación del protocolo, escrita y revisada (L)
-11. [ ] [TT-0.11](historias/F0/TT-0.11.md) Confirmar límites, objetivos y parámetros con mediciones (M)
+11. [x] [TT-0.11](historias/F0/TT-0.11.md) Confirmar límites, objetivos y parámetros con mediciones (M)
 12. [x] [TT-0.12](historias/F0/TT-0.12.md) Esquema de datos v1 y sistema de migraciones (M)
-13. [ ] [TT-0.13](historias/F0/TT-0.13.md) Pasada de coherencia de la documentación (S)
+13. [x] [TT-0.13](historias/F0/TT-0.13.md) Pasada de coherencia de la documentación (S)
 
 **Fase 1 · Motor local (Windows)**
 
@@ -157,6 +156,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 11. [ ] [HU-2.11](historias/F2/HU-2.11.md) Diagnóstico de red (S)
 12. [ ] [HU-2.12](historias/F2/HU-2.12.md) Versiones de la app que no se entienden (S)
 13. [ ] [HU-2.13](historias/F2/HU-2.13.md) Registro del equipo (S)
+14. [ ] [HU-2.14](historias/F2/HU-2.14.md) Conectar sin revelar quién es el equipo (M)
 
 **Fase 3 · Lectura remota**
 
@@ -281,6 +281,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-2.11](historias/F2/HU-2.11.md) | Diagnóstico de red | 2 | S | Pendiente | HU-2.05 |
 | [HU-2.12](historias/F2/HU-2.12.md) | Versiones de la app que no se entienden | 2 | S | Pendiente | HU-2.06 |
 | [HU-2.13](historias/F2/HU-2.13.md) | Registro del equipo | 2 | S | Pendiente | HU-2.08, HU-1.37 |
+| [HU-2.14](historias/F2/HU-2.14.md) | Conectar sin revelar quién es el equipo | 2 | M | Pendiente | HU-2.04 |
 | [HU-3.01](historias/F3/HU-3.01.md) | Compartir una carpeta compartida con otro equipo | 3 | M | Pendiente | HU-2.07 |
 | [HU-3.02](historias/F3/HU-3.02.md) | Explorar una carpeta compartida de otro equipo | 3 | L | Pendiente | HU-3.01 |
 | [HU-3.03](historias/F3/HU-3.03.md) | Ponerse al día tras estar apagado | 3 | M | Pendiente | HU-3.02 |
@@ -335,6 +336,6 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [TT-0.08](historias/F0/TT-0.08.md) | Prueba de concepto: TLS mutuo con identidad fijada y flujos multiplexados | 0 | M | Hecha | — |
 | [TT-0.09](historias/F0/TT-0.09.md) | Prueba de concepto: análisis con Microsoft Defender desde la app | 0 | S | Hecha | — |
 | [TT-0.10](historias/F0/TT-0.10.md) | Especificación del protocolo, escrita y revisada | 0 | L | Hecha | TT-0.06, TT-0.07, TT-0.08 |
-| [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | 0 | M | Pendiente | TT-0.04, TT-0.05 |
+| [TT-0.11](historias/F0/TT-0.11.md) | Confirmar límites, objetivos y parámetros con mediciones | 0 | M | Hecha | TT-0.04, TT-0.05 |
 | [TT-0.12](historias/F0/TT-0.12.md) | Esquema de datos v1 y sistema de migraciones | 0 | M | Hecha | TT-0.01 |
-| [TT-0.13](historias/F0/TT-0.13.md) | Pasada de coherencia de la documentación | 0 | S | Pendiente | TT-0.10, TT-0.11 |
+| [TT-0.13](historias/F0/TT-0.13.md) | Pasada de coherencia de la documentación | 0 | S | Hecha | TT-0.10, TT-0.11 |

@@ -1143,7 +1143,10 @@ fn tormenta(nombre: &str, plan: &Plan) -> Informe {
 fn comprobar(nombre: &str, plan: &Plan) {
     let inf = tormenta(nombre, plan);
     println!("{}", inf.texto);
-    let destino = atmosphere_core::pruebas::carpeta_del_proyecto().join("target");
+    // `<proyecto>\target`, como las baterías anteriores.
+    let destino = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("target");
     if fs::create_dir_all(&destino).is_ok() {
         let _ = fs::write(
             destino.join(format!("tt011-tormenta-{nombre}.md")),

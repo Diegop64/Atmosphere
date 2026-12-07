@@ -20,13 +20,15 @@ avisos: []
 - [ ] "Con nodo 24/7" se ve, marcado como "próximamente", y no se puede elegir.
 - [ ] Al terminar, Ajustes muestra el identificador del equipo y dónde se guarda su clave (chip de seguridad o sistema).
 - [ ] Al reiniciar la app no vuelve a aparecer el asistente y el identificador es el mismo.
+- [ ] La firma de la clave de identidad tiene la misma forma en Windows y en macOS: el rasgo común recibe el mensaje (en Windows hoy recibe el resumen) y verifica con ECDSA P-256 y `s` bajo (TT-0.06, P-13).
 
 ## Referencias
 
+- Set I: TT-0.06 · PROTOCOLO 1.5
 - ARQ 5, 9.2 · D-09, D-30
 - Pantallas (INTERFAZ.md): V-11, V-13
 - Depende de: HU-1.01, TT-0.06
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: Unificar la firma de las dos plataformas (TT-0.06, "Qué cambia en el diseño (macOS)").

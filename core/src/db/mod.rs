@@ -70,6 +70,16 @@ pub enum DbError {
         supported: u32,
     },
 
+    /// Tras aplicar una migración quedan filas que no cumplen sus claves foráneas. La
+    /// migración se deshace entera.
+    #[error("la migración {version} deja filas sin su referencia en la tabla {table}")]
+    ForeignKeys {
+        /// Migración que lo provocó.
+        version: u32,
+        /// Primera tabla con una fila que no cuadra.
+        table: String,
+    },
+
     /// La lista de migraciones no es 1, 2, 3… Es un error de programación.
     #[error("migraciones mal definidas: se esperaba la versión {expected} y aparece la {found}")]
     BadMigrations {

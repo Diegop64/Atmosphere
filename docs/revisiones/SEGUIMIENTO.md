@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Corresponde a** | [ARQUITECTURA.md](../ARQUITECTURA.md) v0.9 |
+| **Corresponde a** | [ARQUITECTURA.md](../ARQUITECTURA.md) v0.11 · la revisión del protocolo (RP-01 a RP-37) tiene su seguimiento al final de [REVISION-PROTOCOLO.md](REVISION-PROTOCOLO.md) |
 | **Revisiones** | [REVISION-SEGURIDAD.md](REVISION-SEGURIDAD.md) (SEC-01 a SEC-38) · [REVISION-ESCALABILIDAD-Y-DUDAS.md](REVISION-ESCALABILIDAD-Y-DUDAS.md) (ESC-01 a ESC-24, DUD-01 a DUD-41) |
-| **Fecha** | 2026-11-14 |
+| **Fecha** | 2026-11-28 |
 
 **Estados:**
 
@@ -29,16 +29,16 @@ Desde la v0.8 no queda ningún hallazgo solo "aceptado": todos están escritos e
 | SEC-01 | Crítica | Integrado | INV-05, 7.2, 9.7 · `D-27` | El miembro valida todo lo que recibe. |
 | SEC-02 | Crítica | Descartado | 9.1 · `D-28` | Decisión de los autores: casi no hay ejecutables y solo pueden llegar desde un equipo emparejado con permiso de escritura. Posible mejora (sección 15). |
 | SEC-03 | Alta | Integrado | 9.2 · `D-30` | Protocolo de emparejamiento cerrado; se detalla en la especificación de la fase 0. |
-| SEC-04 | Alta | Integrado | 9.2 · `D-32` | Aviso de revocación firmado que suspende hasta confirmar. |
+| SEC-04 | Alta | Integrado | 9.2 · `D-32` | Aviso de revocación firmado que suspende hasta confirmar. Desde la v0.11, firmado con la identidad y con anulación (P-8, RP-24). |
 | SEC-05 | Alta | Integrado | 9.2 · `D-31` | Se elimina la copia de recuperación; sustitución y readopción. |
 | SEC-06 | Alta | Integrado | 7.3 · `D-29` | Destino, contador del autor y serialización canónica firmados. |
 | SEC-07 | Alta | Integrado | 9.7 | Operaciones por manejadores. Detalle de la ficha, fase 1. |
 | SEC-08 | Alta | Integrado | 9.8 | |
-| SEC-09 | Alta | Integrado | 7.2 | Detección de retroceso y cambio de época para todos. |
-| SEC-10 | Alta | Integrado | 9.3 | |
+| SEC-09 | Alta | Integrado | 7.2 | Detección de retroceso y cambio de época para todos. Desde la v0.11, un miembro solo lo provoca con un punto de control firmado (P-7). |
+| SEC-10 | Alta | Integrado | 9.3 · `D-64` | Desde la v0.11, la identidad no viaja en el saludo TLS: `AUTH` e `IDENTIDAD` dentro del canal. |
 | SEC-11 | Alta | Integrado | 9.2, 10 | Clave de administración con presencia; registros de pares firmados. |
 | SEC-12 | Alta | Integrado (v0.8) | 9.4 | Regla de efecto integrada; matriz completa de la ficha, fase 4. |
-| SEC-13 | Media | Integrado | 7.2, 9.5 · `D-29` | Puntos de control, testigo desde la fase 3 y registro bilateral. |
+| SEC-13 | Media | Integrado | 7.2, 9.5 · `D-29`, `D-68` | Puntos de control, testigo desde la fase 3 y registro bilateral. Desde la v0.11, si no cuadra no se bloquea: se guarda la prueba y se avisa (`D-68`). |
 | SEC-14 | Media | Integrado (v0.8) | 6.7 | Tres contadores, señal de contenido y reversión masiva. Umbrales: ver DUD-36. |
 | SEC-15 | Media | Integrado (v0.8) | 6.7, 7.3 | Autorización antes de subir integrada; límites no desactivables, fase 4. |
 | SEC-16 | Media | Integrado (v0.8) | 6.7 | Bandeja de aprobaciones con alias local, diff y aprobación ligada a la versión vista. |
@@ -144,7 +144,7 @@ Desde la v0.8 no queda ningún hallazgo solo "aceptado": todos están escritos e
 
 | Qué | Cuándo se cierra | Historia |
 |---|---|---|
-| Valores definitivos: archivo grande, autoguardado, tamaños de bloque, tabla de límites | Fase 0, midiendo | TT-0.05, TT-0.11 |
-| Especificación del protocolo | Fase 0 | TT-0.10 |
-| Soporte real del chip de seguridad, CPace y Tauri en iPhone | Fase 0 | TT-0.02, TT-0.06, TT-0.07 |
+| Valores definitivos: archivo grande, autoguardado, tamaños de bloque, tabla de límites | **Hecho** (set I) | TT-0.05, TT-0.11 |
+| Especificación del protocolo | **Hecho** (set H) | TT-0.10 |
+| Soporte real del chip de seguridad, CPace y Tauri en iPhone | **Hecho** en Windows y macOS; iPhone en la fase 7 (`D-62`) | TT-0.02, TT-0.06, TT-0.07 |
 | Requisitos del nodo 24/7 (5.3) | Antes de la fase 6 | — |

@@ -5,7 +5,7 @@
 | **Fase** | 0 · Cimientos |
 | **Historias** | 13 tareas técnicas (TT-0.01 a TT-0.13), 26 puntos |
 | **Resultado** | Ninguna función para el usuario. Un repositorio que compila, las piezas arriesgadas probadas en vuestros equipos, y el protocolo escrito. |
-| **Corresponde a** | [ARQUITECTURA.md](../../ARQUITECTURA.md) v0.9 · [backlog](../README.md) |
+| **Corresponde a** | [ARQUITECTURA.md](../../ARQUITECTURA.md) v0.11 · [backlog](../README.md) |
 
 ## Para qué sirve esta fase
 
@@ -294,7 +294,7 @@ La revisión va en una sesión aparte a propósito: quien escribe un texto no ve
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
 | **Tareas** | TT-0.11, TT-0.13 (3 puntos) |
 | **Necesita de vosotros** | Todos los sets anteriores terminados |
 | **Cargar** | Las dos historias · todos los `docs\pruebas\TT-0.*.md` · `FASES-DESARROLLO.md` sección "Límites y objetivos" · `arquitectura\11-decisiones-supuestos-mejoras.md` |
@@ -314,12 +314,12 @@ La revisión va en una sesión aparte a propósito: quien escribe un texto no ve
 
 La fase 0 está terminada cuando se cumple todo esto:
 
-- [ ] El tablero marca la fase 0 al 100 % (26 de 26 puntos). Recordad ejecutar `python tablero.py`.
-- [ ] Existen los 13 archivos `docs\pruebas\TT-0.nn.md` (los de TT-0.10 y TT-0.13 pueden ser una nota breve que apunte al documento resultante), cada uno con su estado.
-- [ ] Ninguno dice "no funciona" sin una alternativa escrita **y aceptada por vosotros**.
+- [x] El tablero marca la fase 0 al 100 % (26 de 26 puntos). Recordad ejecutar `python tablero.py`.
+- [x] Existen los 13 archivos `docs\pruebas\TT-0.nn.md` (los de TT-0.10 y TT-0.13 pueden ser una nota breve que apunte al documento resultante), cada uno con su estado.
+- [x] Ninguno dice "no funciona" sin una alternativa escrita **y aceptada por vosotros**.
 - [ ] `cargo test` pasa y la integración continua está en verde.
-- [ ] `docs\PROTOCOLO.md` existe y su revisión no deja hallazgos críticos ni altos abiertos.
-- [ ] La arquitectura refleja lo aprendido (habrá subido de versión).
+- [x] `docs\PROTOCOLO.md` existe y su revisión no deja hallazgos críticos ni altos abiertos.
+- [x] La arquitectura refleja lo aprendido (habrá subido de versión).
 
 **Lo que puede salir mal y qué se haría:**
 

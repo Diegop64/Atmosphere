@@ -21,9 +21,11 @@ avisos: [A-09]
 - [ ] Al aprobar (con desbloqueo local) se aplica; al rechazar, el miembro recibe el motivo.
 - [ ] Si el archivo cambió desde que vi la solicitud, vuelve a pendiente.
 - [ ] El miembro ve su cambio como "pendiente de aprobación".
+- [ ] Las propuestas de un equipo con la revisión de cambios activada aparecen aquí aunque no toquen nada protegido, con el motivo "revisión de cambios" (`D-66`).
 
 ## Referencias
 
+- Set I: D-66
 - ARQ 6.7 · D-08 · SEC-16
 - Pantallas (INTERFAZ.md): V-10, V-09
 - Avisos (INTERFAZ.md, sección 6): A-09
@@ -31,4 +33,4 @@ avisos: [A-09]
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: D-66.

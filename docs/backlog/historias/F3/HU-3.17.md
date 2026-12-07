@@ -16,14 +16,15 @@ avisos: [A-30, A-09]
 
 ## Cómo se comprueba en la app
 
-- [ ] Un equipo de prueba que reescribe su registro es detectado: aparece el aviso y la carpeta queda en solo lectura en mi equipo.
-- [ ] El aviso muestra la diferencia: hasta qué punto coincidían los dos registros y qué entradas cambiaron o faltan.
-- [ ] "Seguir confiando" (con desbloqueo local) devuelve la carpeta a la normalidad y deja constancia en la actividad.
-- [ ] "Dejar de confiar" revoca al equipo.
-- [ ] Mientras no decido, puedo seguir abriendo lo que ya tenía descargado.
+- [ ] Un equipo de prueba que reescribe su registro es detectado: aparece la franja "El historial ha cambiado", que no se cierra hasta que la miro, y **la carpeta sigue funcionando** (`D-68`).
+- [ ] Mi equipo guarda como prueba las dos firmas del anfitrión (lo que vi y lo nuevo) y lo anota en su registro.
+- [ ] "Ver qué cambió" muestra hasta qué punto coincidían los dos registros y qué entradas cambiaron o faltan; si fue un retroceso, enlaza con Enviados.
+- [ ] "Dejar de confiar" (con desbloqueo local) revoca al equipo.
+- [ ] Un punto de control mal firmado o con una huella de catálogo que no cuadra no es este caso: no se publica nada y se trata como error.
 
 ## Referencias
 
+- Set I: D-68 (revisa D-53) · PROTOCOLO 6.3 · INTERFAZ EE-18
 - ARQ 7.2 · D-29, D-53 · SEC-13
 - Pantallas (INTERFAZ.md): V-01, V-05, V-08
 - Avisos (INTERFAZ.md, sección 6): A-30, A-09
@@ -31,4 +32,4 @@ avisos: [A-30, A-09]
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: D-68 sustituye el solo lectura de D-53 (set H).

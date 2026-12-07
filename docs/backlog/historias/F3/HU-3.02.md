@@ -20,13 +20,15 @@ avisos: []
 - [ ] Cada archivo muestra el estado "solo en el otro equipo".
 - [ ] Una carpeta compartida de 100 000 archivos se sincroniza por primera vez en menos de 15 segundos por cable.
 - [ ] No se ha descargado contenido: el espacio en disco del miembro apenas crece.
+- [ ] Cada pasada de sincronización termina con un punto de control de su revisión exacta, y el miembro comprueba la huella del catálogo sobre su copia antes de publicarla (P-2, RP-06).
 
 ## Referencias
 
+- Set I: P-2, P-3 · PROTOCOLO 4.2, 5.3, 6.3
 - ARQ 7.2, 8.1 · D-05, D-27, D-39 · INV-05, INV-08
 - Pantallas (INTERFAZ.md): V-01, V-02
 - Depende de: HU-3.01
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: Protocolo v1.1 (set H).

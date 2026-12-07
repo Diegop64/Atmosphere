@@ -19,9 +19,11 @@ avisos: [A-22]
 - [ ] Al revocar un equipo conectado, su conexión se corta al instante y pasa a "revocado".
 - [ ] El equipo revocado no consigue volver a conectar.
 - [ ] La revocación queda en el registro del equipo.
+- [ ] El aviso de revocación se firma con la clave de identidad, no con la de administración (P-8); si vuelvo a emparejar al equipo revocado, se emite un aviso de anulación (RP-24).
 
 ## Referencias
 
+- Set I: P-8, RP-24 · PROTOCOLO 5.5
 - ARQ 9.2 · D-32 · INV-06
 - Pantallas (INTERFAZ.md): V-08
 - Avisos (INTERFAZ.md, sección 6): A-22
@@ -29,4 +31,4 @@ avisos: [A-22]
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: P-8 (set H).

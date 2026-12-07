@@ -1,0 +1,552 @@
+# Atmosphere — Plan de la fase 1: Motor local (Windows, sin conexión)
+
+| | |
+|---|---|
+| **Fase** | 1 · Motor local |
+| **Historias** | 53 (HU-1.01 a HU-1.53), 95 puntos, en 21 sets |
+| **Resultado** | Una aplicación de Windows que versiona carpetas del propio equipo. Es el motor del anfitrión completo, sin red. |
+| **Corresponde a** | [ARQUITECTURA.md](../../ARQUITECTURA.md) v0.11 · [FASES-DESARROLLO.md](../../FASES-DESARROLLO.md), fase 1 · [backlog](../README.md) |
+| **Escrito** | 2026-11-28, al cerrar la fase 0 (set I, TT-0.13) |
+
+## Para qué sirve esta fase
+
+La fase 0 probó cada pieza por separado. La fase 1 las junta en la app que una persona usaría sin otro equipo: crear una carpeta compartida, ver cómo se guardan solas las versiones de lo que cambia, compararlas, restaurarlas, recuperar de la papelera y ver la carpeta como estaba en cualquier momento. Todo cambio pasa ya por la cola de operaciones con `device_id`, `op_id`, `seq` y `epoch` (principio P2), para que la red de la fase 2 se añada sin migrar datos ni reescribir el motor.
+
+> Cada set tiene una fila **Estado** (`pendiente`, `en curso` o `hecho`). Se cambia al cerrar el set y `tablero.py` la lleva al README.
+
+## 1. Lo que la fase 0 deja para esta fase
+
+| Qué | De dónde | Set |
+|---|---|---|
+| Firma de identidad con la misma forma en Windows y macOS | TT-0.06 | A |
+| ¿Soporte para Mac sin Secure Enclave (plan B de ARQ 9.2)? Decisión del usuario | TT-0.06 | A |
+| Escritor único y cola de operaciones desde la primera historia que escribe | ARQ 6.4, principio P2 | B |
+| Almacén real con los parámetros en `space.sqlite` (esquema 2) y los hallazgos 2 a 5 | TT-0.05, set I | C |
+| Indexación fase B en riesgo (34 MB/s necesarios; 24-35 MB/s medidos en frío) | TT-0.05, TT-0.11 | C |
+| Espacio de los archivos y coste de gestión siempre a la vista | `D-70` | C, R |
+| Pausas de varios segundos al confirmar lotes; probar `synchronous=NORMAL` | TT-0.11 (decidido medir) | E |
+| Versiones de documentos: archivo entero o bloques. Decisión del usuario | TT-0.05, hallazgo 0 | F |
+| Sustitución en dos renombrados con el diario de intenciones | `D-69`, TT-0.03 | G, L |
+| Diario USN como atajo opcional | TT-0.04 | H |
+| Limpieza de temporales y sellado de paquetes al arrancar | TT-0.03, TT-0.05 | L |
+| Componente de ruta de 255: confirmar el valor en NTFS y APFS (marca "[V …]" de la tabla de límites) | FASES-DESARROLLO.md | J |
+| Escrituras masivas en SQLite mucho más lentas en el PC que en Linux (927 s frente a 67 s al poblar la base de prueba) | TT-0.11 | E, Q |
+| Al borrar mucho, el historial no encoge solo; purgar dentro de paquetes exige compactarlos (fase 5) | TT-0.05, set I | — |
+
+## 2. Antes de empezar
+
+- El PC con Windows de la fase 0: Rust 1.97, Build Tools de Visual Studio, Windows Hello configurado, Defender activo y `.\pruebas` funcionando.
+- La fase 0 cerrada: `.\pruebas` en verde (con el esquema 2) y la integración continua en verde en GitHub.
+- Node.js solo si la interfaz pasa a usar herramientas de compilación; hasta ahora `app/ui` es HTML, CSS y JavaScript sin compilar.
+
+## 3. Cómo se trabaja en esta fase
+
+Valen las reglas de la fase 0 (`FASE-0.md`, apartado 3): un set por sesión, lo aprendido en archivos y no en la conversación, cargar solo lo que cita la historia, y cortar en un punto limpio si un set se alarga. Además:
+
+1. **Cada historia entrega sus tests (`D-57`):** de funcionamiento, de seguridad (uno que intente romper cada INV, SEC o H citado, con `Cubre: …`) y, si hace falta, baterías largas `#[ignore]` en `<módulo>\tests\fase1_set_<letra>.rs`, que `.\pruebas -Modo Completas -Fase 1 -Set <letra>` encuentra solo. Un error corregido trae su test.
+2. **Lo que se aprende va a la historia** (apartado "Notas de desarrollo") y, si cambia el diseño, a la arquitectura y a `DECISIONES.md`, avisando al usuario. Las decisiones las toma el usuario.
+3. **Al cerrar cada set:** `estado: hecha` en sus historias, fila **Estado** del set, `python tablero.py` en `docs\backlog`, `python scripts\comprobar_referencias.py` sin fallos y el mensaje del commit en `target\commit-fase1-set-<letra>.txt`. El usuario hace el commit y el push.
+4. **El esquema se cambia por migraciones** (`docs\esquema\migraciones\`, MODELO-DATOS sección 10), cada una con su test con datos de la versión anterior.
+
+## 4. Los sets
+
+Van en orden: cada set solo depende de historias de sets anteriores o del mismo (comprobado con las dependencias del backlog). L (coherencia y cierres inesperados) va justo después de la papelera porque su herramienta es la que verifica las historias de robustez que vienen después.
+
+```
+A → B → C → D → E → F → G → H → I → J → K → L → M → N → O → P → Q → R → S → T → U
+```
+
+
+---
+
+### Set A — La ventana y el equipo
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.01](../historias/F1/HU-1.01.md) Abrir la app y ver la ventana principal (M) · [HU-1.02](../historias/F1/HU-1.02.md) Primer arranque: identidad del equipo y modo (M) · [HU-1.03](../historias/F1/HU-1.03.md) Ver el estado de la app y del equipo (S) — 5 puntos |
+| **Necesita de vosotros** | El PC con Windows Hello configurado (para la identidad, TT-0.06) |
+| **Cargar** | Las historias · `arquitectura\` secciones 9.2, 9.6, 9.8 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-11, V-13 |
+
+**Texto de arranque:**
+
+> Set A de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.01.md`, `HU-1.02.md`, `HU-1.03.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Empieza la app de verdad: la ventana vacía (HU-1.01) y la identidad del equipo en el chip. La firma de identidad tiene la misma forma en Windows y en macOS (en Windows hoy recibe el resumen; en macOS, el mensaje: TT-0.06). Decide con el usuario si se da soporte a Mac sin Secure Enclave (plan B de ARQ 9.2, TT-0.06).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. La app abre en el PC; la identidad persiste tras reiniciar y no se puede exportar (repetir la verificación 3 de TT-0.06 desde la app).
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set B — Crear y explorar una carpeta compartida
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.04](../historias/F1/HU-1.04.md) Crear una carpeta compartida sobre una carpeta (M) · [HU-1.05](../historias/F1/HU-1.05.md) Explorar el contenido de una carpeta compartida (M) — 4 puntos |
+| **Necesita de vosotros** | Un disco NTFS con una carpeta de prueba |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.5, 6.10 · `INTERFAZ.md`, solo las fichas V-01, V-06 |
+
+**Texto de arranque:**
+
+> Set B de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.04.md`, `HU-1.05.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Aquí se monta el **escritor único y la cola de operaciones** (ARQ 6.4, principio P2): aunque solo cree la carpeta compartida, todo cambio pasa ya por ella con `device_id`, `op_id`, `seq` y `epoch`. Abre las bases con `core::db` (esquema 2, MODELO-DATOS v1.2). Rechaza espacios anidados (INV-12), la raíz de un volumen y lo que no sea NTFS (`D-33`, `D-35`).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Crear una carpeta compartida deja `space.sqlite` en `<volumen>\.atmosphere\` con el esquema 2 y los parámetros del almacén puestos.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set C — Indexar y ver los detalles
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.06](../historias/F1/HU-1.06.md) Indexar el contenido en segundo plano (L) · [HU-1.10](../historias/F1/HU-1.10.md) Panel de detalles (M) — 5 puntos |
+| **Necesita de vosotros** | Opcional: una carpeta grande real (10-20 GB) para la indexación |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.1.1, 6.3, 6.5 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-12, V-15 |
+
+**Texto de arranque:**
+
+> Set C de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.06.md`, `HU-1.10.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. El almacén deja de ser un prototipo: sale de `core/src/almacen` con los parámetros en `space.sqlite` (punto 4 del set I; hoy están en `parametros.txt`) y los hallazgos 2 a 5 de TT-0.05 (sellar paquetes sin sellar al abrir, coste de índice por bloque, varios hilos). **Riesgo medido:** la fase B necesita 34 MB/s y en frío con Defender se midieron 24-35 MB/s; lanzar `tt011_indexacion_de_una_carpeta` antes de cerrar la historia. El panel de detalles incluye el espacio de `D-70`, con contadores que salen del índice.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Indexar 50 000 archivos / 20 GB termina en menos de 10 minutos, se puede interrumpir y reanudar; el panel da tamaño y gestión, y la cifra de gestión cuadra con lo que ocupa `.atmosphere`.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set D — Análisis al compartir y reglas
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.07](../historias/F1/HU-1.07.md) Análisis al compartir: inventario y avisos (M) · [HU-1.08](../historias/F1/HU-1.08.md) Análisis al compartir: antivirus del sistema (S) · [HU-1.09](../historias/F1/HU-1.09.md) Reglas de la carpeta compartida y plantilla para carpetas de código (M) — 5 puntos |
+| **Necesita de vosotros** | Microsoft Defender activo (TT-0.09) |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.11 · `INTERFAZ.md`, solo las fichas V-06, V-07 |
+
+**Texto de arranque:**
+
+> Set D de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.07.md`, `HU-1.08.md`, `HU-1.09.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. El análisis de Defender ya está probado (TT-0.09, `platform/src/defender.rs`): en segundo plano y cancelable. Las reglas sacan de la lista lo que ya existía conservando su historial (`D-54`).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Compartir una carpeta con una clave `.ssh` y un enlace que apunta fuera avisa de los dos y muestra el resultado de Defender; con `node_modules` se ofrece la plantilla.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set E — Versionar lo que cambia en disco
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.12](../historias/F1/HU-1.12.md) Guardar una versión al modificar un archivo desde otro programa (L) · [HU-1.13](../historias/F1/HU-1.13.md) No crear versiones sin cambios (S) — 4 puntos |
+| **Necesita de vosotros** | Programas reales para editar (Bloc de notas, un editor de código, Word si hay) |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.4, 6.4.1, 6.5 · `INTERFAZ.md`, solo las fichas V-01, V-03 |
+
+**Texto de arranque:**
+
+> Set E de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.12.md`, `HU-1.13.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. El reconciliador real sobre la vigilancia de TT-0.04: armada antes del escaneo inicial, hilo que solo anota rutas, `tomar_pendientes`, ventana de estabilidad de 2 s y lotes de hasta 500. **Decidido medir aquí** las pausas de varios segundos de TT-0.11 (lotes de hasta 4,9 s y listados de hasta 4,6 s, por el `fsync` del WAL con Defender) y probar `synchronous=NORMAL` para los cambios de origen disco; el resultado lo decide el usuario.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Diez guardados desde el editor crean diez versiones con su huella; guardar sin cambios no crea versión; ninguna operación de la interfaz espera más de 1 s mientras se aplican lotes.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set F — Historial y diferencias
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.14](../historias/F1/HU-1.14.md) Ver el historial de un archivo (M) · [HU-1.15](../historias/F1/HU-1.15.md) Ver las diferencias entre dos versiones de texto (M) · [HU-1.16](../historias/F1/HU-1.16.md) Historial de documentos y otros binarios (S) — 5 puntos |
+| **Necesita de vosotros** | Documentos de Office guardados por Office de verdad, si los hay |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.3, 6.8 · `INTERFAZ.md`, solo las fichas V-03 |
+
+**Texto de arranque:**
+
+> Set F de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.14.md`, `HU-1.15.md`, `HU-1.16.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Decidir con medidas reales cómo se guardan las versiones de documentos (hallazgo 0 de TT-0.05): archivo entero en `whole\` (purgar es borrar un archivo) o bloques (Word y PowerPoint guardados por el mismo programa solo ocupan el 2-9 % por versión). Es una decisión del usuario; conviene decidir por si el contenido se comprime, no por la extensión.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. El visor muestra bien diferencias en UTF-8, UTF-16 y con finales de línea mezclados; un documento con más de 10 versiones conserva el contenido de las 10 últimas.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set G — Restaurar y lo que ocupa el historial
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.17](../historias/F1/HU-1.17.md) Restaurar una versión anterior (M) · [HU-1.18](../historias/F1/HU-1.18.md) El historial ocupa solo lo que cambia (M) · [HU-1.25](../historias/F1/HU-1.25.md) Archivos en uso o que no dejan de cambiar (S) — 5 puntos |
+| **Necesita de vosotros** | Un archivo abierto en Word (o en un programa que no permita borrarlo) |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1.1, 6.4, 6.5, 6.6 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-03 |
+
+**Texto de arranque:**
+
+> Set G de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.17.md`, `HU-1.18.md`, `HU-1.25.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Restaurar usa la sustitución de TT-0.03 (temporal en la misma carpeta, `FileRenameInfoEx` con semántica POSIX) y, cuando hay que comprobar el disco, los **dos renombrados de `D-69`** con el diario de intenciones.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. 19 versiones de un archivo de 40 MB con cambios de pocas líneas ocupan menos de 5 MB (TT-0.11 midió 2,7 MB); un archivo abierto en Word da "en uso" sin perder datos; una edición en disco aún no procesada no se destruye (DUD-38).
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set H — Cambios hechos fuera de la app
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.19](../historias/F1/HU-1.19.md) Autoguardado: una versión cada diez minutos (S) · [HU-1.20](../historias/F1/HU-1.20.md) Archivos grandes: aviso y protección (M) · [HU-1.21](../historias/F1/HU-1.21.md) Recoger los cambios hechos con la app cerrada (M) — 5 puntos |
+| **Necesita de vosotros** | Un programa que guarde cada pocos segundos (o el generador de las baterías) |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.5, 6.12 · `INTERFAZ.md`, solo las fichas V-01, V-03, V-05, V-07 |
+
+**Texto de arranque:**
+
+> Set H de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.19.md`, `HU-1.20.md`, `HU-1.21.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Autoguardado de 10 minutos (`D-36`). Cambios con la app cerrada: diario USN como atajo opcional, sin administrador, y escaneo completo como red de seguridad (TT-0.04).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Un programa que guarda cada 10 s durante una hora deja como mucho 6 versiones; un texto sobrescrito con la app cerrada conserva su versión anterior.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set I — Registro de actividad
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.36](../historias/F1/HU-1.36.md) Registro de actividad (M) · [HU-1.37](../historias/F1/HU-1.37.md) Verificar que el registro no se ha manipulado (M) · [HU-1.40](../historias/F1/HU-1.40.md) Aviso de poco espacio libre (S) — 5 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1, 9.5 · `INTERFAZ.md`, solo las fichas V-01, V-05, V-13 |
+
+**Texto de arranque:**
+
+> Set I de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.36.md`, `HU-1.37.md`, `HU-1.40.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. El registro sigue la construcción de PROTOCOLO 5.3.1 (cuerpo con el ID completo del equipo, cadena que no vuelve a la génesis, puntos de control firmados con la identidad; también al cerrar cada pasada). Verificarlo cuesta 0,5 s por millón de entradas (TT-0.11).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. La verificación del registro detecta una entrada alterada a mano.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set J — Renombrar y mover
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.22](../historias/F1/HU-1.22.md) Renombrar y mover desde el Explorador sin perder el historial (M) · [HU-1.23](../historias/F1/HU-1.23.md) Renombrar, mover y crear carpetas desde la app (M) · [HU-1.24](../historias/F1/HU-1.24.md) Nombres que no valen en otros sistemas (S) — 5 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.2, 6.5, 6.10, 9.7 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-05 |
+
+**Texto de arranque:**
+
+> Set J de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.22.md`, `HU-1.23.md`, `HU-1.24.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Renombrados del Explorador detectados por `fs_id` (ESC-10). `name_key` con Unicode 15.1 sin distinguir mayúsculas (P-14). Confirmar el límite de 255 por componente de ruta en NTFS y en APFS (la tabla de límites lo tiene marcado "[V …]") y quitar la marca.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Renombrar y mover desde el Explorador conserva el historial (mismo `file_id`).
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set K — Papelera
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.26](../historias/F1/HU-1.26.md) Borrar desde la app y recuperar de la papelera (M) · [HU-1.27](../historias/F1/HU-1.27.md) Borrar desde el Explorador (S) · [HU-1.28](../historias/F1/HU-1.28.md) Borrar y restaurar una carpeta entera (M) — 5 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.6, 6.10 · `INTERFAZ.md`, solo las fichas V-01, V-04 |
+
+**Texto de arranque:**
+
+> Set K de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.26.md`, `HU-1.27.md`, `HU-1.28.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Papelera de texto en el almacén; de assets, en `whole\` (ARQ 6.1).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Borrar desde la app envía a la papelera y restaurar devuelve el archivo idéntico; borrar desde el Explorador un texto bajo el umbral se puede restaurar desde Atmosphere y un asset no, y así se indica.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set L — Coherencia y cierres inesperados
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.42](../historias/F1/HU-1.42.md) Comprobar la coherencia de una carpeta compartida (M) · [HU-1.43](../historias/F1/HU-1.43.md) Recuperarse de un cierre inesperado (L) — 5 puntos |
+| **Necesita de vosotros** | Tiempo de máquina: la prueba de apagado y la de coherencia son largas |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.1.1, 6.4 · `INTERFAZ.md`, solo las fichas V-13 |
+
+**Texto de arranque:**
+
+> Set L de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.42.md`, `HU-1.43.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. La herramienta de coherencia (HU-1.42) es la que verifica todas las historias de robustez: se hace antes que el resto de las de protección. La prueba de apagado mata el proceso en cada paso, también **entre los dos renombrados de `D-69`**, y al arrancar se borran los temporales `*.atm-sust-*.tmp` y se sellan los paquetes que quedaron sin sellar (TT-0.03, TT-0.05).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Tras 10 000 operaciones aleatorias, un escaneo completo confirma que catálogo y disco coinciden y que cada versión es recuperable; matar el proceso en cada paso, en bucle, deja siempre disco y catálogo coincidiendo al arrancar; dañar un bloque se detecta y solo afecta a las versiones que lo usan.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set M — Añadir archivos y fotos
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.29](../historias/F1/HU-1.29.md) Añadir archivos a la carpeta compartida desde la app (S) · [HU-1.30](../historias/F1/HU-1.30.md) Foto con el mismo nombre y distinto contenido (M) · [HU-1.31](../historias/F1/HU-1.31.md) Foto que ya está en la carpeta compartida con otro nombre (M) — 5 puntos |
+| **Necesita de vosotros** | Fotos de prueba |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.9, 6.12 · `INTERFAZ.md`, solo las fichas V-01 |
+
+**Texto de arranque:**
+
+> Set M de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.29.md`, `HU-1.30.md`, `HU-1.31.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Colisiones de assets (6.9): sustituir, conservar ambas u omitir, con "aplicar a todos".
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Añadir una foto distinta con un nombre ya usado pregunta; "sustituir" deja la anterior en la papelera y "conservar ambas" deja las dos; una foto cuyo contenido ya existe con otro nombre se detecta.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set N — Viaje en el tiempo
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.33](../historias/F1/HU-1.33.md) Ver la carpeta compartida como estaba en el pasado (L) · [HU-1.34](../historias/F1/HU-1.34.md) Comparar dos momentos de la carpeta compartida (M) — 5 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.8 · `INTERFAZ.md`, solo las fichas V-14 |
+
+**Texto de arranque:**
+
+> Set N de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.33.md`, `HU-1.34.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. La consulta "qué cambió entre dos revisiones" ya tiene su índice (`entry_revs_seq`, esquema 2). TT-0.11 midió 3,2 ms para listar una carpeta de 1 000 hijos en cualquier revisión con 100 000 entradas y 500 000 cambios.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Con 100 000 entradas y 500 000 cambios, listar una carpeta de 1 000 hijos en cualquier revisión tarda menos de 200 ms.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set O — Lo que no se conserva, protegidos y dejar de compartir
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.32](../historias/F1/HU-1.32.md) Foto sobrescrita desde el Explorador (S) · [HU-1.35](../historias/F1/HU-1.35.md) Contenido no conservado en el pasado (S) · [HU-1.38](../historias/F1/HU-1.38.md) Marcar archivos y carpetas como protegidos (S) · [HU-1.11](../historias/F1/HU-1.11.md) Dejar de compartir una carpeta y reanudar (S) — 4 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.6, 6.7, 6.8, 6.9, 6.10 · `INTERFAZ.md`, solo las fichas V-02, V-03, V-05, V-07, V-14 |
+
+**Texto de arranque:**
+
+> Set O de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.32.md`, `HU-1.35.md`, `HU-1.38.md`, `HU-1.11.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Lo que no se conserva (`storage = none`) se ve como tal; dejar de compartir conserva el historial (PA-09).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Sobrescribir un asset desde el Explorador queda registrado como sustitución no recuperable.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set P — Freno y disco desconectado
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.39](../historias/F1/HU-1.39.md) Freno de seguridad ante cambios masivos (M) · [HU-1.41](../historias/F1/HU-1.41.md) Disco desconectado o carpeta movida (M) — 4 puntos |
+| **Necesita de vosotros** | Un disco externo para desconectar |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.7 · `INTERFAZ.md`, solo las fichas V-01, V-07, V-10 |
+
+**Texto de arranque:**
+
+> Set P de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.39.md`, `HU-1.41.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Freno de 100 en 5 minutos (`D-44`), en modo aviso para el origen disco. Un disco desconectado nunca se interpreta como borrado (PA-10).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Borrar el 50 % de una carpeta desde el Explorador dispara el freno.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set Q — Avalancha y abrir archivos
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.44](../historias/F1/HU-1.44.md) Aguantar una avalancha de cambios (L) · [HU-1.53](../historias/F1/HU-1.53.md) Abrir archivos desde la app (S) — 4 puntos |
+| **Necesita de vosotros** | Tiempo de máquina y unos 2 GB libres |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.4.1, 6.16 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-12 |
+
+**Texto de arranque:**
+
+> Set Q de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.44.md`, `HU-1.53.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. La avalancha se mide con la tormenta de TT-0.11 (`platform/tests/fase0_set_i.rs`) adaptada al reconciliador real; los datos de partida son 29 s y 3,8-5,2 ms (p95) con pausas aisladas que el set E habrá investigado.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. 50 000 archivos (1 GB) descomprimidos dejan el catálogo al día en menos de 3 minutos y la interfaz responde en menos de 1 s (p95); tras 200 000 eventos, catálogo y disco coinciden sin esperar al escaneo periódico.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set R — Barra de estado, avisos y búsqueda
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.46](../historias/F1/HU-1.46.md) Notificaciones, barra de estado e indicadores (M) · [HU-1.45](../historias/F1/HU-1.45.md) Buscar por nombre (M) — 4 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.14 · `INTERFAZ.md`, solo las fichas V-01, V-15 |
+
+**Texto de arranque:**
+
+> Set R de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.46.md`, `HU-1.45.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. La barra de estado muestra siempre el espacio de la carpeta actual (`D-70`).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Las notificaciones dejan rastro en la actividad; la barra de estado da archivos y gestión de la carpeta actual.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set S — Deshacer y segundo plano
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.47](../historias/F1/HU-1.47.md) Deshacer la última acción (M) · [HU-1.48](../historias/F1/HU-1.48.md) Seguir funcionando al cerrar la ventana (M) — 4 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.13, 6.15 · `INTERFAZ.md`, solo las fichas V-01, V-13, V-15 |
+
+**Texto de arranque:**
+
+> Set S de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.47.md`, `HU-1.48.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Deshacer solo lo hecho desde la app (`D-50`). Segundo plano y arranque con el equipo (`D-48`).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Cerrar la ventana deja la app en segundo plano y sigue registrando versiones.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set T — Inactividad y ayuda
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.49](../historias/F1/HU-1.49.md) Aviso y cierre por inactividad (M) · [HU-1.52](../historias/F1/HU-1.52.md) Ayuda dentro de la app (S) — 3 puntos |
+| **Necesita de vosotros** | Nada |
+| **Cargar** | Las historias · `arquitectura\` secciones 6.13 · `INTERFAZ.md`, solo las fichas V-13, V-15 |
+
+**Texto de arranque:**
+
+> Set T de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.49.md`, `HU-1.52.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Aviso a los 5 minutos de inactividad y cierre a los 20, modificable (`D-48`, A-41).
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Con la ventana cerrada y sin actividad, avisa a los 5 minutos y se cierra a los 20.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set U — Teclado y accesibilidad
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.50](../historias/F1/HU-1.50.md) Usar la app con el teclado (M) · [HU-1.51](../historias/F1/HU-1.51.md) Lector de pantalla, contraste y tamaño de texto (M) — 4 puntos |
+| **Necesita de vosotros** | El Narrador de Windows |
+| **Cargar** | Las historias · `INTERFAZ.md`, solo las fichas V-01, V-13, V-15 |
+
+**Texto de arranque:**
+
+> Set U de la fase 1. Lee `claude/estado-del-proyecto.md` y las historias `HU-1.50.md`, `HU-1.51.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. INTERFAZ.md, sección 8.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
+2. Todo se puede hacer con el teclado; el Narrador lee cada estado con su texto, no solo con el color.
+3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+## 5. Cómo verificar la fase completa
+
+La fase 1 está terminada cuando se cumple todo esto (criterios de salida de FASES-DESARROLLO.md, fase 1):
+
+| Criterio | Set |
+|---|---|
+| Diez modificaciones desde el editor crean diez versiones recuperables con su huella; guardar sin cambios no crea versión | E |
+| 19 versiones adicionales de un archivo de 40 MB con cambios de pocas líneas ocupan menos de 5 MB | G |
+| Dañar un bloque se detecta al reconstruir y solo afecta a las versiones que lo usan | L |
+| Un texto sobrescrito con la app cerrada conserva su versión anterior | H |
+| Colisiones de fotos: preguntar, sustituir, conservar ambas; contenido ya existente con otro nombre | M |
+| Un documento por encima del umbral no se duplica y sigue creando versiones desde la app | H |
+| Compartir una carpeta de Office y PDF no hace crecer el historial (`D-58`) | C |
+| Un documento con más de 10 versiones conserva las 10 últimas (`D-59`) | F |
+| Sobrescribir un asset desde el Explorador queda registrado como no recuperable | O |
+| Renombrar y mover desde el Explorador conserva el historial | J |
+| Papelera desde la app y desde el Explorador (DUD-05) | K |
+| Análisis al compartir: `.ssh`, enlace que apunta fuera, Defender; plantilla con `node_modules` | D |
+| Un programa que guarda cada 10 s durante una hora deja como mucho 6 versiones | H |
+| Una propuesta simulada sobre una edición no procesada no la destruye (DUD-38, `D-69`) | G |
+| Prueba de apagado en bucle y prueba de coherencia con 10 000 operaciones | L |
+| Sustituir un archivo abierto en otro programa no pierde datos y muestra "en uso" | G |
+| Indexar 50 000 archivos y 20 GB termina y se puede interrumpir y reanudar | C |
+| Diferencias en UTF-8, UTF-16 y con finales de línea mezclados | F |
+| La verificación del registro detecta una entrada alterada a mano | I |
+| Borrar el 50 % de una carpeta desde el Explorador dispara el freno | P |
+| Objetivos de rendimiento de la fase 1 (tabla de límites): tormenta, fase corta, indexación A y B, escaneo, pérdida de eventos, viaje en el tiempo, almacén con cambios pequeños | Q, E, C, N, G |
+
+Además: el tablero marca la fase 1 al 100 %, `.\pruebas -Modo Completas -Fase 1` en verde, la integración continua en verde y la arquitectura recoge lo aprendido (con su versión subida).

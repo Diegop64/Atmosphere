@@ -93,6 +93,13 @@ Con esto, la librería elegida compila y funciona en Windows y en macOS (verific
 
 **Qué cambia en el diseño (macOS):** nada.
 
+## Qué cambia en el diseño
+
+- **`D-30` y SEC-03:** no se usa ninguna librería de PAKE; CPace (draft-21, CPACE-RISTR255-SHA512) está implementado sobre piezas auditadas (`curve25519-dalek`, `ring`) y contrastado con los vectores del borrador. Decidido por el usuario (2026-11-19).
+- **ARQ 9.2, paso 3:** las identidades que entran en CPace (`CI`) son los ID de la clave de identidad (SHA-256 de la clave pública), no las huellas de los certificados de conexión, que se renuevan cada 24 h. Ya anotado en ARQ 9.2.
+- **Después, `D-64` (set H):** esas identidades ya no se demuestran en el saludo TLS, sino con el mensaje `IDENTIDAD` dentro del canal. El atado de CPace al canal (valor exportado de TLS como `sid`) no cambia; sí cómo llega cada ID. Se adapta en la fase 2 (HU-2.04 y HU-2.14).
+- **Revisión externa recomendada** antes de la fase 2 (TT-0.10, limitaciones): CPace es una de las tres combinaciones criptográficas hechas a mano.
+
 ## Pendiente
 
 - iPhone (fase 7, `D-62`): compilar `atmosphere-net` para `aarch64-apple-ios` (todo es Rust puro salvo `ring`, que admite iOS).

@@ -95,3 +95,10 @@ No se pierde nada ni falla nada, pero con archivos grandes en marcha la navegaci
 4. QUIC (flujos independientes de verdad). Cambio grande; descartado en D-42 por otras razones.
 
 **Decidido (2026-11-20, `D-61`): la 3, dos conexiones por pareja** (una para el control y otra para los datos). En la fase 2 se medirá otra vez con este mismo programa; objetivo, eco del control por debajo de ~50 ms con la red llena.
+
+## Qué cambia en el diseño
+
+- **`D-42` ajustado por `D-61` (decidido el 2026-11-20):** con una sola conexión, los mensajes de control esperaban ~200 ms detrás de las transferencias. El control va en su propia conexión TLS y los datos, multiplexados, en otra (ARQ 7.6). Se vuelve a medir en la fase 2 con este mismo programa; objetivo, eco del control por debajo de 50 ms con la red llena (HU-2.14).
+- **`D-64` (set H):** la identidad fijada en el saludo TLS que se probó aquí la ve cualquiera que se conecte al puerto (RP-01). El certificado TLS pasa a ser efímero y la identidad se demuestra dentro del canal (`AUTH` + `IDENTIDAD`); el verificador de `net/src/tls.rs` se rehace en la fase 2 (HU-2.14). TLS 1.3, sin reanudación ni datos tempranos, y el reparto del caudal entre flujos no cambian.
+- **Rendimiento:** el cifrado da 535-860 MB/s en un núcleo, así que no limita una red Gigabit; queda como dato en la tabla de límites (FASES-DESARROLLO.md). Por cable no se ha medido.
+

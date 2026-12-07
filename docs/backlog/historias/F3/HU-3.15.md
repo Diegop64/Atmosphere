@@ -20,13 +20,15 @@ avisos: []
 - [ ] Cada uno tiene el justificante firmado por el otro, visible en el detalle de la entrada.
 - [ ] Recorrer 5 000 fotos genera entradas agrupadas, no 5 000.
 - [ ] Una descarga independiente aparece como exportación.
+- [ ] Los justificantes se firman con la clave de operación y llevan su certificado (`D-67`); hay cuatro tipos: resultado, sincronizado, descargado y exportado.
 
 ## Referencias
 
+- Set I: D-67 · PROTOCOLO 5.4
 - ARQ 9.5 · D-29 · ESC-19
 - Pantallas (INTERFAZ.md): V-05
 - Depende de: HU-3.07, HU-1.36
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: D-67 (set H).

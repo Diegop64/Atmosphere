@@ -1,8 +1,8 @@
 # Atmosphere — Especificación del protocolo v1
 
-> Fase 0, set H (TT-0.10). Desarrolla ARQ 7.2, 7.3, 7.5, 7.6 y 9.2 a 9.5 ([arquitectura](ARQUITECTURA.md) v0.10). Escrita con los resultados de TT-0.06 (claves), TT-0.07 (CPace) y TT-0.08 (TLS y flujos). Revisión independiente en [revisiones/REVISION-PROTOCOLO.md](revisiones/REVISION-PROTOCOLO.md).
+> Fase 0, set H (TT-0.10). Desarrolla ARQ 7.2, 7.3, 7.5, 7.6 y 9.2 a 9.5 ([arquitectura](ARQUITECTURA.md) v0.11). Escrita con los resultados de TT-0.06 (claves), TT-0.07 (CPace) y TT-0.08 (TLS y flujos). Revisión independiente en [revisiones/REVISION-PROTOCOLO.md](revisiones/REVISION-PROTOCOLO.md).
 >
-> **Estado:** v1.1, revisada y con **todas las decisiones tomadas** (2026-11-28): `D-64` a `D-68` en `DECISIONES.md`, los puntos P-1 a P-19 del apartado 9 y los 37 hallazgos de la revisión. Falta llevar a la arquitectura y al esquema lo que cambia (set I, TT-0.13).
+> **Estado:** v1.1, revisada y con **todas las decisiones tomadas** (2026-11-28): `D-64` a `D-68` en `DECISIONES.md`, los puntos P-1 a P-19 del apartado 9 y los 37 hallazgos de la revisión. Lo que cambia ya está en la arquitectura, la interfaz y el esquema v1.2 (set I, TT-0.13).
 
 ## 0. Cómo leer este documento
 

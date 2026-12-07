@@ -8,7 +8,7 @@
 
 Los identificadores `D-xx`, `INV-xx`, `H-xx` y `S-xx` remiten al documento de arquitectura.
 
-**Este documento da la visión por fases. El trabajo del día a día está en el [backlog](backlog/README.md):** 123 historias pequeñas con su comprobación, y un [tablero](backlog/TABLERO.md) con el porcentaje de avance. Si una fase y sus historias discrepan en el detalle, valen las historias.
+**Este documento da la visión por fases. El trabajo del día a día está en el [backlog](backlog/README.md):** 124 historias pequeñas con su comprobación, y un [tablero](backlog/TABLERO.md) con el porcentaje de avance. Si una fase y sus historias discrepan en el detalle, valen las historias.
 
 **Reglas del plan:**
 
@@ -141,12 +141,12 @@ Cada uno es un criterio de salida en la fase indicada, medido en el equipo de re
 
 **Criterios de salida:**
 
-- [ ] Ninguna de las decisiones listadas sigue en estado Abierto o Propuesto.
-- [ ] Cada prueba de concepto tiene un resultado escrito: funciona, funciona con esta limitación, o no funciona y esta es la alternativa.
-- [ ] La integración continua compila y pasa un test vacío en Windows.
-- [ ] La especificación del protocolo está escrita y revisada.
-- [ ] Las cifras de la tabla de límites y objetivos están confirmadas o corregidas con mediciones.
-- [ ] Los cinco documentos (arquitectura, decisiones, fases, guía y seguimiento) declaran la misma versión y una pasada de coherencia no encuentra contradicciones (SEC-37, DUD-40).
+- [x] Ninguna de las decisiones listadas sigue en estado Abierto o Propuesto.
+- [x] Cada prueba de concepto tiene un resultado escrito: funciona, funciona con esta limitación, o no funciona y esta es la alternativa.
+- [x] La integración continua compila y pasa un test vacío en Windows.
+- [x] La especificación del protocolo está escrita y revisada.
+- [x] Las cifras de la tabla de límites y objetivos están confirmadas o corregidas con mediciones.
+- [x] Los cinco documentos (arquitectura, decisiones, fases, guía y seguimiento) declaran la misma versión y una pasada de coherencia no encuentra contradicciones (SEC-37, DUD-40).
 
 ---
 

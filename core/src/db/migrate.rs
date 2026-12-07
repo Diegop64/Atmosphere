@@ -3,6 +3,11 @@
 //! La versión del esquema se guarda en `PRAGMA user_version`. Cada migración se aplica
 //! dentro de una transacción junto con su número de versión: o se aplica entera, o la
 //! base queda exactamente como estaba.
+//!
+//! Mientras se migra, las claves foráneas están desactivadas, como pide SQLite para rehacer
+//! una tabla (crear la nueva, copiar, borrar la vieja y renombrar), y antes de confirmar se
+//! comprueban todas con `PRAGMA foreign_key_check`: si alguna fila no cuadra, la migración
+//! se deshace entera ([`DbError::ForeignKeys`]). Al terminar se dejan como estaban.
 
 use rusqlite::{Connection, TransactionBehavior};
 
@@ -44,13 +49,39 @@ pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<u32, D
             supported,
         });
     }
+    if current == supported {
+        return Ok(supported);
+    }
+    // `foreign_keys` no se puede cambiar dentro de una transacción: se apaga antes y se
+    // restaura después, también si la migración falla.
+    let fk: bool = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let resultado = apply(conn, migrations, current);
+    conn.pragma_update(None, "foreign_keys", fk)?;
+    resultado?;
+    Ok(supported)
+}
+
+fn apply(conn: &mut Connection, migrations: &[Migration], current: u32) -> Result<(), DbError> {
     for migration in migrations.iter().filter(|m| m.version > current) {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(&without_pragmas(migration.sql))?;
+        let violation: Option<String> = tx
+            .prepare("PRAGMA foreign_key_check")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .next()
+            .transpose()?;
+        if let Some(table) = violation {
+            // Al soltar `tx` sin confirmar, todo lo de esta migración se deshace.
+            return Err(DbError::ForeignKeys {
+                version: migration.version,
+                table,
+            });
+        }
         tx.pragma_update(None, "user_version", migration.version)?;
         tx.commit()?;
     }
-    Ok(supported)
+    Ok(())
 }
 
 /// Quita las líneas `PRAGMA` de un guion SQL.

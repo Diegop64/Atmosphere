@@ -97,6 +97,12 @@ Una firma en el TPM cuesta lo que **140-160 en memoria**: 5000 propuestas sería
 - "¿En hardware?" se preguntaba a la clave; el proveedor del TPM solo lo responde sobre sí mismo (`NTE_NOT_SUPPORTED` en la clave). Ahora se pregunta al proveedor. La batería habría fallado por esto.
 - El código 0x8009000A salía "sin descripción": es `NTE_BAD_TYPE`.
 
+## Qué cambia en el diseño (Windows)
+
+- **`D-60`:** en Windows la clave de administración es RSA-2048 con Windows Hello (PKCS #1 v1.5, SHA-256), porque Windows Hello no crea claves P-256. Solo la verifica el propio equipo; SEC-21 sigue para todo lo que verifican otros. Por eso los avisos de revocación se firman con la identidad (P-8, set H).
+- **ARQ 9.2, 6.4.1 y ESC-02:** una firma en el TPM cuesta unos 12 ms, no "cientos de milisegundos": se corrigió la cifra. Confirma la clave de operación en memoria, y que los justificantes también se firmen con ella (`D-67`, set H).
+- La fase 1 verifica las firmas de Windows Hello con PKCS #1 v1.5, no con PSS.
+
 ## macOS (set G, 2026-11-28)
 
 **Equipo:** MacBook Air con chip M1 (Secure Enclave y Touch ID), macOS 14.6.1, Xcode 16.2, Rust 1.97.0, `--release`.

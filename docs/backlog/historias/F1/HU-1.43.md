@@ -19,13 +19,16 @@ avisos: []
 - [ ] Mato el proceso mientras restaura, borra y añade archivos: al reabrir, "Comprobar carpeta" da correcto.
 - [ ] Una prueba automática que mata el proceso en cada paso de cada operación nunca deja la carpeta compartida incoherente.
 - [ ] Ningún archivo queda a medias ni desaparece.
+- [ ] Matar el proceso entre los dos renombrados de una sustitución (`D-69`) nunca deja la ruta vacía al arrancar: el diario de intenciones termina o deshace la sustitución antes del escaneo inicial.
+- [ ] Al arrancar se borran los temporales `*.atm-sust-*.tmp` que hayan quedado en la carpeta compartida, y los paquetes sin sellar salvo el último se sellan (TT-0.03, TT-0.05).
 
 ## Referencias
 
+- Set I: D-69 · TT-0.03, TT-0.05 · ARQ 6.1.1, 6.4
 - ARQ 6.4 · H-15
 - Pantallas (INTERFAZ.md): V-13
 - Depende de: HU-1.42
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: D-69 y los hallazgos de arranque de TT-0.03 y TT-0.05.

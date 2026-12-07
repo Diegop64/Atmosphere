@@ -4,7 +4,7 @@ titulo: Pasada de coherencia de la documentación
 fase: 0
 epica: E0.1 Cimientos técnicos
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [TT-0.10, TT-0.11]
 vistas: []
 avisos: []
@@ -16,9 +16,9 @@ avisos: []
 
 ## Cómo se comprueba
 
-- [ ] Todos los documentos declaran la misma versión.
-- [ ] Cada identificador citado (D, INV, H, S, V, HU) existe.
-- [ ] Cada funcionalidad de la arquitectura tiene al menos una historia, o consta como pendiente de fase 6 o 7.
+- [x] Todos los documentos declaran la misma versión.
+- [x] Cada identificador citado (D, INV, H, S, V, HU) existe.
+- [x] Cada funcionalidad de la arquitectura tiene al menos una historia, o consta como pendiente de fase 6 o 7.
 
 ## Referencias
 
@@ -27,4 +27,4 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-11-28, set I: hecha. Resultado en `docs/pruebas/TT-0.13.md`; comprobación repetible con `python scripts/comprobar_referencias.py`.

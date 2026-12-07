@@ -9,11 +9,11 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 10 %** · `███░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 23 de 232 puntos · 11 de 123 historias · actualizado el 2026-11-28
+**Avance global: 11 %** · `███░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 26 de 234 puntos · 13 de 124 historias · actualizado el 2026-11-28
 
 ```mermaid
 flowchart LR
-    F0["🔄 Fase 0<br/>Cimientos<br/>88 %"]:::curso
+    F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
     F1["⏳ Fase 1<br/>Motor local (Windows)<br/>0 %"]:::pend
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
@@ -22,19 +22,31 @@ flowchart LR
     F6["⏳ Fase 6<br/>Nodo 24/7<br/>sin desglosar"]:::pend
     F7["⏳ Fase 7<br/>iPhone<br/>sin desglosar"]:::pend
     F0 --> F1 --> F2 --> F3 --> F4 --> F5 --> F6 --> F7
-    subgraph S0["Fase 0 · sets"]
+    subgraph S1["Fase 1 · sets"]
         direction TB
-        S0A["✅ A · La base del repositorio"]:::hecho
-        S0B["✅ B · Ventana y antivirus"]:::hecho
-        S0C["✅ C · El disco en Windows"]:::hecho
-        S0D["✅ D · El almacén de versiones"]:::hecho
-        S0E["✅ E · Claves y presencia"]:::hecho
-        S0F["✅ F · Emparejar y conectar"]:::hecho
-        S0G["✅ G · Mac"]:::hecho
-        S0H["✅ H · La especificación del protocolo"]:::hecho
-        S0I["⏳ I · Mediciones y cierre"]:::pend
+        S1A["⏳ A · La ventana y el equipo"]:::pend
+        S1B["⏳ B · Crear y explorar una carpeta compartida"]:::pend
+        S1C["⏳ C · Indexar y ver los detalles"]:::pend
+        S1D["⏳ D · Análisis al compartir y reglas"]:::pend
+        S1E["⏳ E · Versionar lo que cambia en disco"]:::pend
+        S1F["⏳ F · Historial y diferencias"]:::pend
+        S1G["⏳ G · Restaurar y lo que ocupa el historial"]:::pend
+        S1H["⏳ H · Cambios hechos fuera de la app"]:::pend
+        S1I["⏳ I · Registro de actividad"]:::pend
+        S1J["⏳ J · Renombrar y mover"]:::pend
+        S1K["⏳ K · Papelera"]:::pend
+        S1L["⏳ L · Coherencia y cierres inesperados"]:::pend
+        S1M["⏳ M · Añadir archivos y fotos"]:::pend
+        S1N["⏳ N · Viaje en el tiempo"]:::pend
+        S1O["⏳ O · Lo que no se conserva, protegidos y dejar de compartir"]:::pend
+        S1P["⏳ P · Freno y disco desconectado"]:::pend
+        S1Q["⏳ Q · Avalancha y abrir archivos"]:::pend
+        S1R["⏳ R · Barra de estado, avisos y búsqueda"]:::pend
+        S1S["⏳ S · Deshacer y segundo plano"]:::pend
+        S1T["⏳ T · Inactividad y ayuda"]:::pend
+        S1U["⏳ U · Teclado y accesibilidad"]:::pend
     end
-    F0 -.- S0
+    F1 -.- S1
     classDef hecho fill:#2da44e,stroke:#1a7f37,color:#fff
     classDef curso fill:#d4a72c,stroke:#9a6700,color:#000
     classDef pend fill:#eaeef2,stroke:#8c959f,color:#57606a
@@ -42,28 +54,40 @@ flowchart LR
 
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
-| **0** · Cimientos | 🔄 en curso | `█████████████░░` 88 % | 11 / 13 |
+| **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
 | **1** · Motor local (Windows) | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 53 |
-| **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 13 |
+| **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
 | **5** · Endurecimiento | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 11 |
 | **6** · Nodo 24/7 | ⏳ sin desglosar | | |
 | **7** · iPhone | ⏳ sin desglosar | | |
 
-**Fase 0 · Cimientos, por sets** (un set = una sesión de trabajo; plan en [docs/backlog/planes/FASE-0.md](docs/backlog/planes/FASE-0.md))
+**Fase 1 · Motor local (Windows), por sets** (un set = una sesión de trabajo; plan en [docs/backlog/planes/FASE-1.md](docs/backlog/planes/FASE-1.md))
 
 | Set | Estado | Tareas | Necesita |
 |---|---|---|---|
-| **A** · La base del repositorio | ✅ hecho | [TT-0.01](docs/backlog/historias/F0/TT-0.01.md), [TT-0.12](docs/backlog/historias/F0/TT-0.12.md) | — |
-| **B** · Ventana y antivirus | ✅ hecho | [TT-0.02](docs/backlog/historias/F0/TT-0.02.md), [TT-0.09](docs/backlog/historias/F0/TT-0.09.md) | — |
-| **C** · El disco en Windows | ✅ hecho | [TT-0.03](docs/backlog/historias/F0/TT-0.03.md), [TT-0.04](docs/backlog/historias/F0/TT-0.04.md) | — |
-| **D** · El almacén de versiones | ✅ hecho | [TT-0.05](docs/backlog/historias/F0/TT-0.05.md) | — |
-| **E** · Claves y presencia | ✅ hecho | [TT-0.06](docs/backlog/historias/F0/TT-0.06.md) | — |
-| **F** · Emparejar y conectar | ✅ hecho | [TT-0.07](docs/backlog/historias/F0/TT-0.07.md), [TT-0.08](docs/backlog/historias/F0/TT-0.08.md) | — |
-| **G** · Mac | ✅ hecho | [TT-0.02](docs/backlog/historias/F0/TT-0.02.md), [TT-0.06](docs/backlog/historias/F0/TT-0.06.md), [TT-0.07](docs/backlog/historias/F0/TT-0.07.md) | — |
-| **H** · La especificación del protocolo | ✅ hecho | [TT-0.10](docs/backlog/historias/F0/TT-0.10.md) | — |
-| **I** · Mediciones y cierre | ⏳ pendiente | [TT-0.11](docs/backlog/historias/F0/TT-0.11.md), [TT-0.13](docs/backlog/historias/F0/TT-0.13.md) | Todos los sets anteriores terminados |
+| **A** · La ventana y el equipo | ⏳ pendiente |  | El PC con Windows Hello configurado (para la identidad, TT-0.06) |
+| **B** · Crear y explorar una carpeta compartida | ⏳ pendiente |  | Un disco NTFS con una carpeta de prueba |
+| **C** · Indexar y ver los detalles | ⏳ pendiente |  | Opcional: una carpeta grande real (10-20 GB) para la indexación |
+| **D** · Análisis al compartir y reglas | ⏳ pendiente |  | Microsoft Defender activo (TT-0.09) |
+| **E** · Versionar lo que cambia en disco | ⏳ pendiente |  | Programas reales para editar (Bloc de notas, un editor de código, Word si hay) |
+| **F** · Historial y diferencias | ⏳ pendiente |  | Documentos de Office guardados por Office de verdad, si los hay |
+| **G** · Restaurar y lo que ocupa el historial | ⏳ pendiente |  | Un archivo abierto en Word (o en un programa que no permita borrarlo) |
+| **H** · Cambios hechos fuera de la app | ⏳ pendiente |  | Un programa que guarde cada pocos segundos (o el generador de las baterías) |
+| **I** · Registro de actividad | ⏳ pendiente |  | Nada |
+| **J** · Renombrar y mover | ⏳ pendiente |  | Nada |
+| **K** · Papelera | ⏳ pendiente |  | Nada |
+| **L** · Coherencia y cierres inesperados | ⏳ pendiente |  | Tiempo de máquina: la prueba de apagado y la de coherencia son largas |
+| **M** · Añadir archivos y fotos | ⏳ pendiente |  | Fotos de prueba |
+| **N** · Viaje en el tiempo | ⏳ pendiente |  | Nada |
+| **O** · Lo que no se conserva, protegidos y dejar de compartir | ⏳ pendiente |  | Nada |
+| **P** · Freno y disco desconectado | ⏳ pendiente |  | Un disco externo para desconectar |
+| **Q** · Avalancha y abrir archivos | ⏳ pendiente |  | Tiempo de máquina y unos 2 GB libres |
+| **R** · Barra de estado, avisos y búsqueda | ⏳ pendiente |  | Nada |
+| **S** · Deshacer y segundo plano | ⏳ pendiente |  | Nada |
+| **T** · Inactividad y ayuda | ⏳ pendiente |  | Nada |
+| **U** · Teclado y accesibilidad | ⏳ pendiente |  | El Narrador de Windows |
 
 Detalle de todas las historias: [tablero de avance](docs/backlog/TABLERO.md) (o `docs/backlog/tablero.html` en el navegador).
 
