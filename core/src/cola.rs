@@ -19,12 +19,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension};
 
+use crate::almacen::{self, Almacen, ErrorAlmacen};
 use crate::cbor::{Mapa, Valor};
-use crate::db::{self, DbKind};
 use crate::espacio::{self, ahora_ms, uuid7, INTENCION_ALTA};
 use crate::identidad::sha256;
+use crate::indexar::{Guardar, HechoLote, Indexado};
 use crate::nombres::{self, categoria_por_extension};
 use crate::registro;
 
@@ -84,6 +85,10 @@ enum Peticion {
         lotes: Receiver<Lote>,
         respuesta: Sender<Result<ResumenAlta, String>>,
     },
+    Indexados {
+        lote: Vec<Indexado>,
+        respuesta: Sender<Result<HechoLote, String>>,
+    },
 }
 
 /// La cola de un espacio. Al soltarla, el escritor termina lo que tenga entre manos y se
@@ -99,8 +104,8 @@ impl Cola {
     /// Abre el escritor del espacio de `carpeta_interna`. `equipo` es el ID de quien hace las
     /// operaciones locales (este equipo).
     pub fn abrir(carpeta_interna: &Path, equipo: [u8; 32]) -> Result<Self, espacio::ErrorEspacio> {
-        let conn = db::open(&espacio::archivo_existente(carpeta_interna)?, DbKind::Space)?;
-        let mut escritor = Escritor::nuevo(conn, equipo)?;
+        let (alm, _apertura) = Almacen::abrir_espacio(carpeta_interna)?;
+        let mut escritor = Escritor::nuevo(alm, equipo)?;
         let (tx, rx) = mpsc::channel::<Peticion>();
         let hilo = std::thread::Builder::new()
             .name("atm-escritor".into())
@@ -109,6 +114,10 @@ impl Cola {
                     match p {
                         Peticion::AltaInicial { lotes, respuesta } => {
                             let r = escritor.alta_inicial(&lotes).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Indexados { lote, respuesta } => {
+                            let r = escritor.indexados(lote).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
                     }
@@ -140,6 +149,22 @@ impl Cola {
     }
 }
 
+impl Cola {
+    /// Guarda lo preparado por la indexación (set C): bloques en los paquetes, enlaces
+    /// duros en `whole\` y, en una transacción, el índice, las versiones completadas y el
+    /// estado en disco. Bloquea hasta confirmarlo.
+    pub fn guardar_indexados(&self, lote: Vec<Indexado>) -> Result<HechoLote, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Indexados { lote, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+}
+
 impl Drop for Cola {
     fn drop(&mut self) {
         self.tx.take();
@@ -151,7 +176,8 @@ impl Drop for Cola {
 
 /// El único que escribe en `space.sqlite`.
 struct Escritor {
-    conn: Connection,
+    /// El almacén de bloques, dueño de la única conexión que escribe en `space.sqlite`.
+    alm: Almacen,
     space_id: [u8; 16],
     raiz: [u8; 16],
     equipo: [u8; 32],
@@ -173,7 +199,8 @@ fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
 }
 
 impl Escritor {
-    fn nuevo(conn: Connection, equipo: [u8; 32]) -> Result<Self, espacio::ErrorEspacio> {
+    fn nuevo(mut alm: Almacen, equipo: [u8; 32]) -> Result<Self, espacio::ErrorEspacio> {
+        let conn = alm.conexion();
         let (space_id, raiz): ([u8; 16], [u8; 16]) =
             conn.query_row("SELECT space_id, root_file_id FROM space", [], |r| {
                 Ok((id16(r.get(0)?)?, id16(r.get(1)?)?))
@@ -197,7 +224,7 @@ impl Escritor {
             }
         };
         Ok(Self {
-            conn,
+            alm,
             space_id,
             raiz,
             equipo,
@@ -207,7 +234,8 @@ impl Escritor {
 
     fn alta_inicial(&mut self, lotes: &Receiver<Lote>) -> rusqlite::Result<ResumenAlta> {
         let abierta: Option<i64> = self
-            .conn
+            .alm
+            .conexion()
             .query_row(
                 "SELECT intent_id FROM intents WHERE kind = ?1",
                 params![INTENCION_ALTA],
@@ -238,7 +266,7 @@ impl Escritor {
         }
         // Cierre: una sola revisión, la 1, con su operación y su entrada en el registro.
         // Los recuentos salen de la base: incluyen lo que entró antes de un corte.
-        let (archivos, carpetas, bytes): (i64, i64, i64) = self.conn.query_row(
+        let (archivos, carpetas, bytes): (i64, i64, i64) = self.alm.conexion().query_row(
             "SELECT coalesce(sum(e.kind = 'archivo'), 0),
                     coalesce(sum(e.kind = 'carpeta' AND e.parent_id IS NOT NULL), 0),
                     coalesce(sum(v.size), 0)
@@ -250,13 +278,13 @@ impl Escritor {
         r.archivos = u64::try_from(archivos).unwrap_or(0);
         r.carpetas = u64::try_from(carpetas).unwrap_or(0);
         r.bytes = u64::try_from(bytes).unwrap_or(0);
-        r.nombres_repetidos = u64::try_from(self.conn.query_row(
+        r.nombres_repetidos = u64::try_from(self.alm.conexion().query_row(
             "SELECT count(*) FROM entries WHERE shareable = 0",
             [],
             |f| f.get::<_, i64>(0),
         )?)
         .unwrap_or(0);
-        let t = self.conn.transaction()?;
+        let t = self.alm.conexion().transaction()?;
         t.execute(
             "UPDATE entries SET children_seq = 1
               WHERE file_id IN (SELECT DISTINCT parent_id FROM entries WHERE parent_id IS NOT NULL)",
@@ -317,13 +345,166 @@ impl Escritor {
         Ok(r)
     }
 
+    /// Lo preparado por la indexación, en un lote del almacén y una transacción.
+    fn indexados(&mut self, lote: Vec<Indexado>) -> Result<HechoLote, ErrorAlmacen> {
+        struct Fila {
+            file_id: [u8; 16],
+            version_id: i64,
+            huella: [u8; 32],
+            tamano: i64,
+            mtime_ns: i64,
+            categoria: &'static str,
+            mime: String,
+            storage: &'static str,
+        }
+        let whole = self.alm.dir().join("whole");
+        std::fs::create_dir_all(&whole)?;
+        let mut h = HechoLote::default();
+        let mut filas: Vec<Fila> = Vec::new();
+        let mut estados: Vec<([u8; 16], &'static str)> = Vec::new();
+        let a_i64 = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
+        // Qué contenidos ya están, y cómo (un documento con el mismo contenido que un texto
+        // ya guardado por bloques no necesita enlace).
+        let guardado_como =
+            |conn: &rusqlite::Connection, hu: &[u8; 32]| -> rusqlite::Result<Option<String>> {
+                conn.query_row(
+                    "SELECT storage FROM contents WHERE content_hash = ?1",
+                    params![&hu[..]],
+                    |r| r.get(0),
+                )
+                .optional()
+            };
+        let mut existentes: HashMap<[u8; 32], Option<String>> = HashMap::new();
+        for x in &lote {
+            if let Indexado::Hecho {
+                huella,
+                guardar: Guardar::Enlace(_),
+                ..
+            } = x
+            {
+                let g = guardado_como(self.alm.conexion(), huella)?;
+                existentes.insert(*huella, g);
+            }
+        }
+        let mut l = self.alm.lote();
+        for x in lote {
+            match x {
+                Indexado::Hecho {
+                    file_id,
+                    version_id,
+                    huella,
+                    tamano,
+                    mtime_ns,
+                    deteccion,
+                    guardar,
+                } => {
+                    let storage = match &guardar {
+                        Guardar::Bloques(p) => {
+                            let g = l.guardar_preparado(p)?;
+                            h.bytes_en_paquetes += g.bytes_nuevos;
+                            h.textos += 1;
+                            "chunks"
+                        }
+                        Guardar::Enlace(ruta) => match existentes.get(&huella).cloned().flatten() {
+                            Some(s) if s == "chunks" => {
+                                h.enlaces += 1;
+                                "chunks"
+                            }
+                            _ => {
+                                let destino = whole.join(almacen::hex(&huella));
+                                if destino.exists() || std::fs::hard_link(ruta, &destino).is_ok() {
+                                    h.enlaces += 1;
+                                    "whole"
+                                } else {
+                                    h.enlaces_fallidos += 1;
+                                    "none"
+                                }
+                            }
+                        },
+                        Guardar::Nada => {
+                            h.sin_copia += 1;
+                            "none"
+                        }
+                    };
+                    if deteccion.sospechoso {
+                        h.sospechosos += 1;
+                    }
+                    h.archivos += 1;
+                    filas.push(Fila {
+                        file_id,
+                        version_id,
+                        huella,
+                        tamano: a_i64(tamano),
+                        mtime_ns,
+                        categoria: deteccion.categoria.columna(),
+                        mime: if deteccion.sospechoso {
+                            format!("sospechoso:{}", deteccion.tipo)
+                        } else {
+                            deteccion.tipo.to_string()
+                        },
+                        storage,
+                    });
+                }
+                Indexado::Ausente(id) => {
+                    h.con_problemas += 1;
+                    estados.push((id, "ausente"));
+                }
+                Indexado::EnUso(id) => {
+                    h.con_problemas += 1;
+                    estados.push((id, "en_uso"));
+                }
+                Indexado::Error(_, _) => h.con_problemas += 1,
+                Indexado::Cambiando(_) => h.cambiando += 1,
+            }
+        }
+        let ahora = ahora_ms();
+        l.confirmar_con(|tx| {
+            let mut ver = tx.prepare_cached(
+                "UPDATE versions SET content_hash = ?2, size = ?3, category = ?4, storage = ?5,
+                        mime = ?6
+                  WHERE version_id = ?1",
+            )?;
+            let mut ent = tx.prepare_cached(
+                "INSERT OR IGNORE INTO contents
+                     (content_hash, size, storage, chunk_count, manifest, stored_at)
+                 VALUES (?1, ?2, 'whole', 0, NULL, ?3)",
+            )?;
+            let mut dis = tx.prepare_cached(
+                "UPDATE disk_state SET status = 'ok', size = ?2, mtime_ns = ?3, checked_at = ?4
+                  WHERE file_id = ?1",
+            )?;
+            for f in &filas {
+                ver.execute(params![
+                    f.version_id,
+                    &f.huella[..],
+                    f.tamano,
+                    f.categoria,
+                    f.storage,
+                    f.mime
+                ])?;
+                if f.storage == "whole" {
+                    ent.execute(params![&f.huella[..], f.tamano, ahora])?;
+                }
+                dis.execute(params![&f.file_id[..], f.tamano, f.mtime_ns, ahora])?;
+            }
+            let mut est = tx.prepare_cached(
+                "UPDATE disk_state SET status = ?2, checked_at = ?3 WHERE file_id = ?1",
+            )?;
+            for (id, s) in &estados {
+                est.execute(params![&id[..], s, ahora])?;
+            }
+            Ok(())
+        })?;
+        Ok(h)
+    }
+
     /// Rutas relativas de las carpetas ya dadas de alta (la raíz es `""`), para continuar un
     /// alta cortada.
-    fn rutas_ya_dadas_de_alta(&self) -> rusqlite::Result<HashMap<String, [u8; 16]>> {
+    fn rutas_ya_dadas_de_alta(&mut self) -> rusqlite::Result<HashMap<String, [u8; 16]>> {
         let mut rutas = HashMap::new();
         rutas.insert(String::new(), self.raiz);
         let mut pendientes = vec![(String::new(), self.raiz)];
-        let mut st = self.conn.prepare(
+        let mut st = self.alm.conexion().prepare(
             "SELECT file_id, name FROM entries WHERE parent_id = ?1 AND kind = 'carpeta' AND deleted = 0",
         )?;
         while let Some((ruta, id)) = pendientes.pop() {
@@ -353,7 +534,7 @@ impl Escritor {
         r: &mut ResumenAlta,
     ) -> rusqlite::Result<()> {
         let ahora = ahora_ms();
-        let t = self.conn.transaction()?;
+        let t = self.alm.conexion().transaction()?;
         {
             let mut entrada = t.prepare_cached(
                 "INSERT INTO entries (file_id, parent_id, name, name_key, kind, current_version_id,

@@ -45,6 +45,9 @@ pub enum ErrorEspacio {
     /// Ya existe la carpeta interna de ese espacio.
     #[error("ya existe {0}")]
     YaExiste(String),
+    /// El almacén de bloques.
+    #[error(transparent)]
+    Almacen(#[from] crate::almacen::ErrorAlmacen),
 }
 
 /// Milisegundos desde 1970.
@@ -246,6 +249,73 @@ pub struct Elemento {
     pub mtime_ns: Option<i64>,
     /// `disk_state.status`: `indexando`, `ok`…
     pub estado: Option<String>,
+    /// Categoría de la versión actual (`texto`, `binario`, `asset`).
+    pub categoria: Option<String>,
+    /// Versiones con el contenido conservado (`storage` distinto de `none`).
+    pub versiones: u64,
+}
+
+/// Lo que ocupa una carpeta compartida (`D-70`), de lo que ya sabe el índice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ocupacion {
+    /// Lo que ocupan los archivos actuales en la carpeta.
+    pub archivos: u64,
+    /// Historial: paquetes de bloques y archivos enteros que ya no comparten disco con el
+    /// archivo actual (un enlace duro al archivo de la carpeta no ocupa nada).
+    pub historial: u64,
+    /// Papelera (el set K la llena).
+    pub papelera: u64,
+    /// La lista y el registro: `space.sqlite` con su diario (`-wal`).
+    pub lista_y_registro: u64,
+    /// Temporales: `staging\`.
+    pub temporales: u64,
+}
+
+impl Ocupacion {
+    /// El coste de gestión: todo menos los archivos.
+    pub fn gestion(&self) -> u64 {
+        self.historial + self.papelera + self.lista_y_registro + self.temporales
+    }
+}
+
+/// Detalles de un archivo o carpeta (V-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detalle {
+    /// Nombre.
+    pub nombre: String,
+    /// Si es carpeta.
+    pub carpeta: bool,
+    /// Tamaño (archivos).
+    pub tamano: Option<u64>,
+    /// Fecha en disco.
+    pub mtime_ns: Option<i64>,
+    /// Estado en disco.
+    pub estado: Option<String>,
+    /// Categoría.
+    pub categoria: Option<String>,
+    /// Tipo detectado (`versions.mime`).
+    pub tipo: Option<String>,
+    /// Cómo está guardada la versión actual.
+    pub storage: Option<String>,
+    /// Versiones con contenido conservado.
+    pub versiones: u64,
+    /// Número de la versión actual.
+    pub version_actual: Option<i64>,
+    /// Huella de la versión actual.
+    pub huella: Option<[u8; 32]>,
+    /// Lo que ocupa su historial, contando una vez los bloques compartidos.
+    pub historial: u64,
+}
+
+/// Lo que hay dentro de una carpeta, en todos sus niveles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ResumenCarpeta {
+    /// Archivos.
+    pub archivos: u64,
+    /// Carpetas.
+    pub carpetas: u64,
+    /// Bytes.
+    pub bytes: u64,
 }
 
 /// Una página de una carpeta.
@@ -330,6 +400,7 @@ pub fn validar_nombre(nombre: &str) -> Result<String, String> {
 #[derive(Debug)]
 pub struct Lector {
     conn: Connection,
+    carpeta: PathBuf,
 }
 
 fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
@@ -343,7 +414,10 @@ impl Lector {
     /// una base vacía al leer.
     pub fn abrir(carpeta_interna: &Path) -> Result<Self, ErrorEspacio> {
         let conn = db::open(&archivo_existente(carpeta_interna)?, DbKind::Space)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            carpeta: carpeta_interna.to_path_buf(),
+        })
     }
 
     /// Datos fijos.
@@ -419,7 +493,9 @@ impl Lector {
         )?;
         let dir = if descendente { "DESC" } else { "ASC" };
         let sql = format!(
-            "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status
+            "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status, v.category,
+                    (SELECT count(*) FROM versions w
+                      WHERE w.file_id = e.file_id AND w.storage <> 'none')
                FROM entries e
                LEFT JOIN versions v ON v.version_id = e.current_version_id
                LEFT JOIN disk_state d ON d.file_id = e.file_id
@@ -444,6 +520,8 @@ impl Lector {
                         tamano: r.get(3)?,
                         mtime_ns: r.get(4)?,
                         estado: r.get(5)?,
+                        categoria: r.get(6)?,
+                        versiones: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
                     })
                 },
             )?
@@ -497,10 +575,209 @@ impl Lector {
             .unwrap_or(false))
     }
 
+    /// Archivos y bytes que faltan por preparar (`indexando`).
+    pub fn por_indexar(&self) -> Result<(u64, u64), ErrorEspacio> {
+        let (n, b): (i64, i64) = self.conn.query_row(
+            "SELECT count(*), coalesce(sum(v.size), 0)
+               FROM disk_state d
+               JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0
+               JOIN versions v ON v.version_id = e.current_version_id
+              WHERE d.status = 'indexando'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok((u64::try_from(n).unwrap_or(0), u64::try_from(b).unwrap_or(0)))
+    }
+
+    /// `D-70`: lo que ocupan los archivos y lo que cuesta gestionarlos. Sale del índice y
+    /// del tamaño de la base; solo se recorre `staging\` (temporales, casi siempre vacío).
+    pub fn ocupacion(&self) -> Result<Ocupacion, ErrorEspacio> {
+        let n = |x: i64| u64::try_from(x).unwrap_or(0);
+        let archivos: i64 = self.conn.query_row(
+            "SELECT coalesce(sum(v.size), 0) FROM entries e
+               JOIN versions v ON v.version_id = e.current_version_id
+              WHERE e.deleted = 0 AND e.kind = 'archivo'",
+            [],
+            |r| r.get(0),
+        )?;
+        let paquetes: i64 =
+            self.conn
+                .query_row("SELECT coalesce(sum(size), 0) FROM packs", [], |r| r.get(0))?;
+        // Un archivo entero cuyo contenido es el actual de algún archivo de la carpeta es un
+        // enlace duro a ese archivo: no ocupa nada aparte.
+        let enteros: i64 = self.conn.query_row(
+            "SELECT coalesce(sum(c.size), 0) FROM contents c
+              WHERE c.storage = 'whole'
+                AND NOT EXISTS (
+                    SELECT 1 FROM entries e
+                      JOIN versions v ON v.version_id = e.current_version_id
+                     WHERE e.deleted = 0 AND v.storage = 'whole'
+                       AND v.content_hash = c.content_hash)",
+            [],
+            |r| r.get(0),
+        )?;
+        // La base y su diario; no el `-shm`, que es un índice en memoria que SQLite crea al
+        // abrir y borra al cerrar (32 KB que aparecen y desaparecen solos).
+        let mut base = 0;
+        for sufijo in ["", "-wal"] {
+            let a = self.carpeta.join(format!("{ARCHIVO_SPACE}{sufijo}"));
+            base += std::fs::metadata(a).map_or(0, |m| m.len());
+        }
+        Ok(Ocupacion {
+            archivos: n(archivos),
+            historial: n(paquetes) + n(enteros),
+            papelera: 0,
+            lista_y_registro: base,
+            temporales: tamano_de_carpeta(&self.carpeta.join("staging")),
+        })
+    }
+
+    /// Detalles de un archivo o carpeta, con lo que ocupa su historial (V-02-E05, E10;
+    /// HU-1.10). `None` si no existe.
+    pub fn detalle(&self, file_id: &[u8; 16]) -> Result<Option<Detalle>, ErrorEspacio> {
+        let fila = self
+            .conn
+            .query_row(
+                "SELECT e.name, e.kind, v.size, d.mtime_ns, d.status, v.category, v.mime,
+                        v.storage, v.version_no, v.content_hash,
+                        (SELECT count(*) FROM versions w
+                          WHERE w.file_id = e.file_id AND w.storage <> 'none')
+                   FROM entries e
+                   LEFT JOIN versions v ON v.version_id = e.current_version_id
+                   LEFT JOIN disk_state d ON d.file_id = e.file_id
+                  WHERE e.file_id = ?1 AND e.deleted = 0",
+                params![&file_id[..]],
+                |r| {
+                    let huella: Option<Vec<u8>> = r.get(9)?;
+                    Ok(Detalle {
+                        nombre: r.get(0)?,
+                        carpeta: r.get::<_, String>(1)? == "carpeta",
+                        tamano: r
+                            .get::<_, Option<i64>>(2)?
+                            .and_then(|x| u64::try_from(x).ok()),
+                        mtime_ns: r.get(3)?,
+                        estado: r.get(4)?,
+                        categoria: r.get(5)?,
+                        tipo: r.get(6)?,
+                        storage: r.get(7)?,
+                        version_actual: r.get(8)?,
+                        huella: huella.and_then(|h| h.try_into().ok()),
+                        versiones: u64::try_from(r.get::<_, i64>(10)?).unwrap_or(0),
+                        historial: 0,
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut d) = fila else {
+            return Ok(None);
+        };
+        if !d.carpeta {
+            d.historial = self.historial_de(file_id)?;
+        }
+        Ok(Some(d))
+    }
+
+    /// Lo que ocupa el historial de un archivo: los bloques de todas sus versiones
+    /// guardadas por bloques, cada uno una vez, y los archivos enteros que no son un enlace
+    /// al archivo actual.
+    pub fn historial_de(&self, file_id: &[u8; 16]) -> Result<u64, ErrorEspacio> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT v.content_hash, v.storage, c.chunk_count, c.manifest, c.size,
+                    v.version_id = e.current_version_id
+               FROM versions v
+               JOIN entries e ON e.file_id = v.file_id
+               LEFT JOIN contents c ON c.content_hash = v.content_hash
+              WHERE v.file_id = ?1 AND v.storage <> 'none' AND v.content_hash IS NOT NULL",
+        )?;
+        let filas = st
+            .query_map(params![&file_id[..]], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<Vec<u8>>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, bool>(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut bloques: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
+        let mut enteros = 0u64;
+        for (huella, storage, n, manifiesto, tam, actual) in filas {
+            if storage == "whole" {
+                if !actual {
+                    enteros += tam.and_then(|t| u64::try_from(t).ok()).unwrap_or(0);
+                }
+                continue;
+            }
+            match (n, manifiesto) {
+                (Some(n), Some(m)) if n >= 2 => {
+                    for e in m.chunks_exact(36) {
+                        bloques.insert(e[..32].to_vec());
+                    }
+                }
+                (Some(1), None) => {
+                    bloques.insert(huella);
+                }
+                _ => {}
+            }
+        }
+        let mut ocupa = 0u64;
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT stored_len FROM chunks WHERE chunk_hash = ?1")?;
+        for b in &bloques {
+            if let Some(x) = st
+                .query_row(params![b], |r| r.get::<_, i64>(0))
+                .optional()?
+            {
+                ocupa += u64::try_from(x).unwrap_or(0);
+            }
+        }
+        Ok(ocupa + enteros)
+    }
+
+    /// Archivos, carpetas y bytes dentro de una carpeta, en todos sus niveles (V-02-E13).
+    pub fn resumen_carpeta(&self, carpeta: &[u8; 16]) -> Result<ResumenCarpeta, ErrorEspacio> {
+        let (a, c, b): (i64, i64, i64) = self.conn.query_row(
+            "WITH RECURSIVE sub(id) AS (
+                 SELECT file_id FROM entries WHERE parent_id = ?1 AND deleted = 0
+                 UNION ALL
+                 SELECT e.file_id FROM entries e JOIN sub ON e.parent_id = sub.id
+                  WHERE e.deleted = 0)
+             SELECT coalesce(sum(e.kind = 'archivo'), 0), coalesce(sum(e.kind = 'carpeta'), 0),
+                    coalesce(sum(v.size), 0)
+               FROM sub JOIN entries e ON e.file_id = sub.id
+               LEFT JOIN versions v ON v.version_id = e.current_version_id",
+            params![&carpeta[..]],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let n = |x: i64| u64::try_from(x).unwrap_or(0);
+        Ok(ResumenCarpeta {
+            archivos: n(a),
+            carpetas: n(c),
+            bytes: n(b),
+        })
+    }
+
     /// Conexión, para las comprobaciones de las pruebas.
     pub fn conexion(&self) -> &Connection {
         &self.conn
     }
+}
+
+/// Suma de los tamaños de los archivos de una carpeta (vacía o inexistente: 0).
+fn tamano_de_carpeta(dir: &Path) -> u64 {
+    let Ok(d) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    d.filter_map(Result::ok)
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => tamano_de_carpeta(&e.path()),
+            Ok(_) => e.metadata().map_or(0, |m| m.len()),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 #[cfg(test)]

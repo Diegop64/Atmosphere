@@ -22,6 +22,7 @@ use atmosphere_core::cola::{Cola, Lote};
 use atmosphere_core::comprobar::{self, Candidata, Contexto};
 use atmosphere_core::equipo::EspacioRegistrado;
 use atmosphere_core::espacio::{self, Lector, NuevoEspacio, Orden};
+use atmosphere_core::indexar;
 use atmosphere_platform::carpetas::{self, Recorrido, Volumen};
 use serde::Serialize;
 
@@ -63,7 +64,7 @@ pub struct InfoEspacio {
     pub nombre: String,
     /// Ruta, solo para mostrarla.
     pub ruta: String,
-    /// `leyendo`, `listo`, `error` o `no_disponible`.
+    /// `leyendo`, `preparando`, `en_pausa`, `listo`, `error` o `no_disponible`.
     pub estado: &'static str,
     /// Elementos leídos del disco en esta lectura.
     pub leidos: u64,
@@ -80,6 +81,87 @@ pub struct InfoEspacio {
     pub error: Option<String>,
     /// Milisegundos que tardó la última lectura, si terminó.
     pub duracion_ms: Option<u64>,
+    /// La preparación del historial (fase B), si está en curso o terminó en esta sesión.
+    pub preparar: Option<InfoPreparar>,
+    /// Archivos que siguen sin historial preparado (en `indexando`).
+    pub por_preparar: u64,
+    /// Lo que ocupa (`D-70`).
+    pub ocupacion: InfoOcupacion,
+}
+
+/// El avance de la preparación del historial (V-12-E03).
+#[derive(Debug, Clone, Serialize)]
+pub struct InfoPreparar {
+    /// Archivos por preparar al empezar.
+    pub total_archivos: u64,
+    /// Bytes por preparar al empezar.
+    pub total_bytes: u64,
+    /// Archivos ya preparados.
+    pub hechos_archivos: u64,
+    /// Bytes ya preparados.
+    pub hechos_bytes: u64,
+    /// Archivos que no se pudieron leer (en uso, desaparecidos…).
+    pub con_problemas: u64,
+    /// Segundos que quedan, estimados (`None` los primeros 5 s: «calculando…»).
+    pub quedan_s: Option<u64>,
+    /// Si terminó.
+    pub terminada: bool,
+    /// Milisegundos que tardó, si terminó.
+    pub duracion_ms: Option<u64>,
+}
+
+/// Lo que ocupa una carpeta compartida (`D-70`, V-02-E16, V-15-E03).
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct InfoOcupacion {
+    /// Lo que ocupan los archivos.
+    pub archivos: u64,
+    /// Lo que cuesta gestionarlos (la suma de lo siguiente).
+    pub gestion: u64,
+    /// Historial.
+    pub historial: u64,
+    /// Papelera.
+    pub papelera: u64,
+    /// La lista y el registro.
+    pub lista_y_registro: u64,
+    /// Temporales.
+    pub temporales: u64,
+}
+
+/// Detalles de lo seleccionado (V-02-E05, E06, E10, E13; HU-1.10).
+#[derive(Debug, Clone, Serialize)]
+pub struct DetalleVista {
+    /// Identificador (hexadecimal).
+    pub id: String,
+    /// Nombre.
+    pub nombre: String,
+    /// Si es carpeta.
+    pub carpeta: bool,
+    /// «Texto», «Documento», «Multimedia o comprimido» o «Carpeta».
+    pub tipo: &'static str,
+    /// Tamaño (archivos) o suma de lo que hay dentro (carpetas).
+    pub tamano: Option<u64>,
+    /// Fecha en disco.
+    pub fecha_ms: Option<i64>,
+    /// Estado en palabras.
+    pub estado: &'static str,
+    /// Versiones con contenido conservado.
+    pub versiones: u64,
+    /// Número de la versión actual.
+    pub version_actual: Option<i64>,
+    /// Lo que ocupa su historial.
+    pub historial: u64,
+    /// Cómo está guardada la versión actual: «bloques», «archivo entero» o «no conservado».
+    pub guardado: Option<&'static str>,
+    /// Huella de la versión actual.
+    pub huella: Option<String>,
+    /// El contenido no coincide con la extensión.
+    pub sospechoso: bool,
+    /// «Cómo se protege» (V-02-E06).
+    pub proteccion: Option<&'static str>,
+    /// En carpetas: archivos dentro, en todos los niveles.
+    pub archivos: Option<u64>,
+    /// En carpetas: carpetas dentro.
+    pub carpetas: Option<u64>,
 }
 
 /// Una fila de la lista (V-01-E13).
@@ -97,6 +179,8 @@ pub struct Fila {
     pub fecha_ms: Option<i64>,
     /// Estado en palabras (V-01-E14).
     pub estado: &'static str,
+    /// Versiones guardadas (V-01-E15); `None` en carpetas y en lo que no tiene historial.
+    pub versiones: Option<u64>,
 }
 
 /// Un tramo de la ruta (V-01-E09).
@@ -127,7 +211,7 @@ pub struct Vista {
 
 // ── Estado interno ──────────────────────────────────────────────────────────────────────
 
-/// Progreso de la lectura del disco.
+/// Progreso de la lectura del disco y de la preparación del historial.
 #[derive(Debug, Default)]
 struct Progreso {
     leyendo: AtomicBool,
@@ -135,6 +219,11 @@ struct Progreso {
     error: Mutex<Option<String>>,
     recorrido: Mutex<Option<Recorrido>>,
     duracion: Mutex<Option<Duration>>,
+    preparando: AtomicBool,
+    pausa: AtomicBool,
+    indexado: indexar::Progreso,
+    inicio_preparar: Mutex<Option<Instant>>,
+    preparado: Mutex<Option<(indexar::Resumen, Duration)>>,
 }
 
 /// Una carpeta compartida abierta.
@@ -254,18 +343,22 @@ impl Nucleo {
                 no_disponible,
                 progreso: Progreso::default(),
             });
-            let pendiente = a
-                .interna
-                .as_deref()
-                .and_then(|i| Lector::abrir(i).ok())
+            let lector = a.interna.as_deref().and_then(|i| Lector::abrir(i).ok());
+            let alta = lector
+                .as_ref()
                 .and_then(|l| l.resumen().ok())
                 .is_some_and(|res| !res.alta_terminada);
+            let preparar = lector
+                .as_ref()
+                .and_then(|l| l.por_indexar().ok())
+                .is_some_and(|(n, _)| n > 0);
+            drop(lector);
             if let Ok(mut l) = self.espacios.lista.lock() {
                 l.push(a.clone());
             }
-            if pendiente {
+            if alta || preparar {
                 if let Some(eq) = equipo {
-                    self.lanzar_alta(&a, eq);
+                    self.lanzar(&a, eq, alta);
                 }
             }
         }
@@ -411,16 +504,17 @@ impl Nucleo {
             progreso: Progreso::default(),
         });
         self.espacios.lista.lock().map_err(texto)?.push(a.clone());
-        self.lanzar_alta(&a, equipo);
+        self.lanzar(&a, equipo, true);
         Ok(self.info(&a))
     }
 
-    /// Lee el disco en un hilo y entrega los lotes a la cola de escritura en otro.
-    fn lanzar_alta(&self, a: &Arc<Abierto>, equipo: [u8; 32]) {
+    /// En un hilo: el alta, si hace falta (`alta`), y después la preparación del historial.
+    /// La lectura del disco va en otro hilo y entrega lotes a la cola de escritura.
+    fn lanzar(&self, a: &Arc<Abierto>, equipo: [u8; 32], alta: bool) {
         let Some(interna) = a.interna.clone() else {
             return;
         };
-        a.progreso.leyendo.store(true, Ordering::SeqCst);
+        a.progreso.leyendo.store(alta, Ordering::SeqCst);
         a.progreso.leidos.store(0, Ordering::SeqCst);
         if let Ok(mut e) = a.progreso.error.lock() {
             *e = None;
@@ -431,24 +525,49 @@ impl Nucleo {
             .name("atm-alta".into())
             .spawn(move || {
                 let a = h;
-                let inicio = Instant::now();
-                let r = leer_y_guardar(&a, &interna, equipo, &cerrando);
-                if let Ok(mut d) = a.progreso.duracion.lock() {
-                    *d = Some(inicio.elapsed());
-                }
-                match r {
-                    Ok(rec) => {
-                        if let Ok(mut x) = a.progreso.recorrido.lock() {
-                            *x = Some(rec);
-                        }
+                let apuntar_error = |e: String| {
+                    if let Ok(mut x) = a.progreso.error.lock() {
+                        *x = Some(e);
                     }
+                };
+                let cola = match Cola::abrir(&interna, equipo) {
+                    Ok(c) => c,
                     Err(e) => {
-                        if let Ok(mut x) = a.progreso.error.lock() {
-                            *x = Some(e);
+                        apuntar_error(e.to_string());
+                        a.progreso.leyendo.store(false, Ordering::SeqCst);
+                        return;
+                    }
+                };
+                if alta {
+                    let inicio = Instant::now();
+                    let r = leer_y_guardar(&a, &cola, &cerrando);
+                    if let Ok(mut d) = a.progreso.duracion.lock() {
+                        *d = Some(inicio.elapsed());
+                    }
+                    let bien = r.is_ok();
+                    match r {
+                        Ok(rec) => {
+                            if let Ok(mut x) = a.progreso.recorrido.lock() {
+                                *x = Some(rec);
+                            }
                         }
+                        Err(e) => apuntar_error(e),
+                    }
+                    // Sin hueco entre «leyendo» y «preparando»: la ventana no debe ver
+                    // «al día» un instante.
+                    if bien && !cerrando.load(Ordering::SeqCst) {
+                        a.progreso.preparando.store(true, Ordering::SeqCst);
+                    }
+                    a.progreso.leyendo.store(false, Ordering::SeqCst);
+                    if !bien {
+                        return;
                     }
                 }
-                a.progreso.leyendo.store(false, Ordering::SeqCst);
+                if cerrando.load(Ordering::SeqCst) {
+                    a.progreso.preparando.store(false, Ordering::SeqCst);
+                    return;
+                }
+                preparar(&a, &cola, &cerrando);
             });
         match hilo {
             Ok(h) => {
@@ -467,16 +586,39 @@ impl Nucleo {
 
     fn info(&self, a: &Abierto) -> InfoEspacio {
         let p = &a.progreso;
-        let resumen = a
-            .interna
-            .as_deref()
-            .and_then(|i| Lector::abrir(i).ok())
-            .and_then(|l| l.resumen().ok());
+        // Los estados, antes que las cifras: si la lectura termina mientras se cuentan, que
+        // no salga «terminada» con cifras de a medias.
+        let leyendo = p.leyendo.load(Ordering::SeqCst);
+        let preparando = p.preparando.load(Ordering::SeqCst);
+        let pausa = p.pausa.load(Ordering::SeqCst);
+        let lector = a.interna.as_deref().and_then(|i| Lector::abrir(i).ok());
+        let resumen = lector.as_ref().and_then(|l| l.resumen().ok());
+        let por_preparar = lector
+            .as_ref()
+            .and_then(|l| l.por_indexar().ok())
+            .map_or(0, |(n, _)| n);
+        let ocupacion = lector
+            .as_ref()
+            .and_then(|l| l.ocupacion().ok())
+            .map(|o| InfoOcupacion {
+                archivos: o.archivos,
+                gestion: o.gestion(),
+                historial: o.historial,
+                papelera: o.papelera,
+                lista_y_registro: o.lista_y_registro,
+                temporales: o.temporales,
+            })
+            .unwrap_or_default();
+        drop(lector);
         let error = p.error.lock().ok().and_then(|e| e.clone());
         let estado = if a.no_disponible.is_some() {
             "no_disponible"
-        } else if p.leyendo.load(Ordering::SeqCst) {
+        } else if leyendo {
             "leyendo"
+        } else if preparando && pausa {
+            "en_pausa"
+        } else if preparando {
+            "preparando"
         } else if error.is_some() || resumen.as_ref().is_some_and(|r| !r.alta_terminada) {
             "error"
         } else {
@@ -503,7 +645,108 @@ impl Nucleo {
                 .lock()
                 .ok()
                 .and_then(|d| d.map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))),
+            preparar: info_preparar(p),
+            por_preparar,
+            ocupacion,
         }
+    }
+
+    /// V-12-E05: Pausar la preparación del historial de una carpeta compartida.
+    pub fn pausar(&self, espacio_id: &str) -> Resultado<()> {
+        self.abierto(espacio_id)?
+            .progreso
+            .pausa
+            .store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// V-12-E05: Reanudar.
+    pub fn reanudar(&self, espacio_id: &str) -> Resultado<()> {
+        self.abierto(espacio_id)?
+            .progreso
+            .pausa
+            .store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// V-02: detalles de un archivo o carpeta (`id` vacío: la raíz). HU-1.10.
+    pub fn detalle(&self, espacio_id: &str, id_elemento: &str) -> Resultado<DetalleVista> {
+        let a = self.abierto(espacio_id)?;
+        let interna = a
+            .interna
+            .as_deref()
+            .ok_or_else(|| "La carpeta compartida no está disponible.".to_string())?;
+        let l = Lector::abrir(interna).map_err(texto)?;
+        let raiz = l.datos().map_err(texto)?.raiz_file_id;
+        let fid = if id_elemento.is_empty() {
+            raiz
+        } else {
+            id(id_elemento)?
+        };
+        let d = l
+            .detalle(&fid)
+            .map_err(texto)?
+            .ok_or_else(|| "Ese elemento ya no existe.".to_string())?;
+        let (archivos, carpetas, tamano) = if d.carpeta {
+            let r = l.resumen_carpeta(&fid).map_err(texto)?;
+            (Some(r.archivos), Some(r.carpetas), Some(r.bytes))
+        } else {
+            (None, None, d.tamano)
+        };
+        let sospechoso = d
+            .tipo
+            .as_deref()
+            .is_some_and(|t| t.starts_with("sospechoso:"));
+        let tipo = if d.carpeta {
+            "Carpeta"
+        } else {
+            match d.categoria.as_deref() {
+                Some("texto") => "Texto",
+                Some("asset") => "Multimedia o comprimido",
+                _ => "Documento",
+            }
+        };
+        let estado = d.estado.as_deref();
+        let proteccion = if d.carpeta {
+            None
+        } else {
+            Some(proteccion(
+                d.categoria.as_deref(),
+                d.storage.as_deref(),
+                estado,
+                d.tamano.unwrap_or(0),
+            ))
+        };
+        Ok(DetalleVista {
+            id: if fid == raiz {
+                String::new()
+            } else {
+                hex(&fid)
+            },
+            nombre: if fid == raiz {
+                a.nombre.clone()
+            } else {
+                d.nombre
+            },
+            carpeta: d.carpeta,
+            tipo,
+            tamano,
+            fecha_ms: d.mtime_ns.map(|n| n.div_euclid(1_000_000)),
+            estado: estado_fila(d.carpeta, estado),
+            versiones: d.versiones,
+            version_actual: d.version_actual,
+            historial: d.historial,
+            guardado: d.storage.as_deref().map(|s| match s {
+                "chunks" => "bloques",
+                "whole" => "archivo entero",
+                _ => "no conservado",
+            }),
+            huella: d.huella.map(|h| atmosphere_core::almacen::hex(&h)),
+            sospechoso,
+            proteccion,
+            archivos,
+            carpetas,
+        })
     }
 
     /// V-01-E01: las carpetas compartidas de este equipo, en el orden en que se crearon.
@@ -596,6 +839,7 @@ impl Nucleo {
                     tamano: e.tamano.and_then(|t| u64::try_from(t).ok()),
                     fecha_ms: e.mtime_ns.map(|n| n.div_euclid(1_000_000)),
                     estado: estado_fila(e.carpeta, e.estado.as_deref()),
+                    versiones: (!e.carpeta && e.versiones > 0).then_some(e.versiones),
                 })
                 .collect(),
             total: p.total,
@@ -611,8 +855,105 @@ fn estado_fila(carpeta: bool, estado: Option<&str>) -> &'static str {
         (true, _) => "Al día",
         (false, Some("indexando")) => "Preparando historial",
         (false, Some("ok")) => "Al día",
+        (false, Some("en_uso")) => "En uso",
+        (false, Some("ausente")) => "No encontrado",
         (false, _) => "Desconocido",
     }
+}
+
+/// V-02-E06: «Cómo se protege», según la categoría, cómo está guardado y el estado.
+fn proteccion(
+    categoria: Option<&str>,
+    storage: Option<&str>,
+    estado: Option<&str>,
+    tamano: u64,
+) -> &'static str {
+    if estado == Some("indexando") {
+        return "Todavía se está preparando su historial. Hasta que termine, un cambio hecho \
+                fuera de Atmosphere no se podría deshacer.";
+    }
+    match (categoria, storage) {
+        (Some("asset"), _) => {
+            "Sin historial de versiones. Si lo sustituyes desde Atmosphere, el anterior va a la \
+             papelera. Si lo sobrescribes o lo borras en el Explorador, no se puede recuperar \
+             desde Atmosphere."
+        }
+        (Some("texto"), Some("chunks")) if tamano <= UMBRAL_DIFERENCIAS => {
+            "Historial completo, con diferencias línea a línea. También se guardan los cambios \
+             hechos fuera de Atmosphere."
+        }
+        (_, Some("chunks" | "whole")) => {
+            "Historial completo. También se guardan los cambios hechos fuera de Atmosphere."
+        }
+        _ => {
+            "Archivo grande (más de 50 MB). Sus versiones se guardan si lo cambias desde \
+             Atmosphere. Si lo cambias directamente en el Explorador, la versión anterior no se \
+             puede recuperar."
+        }
+    }
+}
+
+/// Por encima, un texto no tiene diferencias línea a línea (`space.text_threshold`, 5 MB;
+/// `D-76`).
+const UMBRAL_DIFERENCIAS: u64 = 5 * 1024 * 1024;
+
+fn info_preparar(p: &Progreso) -> Option<InfoPreparar> {
+    let inicio = p.inicio_preparar.lock().ok().and_then(|x| *x)?;
+    let i = &p.indexado;
+    let total_bytes = i.total_bytes.load(Ordering::SeqCst);
+    let hechos_bytes = i.hechos_bytes.load(Ordering::SeqCst);
+    let terminado = p.preparado.lock().ok().and_then(|x| x.clone());
+    let pasado = inicio.elapsed();
+    let quedan_s = (terminado.is_none() && pasado >= Duration::from_secs(5) && hechos_bytes > 0)
+        .then(|| {
+            let ritmo = hechos_bytes as f64 / pasado.as_secs_f64();
+            (total_bytes.saturating_sub(hechos_bytes) as f64 / ritmo).ceil() as u64
+        });
+    Some(InfoPreparar {
+        total_archivos: i.total_archivos.load(Ordering::SeqCst),
+        total_bytes,
+        hechos_archivos: i.hechos_archivos.load(Ordering::SeqCst),
+        hechos_bytes,
+        con_problemas: i.con_problemas.load(Ordering::SeqCst),
+        quedan_s,
+        terminada: terminado.is_some(),
+        duracion_ms: terminado.map(|(_, d)| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+    })
+}
+
+/// La preparación del historial (fase B) con la cola ya abierta.
+fn preparar(a: &Arc<Abierto>, cola: &Cola, cerrando: &Arc<AtomicBool>) {
+    let p = &a.progreso;
+    p.preparando.store(true, Ordering::SeqCst);
+    let inicio = Instant::now();
+    if let Ok(mut x) = p.inicio_preparar.lock() {
+        *x = Some(inicio);
+    }
+    if let Ok(mut x) = p.preparado.lock() {
+        *x = None;
+    }
+    let r = indexar::indexar(
+        cola,
+        &a.raiz,
+        indexar::Opciones::default(),
+        &p.indexado,
+        &p.pausa,
+        cerrando,
+    );
+    match r {
+        Ok(res) if !res.parado => {
+            if let Ok(mut x) = p.preparado.lock() {
+                *x = Some((res, inicio.elapsed()));
+            }
+        }
+        Ok(_) => {}
+        Err(e) => {
+            if let Ok(mut x) = p.error.lock() {
+                *x = Some(format!("No se ha podido preparar el historial: {e}"));
+            }
+        }
+    }
+    p.preparando.store(false, Ordering::SeqCst);
 }
 
 /// Dónde está la carpeta interna de un espacio registrado, o por qué no se encuentra.
@@ -637,11 +978,9 @@ fn ubicar(r: &EspacioRegistrado) -> Result<PathBuf, String> {
 /// El alta: un hilo recorre el disco y la cola guarda. Devuelve el resumen del recorrido.
 fn leer_y_guardar(
     a: &Arc<Abierto>,
-    interna: &Path,
-    equipo: [u8; 32],
+    cola: &Cola,
     cerrando: &Arc<AtomicBool>,
 ) -> Result<Recorrido, String> {
-    let cola = Cola::abrir(interna, equipo).map_err(texto)?;
     let (tx, rx) = mpsc::sync_channel::<Lote>(4);
     let raiz = a.raiz.clone();
     let a2 = a.clone();

@@ -27,7 +27,7 @@ flowchart LR
         S1A["✅ A · La ventana y el equipo"]:::hecho
         S1A2["✅ A2 · Endurecimiento del arranque, claves y procesos"]:::hecho
         S1B["✅ B · Crear y explorar una carpeta compartida"]:::hecho
-        S1C["⏳ C · Indexar y ver los detalles"]:::pend
+        S1C["🔄 C · Indexar y ver los detalles"]:::curso
         S1D["⏳ D · Análisis al compartir y reglas"]:::pend
         S1E["⏳ E · Versionar lo que cambia en disco"]:::pend
         S1F["⏳ F · Historial y diferencias"]:::pend
@@ -71,7 +71,7 @@ flowchart LR
 | **A** · La ventana y el equipo | ✅ hecho |  | — |
 | **A2** · Endurecimiento del arranque, claves y procesos | ✅ hecho |  | — |
 | **B** · Crear y explorar una carpeta compartida | ✅ hecho |  | — |
-| **C** · Indexar y ver los detalles | ⏳ pendiente |  | Opcional: una carpeta grande real (10-20 GB) para la indexación |
+| **C** · Indexar y ver los detalles | 🔄 en curso |  | Opcional: una carpeta grande real (10-20 GB) para la indexación |
 | **D** · Análisis al compartir y reglas | ⏳ pendiente |  | Microsoft Defender activo (TT-0.09) |
 | **E** · Versionar lo que cambia en disco | ⏳ pendiente |  | Programas reales para editar (Bloc de notas, un editor de código, Word si hay) |
 | **F** · Historial y diferencias | ⏳ pendiente |  | Documentos de Office guardados por Office de verdad, si los hay |

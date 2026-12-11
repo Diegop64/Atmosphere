@@ -1,4 +1,13 @@
-//! Almacén de versiones por bloques (prototipo de TT-0.05; ARQ 6.1.1, D-24, D-33, ESC-04).
+//! Almacén de versiones por bloques (TT-0.05; ARQ 6.1.1, D-24, D-33, ESC-04).
+//!
+//! Desde el set C de la fase 1, el almacén de una carpeta compartida se abre con
+//! [`Almacen::abrir_espacio`]: los parámetros salen de la fila `space` de `space.sqlite`
+//! (en una base migrada de la v1, se copian una vez de `parametros.txt`) y los paquetes
+//! están en `<carpeta interna>\packs`. [`Almacen::crear`] y [`Almacen::abrir`] siguen
+//! sirviendo para los almacenes sueltos de las pruebas de TT-0.05.
+//!
+//! Los bloques se pueden preparar fuera del escritor ([`preparar`]: trocear, huella y
+//! comprimir, en varios hilos) y guardarse después en un lote ([`Lote::guardar_preparado`]).
 //!
 //! Cada contenido se trocea con FastCDC (cortes decididos por el propio contenido), cada
 //! bloque se identifica con BLAKE3, se comprime con zstd (o se guarda sin comprimir si zstd
@@ -54,6 +63,17 @@ const TIPO_ZSTD: u8 = 1;
 const ENTRADA_MANIFIESTO: usize = 32 + 4;
 /// Nombre del archivo de parámetros dentro del almacén.
 const ARCHIVO_PARAMETROS: &str = "parametros.txt";
+/// Los parámetros tal como están en la fila `space` (NULL en una base de la v1).
+type FilaParametros = (
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
+
+/// Media de bloque por encima del umbral de archivo grande (ARQ 6.1.1, ESC-04): 1 MiB.
+const MEDIO_ARCHIVO_GRANDE: i64 = 1_048_576;
 
 /// Tamaños de troceo, de paquete y nivel de compresión de un almacén.
 ///
@@ -241,11 +261,114 @@ fn a_u64(x: i64, que: &str) -> Result<u64, ErrorAlmacen> {
     u64::try_from(x).map_err(|_| ErrorAlmacen::IndiceDanado(format!("{que} negativo: {x}")))
 }
 
-/// Qué pasó al abrir: cuánto se recortó de los paquetes abiertos.
+/// Qué pasó al abrir: cuánto se recortó de los paquetes abiertos y cuáles se sellaron.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Apertura {
     /// Paquetes recortados al último punto confirmado y bytes quitados a cada uno.
     pub recortes: Vec<(i64, u64)>,
+    /// Paquetes que se quedaron sin sellar (el proceso murió al cambiar de paquete) y se
+    /// sellan al abrir: todos los abiertos menos el último (TT-0.05, hallazgo 2).
+    pub sellados: Vec<i64>,
+}
+
+/// Un bloque ya troceado, con su huella y comprimido (o no, si no ahorra un 5 %).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BloquePreparado {
+    /// Huella del bloque sin comprimir.
+    pub huella: Huella,
+    /// Tamaño sin comprimir.
+    pub crudo: u32,
+    /// Tipo de registro (sin comprimir o zstd).
+    tipo: u8,
+    /// Lo que se escribe en el paquete tras la cabecera.
+    cuerpo: Vec<u8>,
+}
+
+/// Un contenido troceado y listo para guardar en un lote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preparado {
+    /// Huella del contenido completo.
+    pub huella: Huella,
+    /// Tamaño del contenido.
+    pub tamano: u64,
+    /// Sus bloques, en orden (con repetidos si el contenido repite bloques).
+    pub bloques: Vec<BloquePreparado>,
+}
+
+impl Preparado {
+    /// Bytes que ocuparían sus bloques en un paquete, cabeceras incluidas (sin quitar los
+    /// que ya estén guardados).
+    pub fn bytes_en_paquete(&self) -> u64 {
+        self.bloques
+            .iter()
+            .map(|b| (CABECERA_REGISTRO + b.cuerpo.len()) as u64)
+            .sum()
+    }
+}
+
+/// Comprime un bloque si ahorra al menos un 5 %.
+fn comprimir(
+    compresor: &mut zstd::bulk::Compressor<'static>,
+    datos: &[u8],
+) -> Result<(u8, Vec<u8>), ErrorAlmacen> {
+    let comprimido = compresor.compress(datos)?;
+    // Si zstd no ahorra al menos un 5 %, sin comprimir: leerlo luego es gratis.
+    Ok(
+        if (comprimido.len() as u64) * 100 <= (datos.len() as u64) * 95 {
+            (TIPO_ZSTD, comprimido)
+        } else {
+            (TIPO_CRUDO, datos.to_vec())
+        },
+    )
+}
+
+/// Compresor con el nivel de los parámetros, para [`preparar`] en otro hilo.
+pub fn compresor(param: &Parametros) -> Result<zstd::bulk::Compressor<'static>, ErrorAlmacen> {
+    Ok(zstd::bulk::Compressor::new(param.nivel_zstd)?)
+}
+
+/// Trocea lo que se lea de `lector`, calcula las huellas y comprime cada bloque, sin tocar
+/// el almacén: se puede hacer en cualquier hilo. Guarda en memoria lo comprimido, así que es
+/// para contenidos de tamaño acotado (los textos hasta el umbral de archivo grande).
+pub fn preparar(
+    lector: impl Read,
+    param: &Parametros,
+    compresor: &mut zstd::bulk::Compressor<'static>,
+) -> Result<Preparado, ErrorAlmacen> {
+    let troceo = fastcdc::v2020::StreamCDC::new(lector, param.minimo, param.medio, param.maximo);
+    let mut total = blake3::Hasher::new();
+    let mut p = Preparado {
+        huella: [0; 32],
+        tamano: 0,
+        bloques: Vec::new(),
+    };
+    let mut vistos: HashSet<Huella> = HashSet::new();
+    for trozo in troceo {
+        let trozo = trozo.map_err(|e| match e {
+            fastcdc::v2020::Error::IoError(e) => ErrorAlmacen::Io(e),
+            otro => ErrorAlmacen::Io(io::Error::other(otro.to_string())),
+        })?;
+        let datos = trozo.data;
+        total.update(&datos);
+        let h = *blake3::hash(&datos).as_bytes();
+        let crudo = u32::try_from(datos.len())
+            .map_err(|_| ErrorAlmacen::Parametros("bloque demasiado grande".into()))?;
+        p.tamano += datos.len() as u64;
+        // Un bloque repetido dentro del mismo contenido se comprime una vez.
+        let (tipo, cuerpo) = if vistos.insert(h) {
+            comprimir(compresor, &datos)?
+        } else {
+            (TIPO_CRUDO, Vec::new())
+        };
+        p.bloques.push(BloquePreparado {
+            huella: h,
+            crudo,
+            tipo,
+            cuerpo,
+        });
+    }
+    p.huella = *total.finalize().as_bytes();
+    Ok(p)
 }
 
 /// Resultado de guardar un contenido.
@@ -364,6 +487,93 @@ impl Almacen {
         Ok((alm, apertura))
     }
 
+    /// Abre el almacén de una carpeta compartida: `space.sqlite` y `packs\` de su carpeta
+    /// interna, con los parámetros de la fila `space`. Si la base viene de la v1 y no los
+    /// tiene, se copian una vez de `parametros.txt` (MODELO-DATOS 3.3, punto 4 del set I).
+    /// Nunca crea la base: si no existe, es un error.
+    pub fn abrir_espacio(carpeta_interna: &Path) -> Result<(Almacen, Apertura), ErrorAlmacen> {
+        let archivo = carpeta_interna.join("space.sqlite");
+        if !archivo.is_file() {
+            return Err(ErrorAlmacen::Io(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no existe {}", archivo.display()),
+            )));
+        }
+        let db = db::open(&archivo, DbKind::Space)?;
+        let fila: Option<FilaParametros> = db
+            .query_row(
+                "SELECT chunk_min, chunk_avg, chunk_max, pack_size, zstd_level FROM space",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        let Some(fila) = fila else {
+            return Err(ErrorAlmacen::Parametros(
+                "space.sqlite no tiene la fila del espacio".into(),
+            ));
+        };
+        let param = match fila {
+            (Some(min), Some(med), Some(max), Some(paq), Some(z)) => {
+                let usize_de = |x: i64| {
+                    usize::try_from(x).map_err(|_| {
+                        ErrorAlmacen::Parametros(format!("valor imposible en space: {x}"))
+                    })
+                };
+                Parametros {
+                    minimo: usize_de(min)?,
+                    medio: usize_de(med)?,
+                    maximo: usize_de(max)?,
+                    tam_paquete: a_u64(paq, "space.pack_size")?,
+                    nivel_zstd: i32::try_from(z)
+                        .map_err(|_| ErrorAlmacen::Parametros(format!("zstd_level {z}")))?,
+                }
+            }
+            _ => {
+                // Base de la v1: se copian de parametros.txt, una sola vez (el disparador
+                // `space_params_inmutables` impide cambiarlos después).
+                let texto = std::fs::read_to_string(carpeta_interna.join(ARCHIVO_PARAMETROS))
+                    .map_err(|e| {
+                        ErrorAlmacen::Parametros(format!(
+                            "la base no tiene parámetros y no se puede leer {ARCHIVO_PARAMETROS}: {e}"
+                        ))
+                    })?;
+                let p = Parametros::de_texto(&texto)?;
+                db.execute(
+                    "UPDATE space SET chunk_min = ?1, chunk_avg = ?2, chunk_max = ?3, \
+                     chunk_large_avg = ?4, pack_size = ?5, zstd_level = ?6",
+                    params![
+                        a_i64(p.minimo as u64)?,
+                        a_i64(p.medio as u64)?,
+                        a_i64(p.maximo as u64)?,
+                        MEDIO_ARCHIVO_GRANDE,
+                        a_i64(p.tam_paquete)?,
+                        p.nivel_zstd
+                    ],
+                )?;
+                p
+            }
+        };
+        param.validar()?;
+        let mut alm = Almacen {
+            dir: carpeta_interna.to_path_buf(),
+            db,
+            param,
+            abierto: None,
+            lectores: HashMap::new(),
+            descompresor: zstd::bulk::Decompressor::new()?,
+            compresor: zstd::bulk::Compressor::new(param.nivel_zstd)?,
+        };
+        std::fs::create_dir_all(carpeta_interna.join("packs"))?;
+        let apertura = alm.recortar_abiertos()?;
+        Ok((alm, apertura))
+    }
+
+    /// La conexión con `space.sqlite`: la del escritor único (`core::cola`), que guarda en
+    /// las mismas transacciones el índice del almacén y lo demás.
+    pub(crate) fn conexion(&mut self) -> &mut Connection {
+        &mut self.db
+    }
+
     /// Parámetros del almacén.
     pub fn parametros(&self) -> Parametros {
         self.param
@@ -386,7 +596,7 @@ impl Almacen {
             .prepare("SELECT pack_id, size FROM packs WHERE sealed = 0 ORDER BY pack_id")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        for (id, size) in abiertos {
+        for &(id, size) in &abiertos {
             let confirmado = a_u64(size, "packs.size")?;
             let ruta = self.ruta_paquete(id);
             let archivo = match OpenOptions::new().read(true).write(true).open(&ruta) {
@@ -409,6 +619,17 @@ impl Almacen {
                 archivo.set_len(confirmado)?;
                 archivo.sync_all()?;
                 ap.recortes.push((id, real - confirmado));
+            }
+        }
+        // Solo el último puede seguir abierto; los demás se quedaron así porque el proceso
+        // murió justo al cambiar de paquete (TT-0.05, hallazgo 2). No se pierde nada.
+        if let Some((ultimo, _)) = abiertos.last() {
+            for (id, _) in &abiertos {
+                if id < ultimo {
+                    self.db
+                        .execute("UPDATE packs SET sealed = 1 WHERE pack_id = ?1", [id])?;
+                    ap.sellados.push(*id);
+                }
             }
         }
         Ok(ap)
@@ -901,13 +1122,72 @@ impl Lote<'_> {
 
     /// Añade un bloque al paquete abierto. Devuelve los bytes escritos.
     fn escribir_bloque(&mut self, h: &Huella, datos: &[u8]) -> Result<u64, ErrorAlmacen> {
-        let comprimido = self.alm.compresor.compress(datos)?;
-        // Si zstd no ahorra al menos un 5 %, sin comprimir: leerlo luego es gratis.
-        let (tipo, cuerpo) = if (comprimido.len() as u64) * 100 <= (datos.len() as u64) * 95 {
-            (TIPO_ZSTD, &comprimido[..])
-        } else {
-            (TIPO_CRUDO, datos)
+        let (tipo, cuerpo) = comprimir(&mut self.alm.compresor, datos)?;
+        self.escribir_registro(h, tipo, &cuerpo, datos.len() as u64)
+    }
+
+    /// Guarda un contenido preparado en otro hilo ([`preparar`]): escribe solo los bloques
+    /// que no estaban y anota el contenido si es nuevo.
+    pub fn guardar_preparado(&mut self, p: &Preparado) -> Result<Guardado, ErrorAlmacen> {
+        let max = self.alm.param.maximo as u64;
+        let mut g = Guardado {
+            huella: p.huella,
+            tamano: p.tamano,
+            bloques: p.bloques.len() as u64,
+            bloques_nuevos: 0,
+            bytes_nuevos: 0,
+            ya_existia: false,
         };
+        let mut cuerpos: HashMap<Huella, (u8, &[u8])> = HashMap::new();
+        for b in &p.bloques {
+            if !b.cuerpo.is_empty() || b.crudo == 0 {
+                cuerpos.entry(b.huella).or_insert((b.tipo, &b.cuerpo));
+            }
+        }
+        for b in &p.bloques {
+            if u64::from(b.crudo) > max {
+                return Err(ErrorAlmacen::Parametros(
+                    "bloque mayor que el máximo del almacén".into(),
+                ));
+            }
+            if self.bloques_pendientes.contains(&b.huella) || self.alm.tiene_bloque(&b.huella)? {
+                continue;
+            }
+            let (tipo, cuerpo) = *cuerpos
+                .get(&b.huella)
+                .ok_or_else(|| ErrorAlmacen::IndiceDanado("bloque preparado sin datos".into()))?;
+            g.bytes_nuevos +=
+                self.escribir_registro(&b.huella, tipo, cuerpo, u64::from(b.crudo))?;
+            g.bloques_nuevos += 1;
+        }
+        if self.contenidos_pendientes.contains(&p.huella) || self.alm.tiene_contenido(&p.huella)? {
+            g.ya_existia = true;
+            return Ok(g);
+        }
+        let manifiesto = if p.bloques.len() >= 2 {
+            let mut m = Vec::with_capacity(p.bloques.len() * ENTRADA_MANIFIESTO);
+            for b in &p.bloques {
+                m.extend_from_slice(&b.huella);
+                m.extend_from_slice(&b.crudo.to_le_bytes());
+            }
+            Some(m)
+        } else {
+            None
+        };
+        self.contenidos_pendientes.insert(p.huella);
+        self.filas_contenidos
+            .push((p.huella, p.tamano, p.bloques.len() as u64, manifiesto));
+        Ok(g)
+    }
+
+    /// Escribe un registro (cabecera y cuerpo) en el paquete abierto.
+    fn escribir_registro(
+        &mut self,
+        h: &Huella,
+        tipo: u8,
+        cuerpo: &[u8],
+        crudo: u64,
+    ) -> Result<u64, ErrorAlmacen> {
         let mut reg = Vec::with_capacity(CABECERA_REGISTRO + cuerpo.len());
         reg.push(tipo);
         reg.extend_from_slice(h);
@@ -942,7 +1222,7 @@ impl Lote<'_> {
         }
         self.bloques_pendientes.insert(*h);
         self.filas_bloques
-            .push((*h, id, offset, reg.len() as u64, datos.len() as u64));
+            .push((*h, id, offset, reg.len() as u64, crudo));
         Ok(reg.len() as u64)
     }
 
@@ -952,7 +1232,16 @@ impl Lote<'_> {
     }
 
     /// Un `fsync` de cada paquete tocado y, después, el índice en una transacción.
-    pub fn confirmar(mut self) -> Result<(), ErrorAlmacen> {
+    pub fn confirmar(self) -> Result<(), ErrorAlmacen> {
+        self.confirmar_con(|_| Ok(()))
+    }
+
+    /// Como [`Lote::confirmar`], y en la misma transacción lo que haga `mas` (el escritor
+    /// único anota ahí las versiones, el estado en disco y lo demás del mismo lote).
+    pub fn confirmar_con(
+        mut self,
+        mas: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), ErrorAlmacen>,
+    ) -> Result<(), ErrorAlmacen> {
         for t in &self.tocados {
             match &t.archivo {
                 Some(f) => f.sync_data()?,
@@ -987,6 +1276,7 @@ impl Lote<'_> {
                 upd.execute(params![t.id, a_i64(t.fin)?, i64::from(t.sellar)])?;
             }
         }
+        mas(&tx)?;
         tx.commit()?;
         for t in &self.tocados {
             if let Some(pa) = self.alm.abierto.as_mut().filter(|p| p.id == t.id) {

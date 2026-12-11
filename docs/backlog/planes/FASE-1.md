@@ -135,7 +135,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | en curso |
+| **Avance** | Código hecho el 2026-12-11 (historias en revisión); falta comprobarlo en el PC |
 | **Historias** | [HU-1.06](../historias/F1/HU-1.06.md) Indexar el contenido en segundo plano (L) · [HU-1.10](../historias/F1/HU-1.10.md) Panel de detalles (M) — 5 puntos |
 | **Necesita de vosotros** | Opcional: una carpeta grande real (10-20 GB) para la indexación |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.1.1, 6.3, 6.5 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-12, V-15 |
@@ -149,7 +150,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. Indexar 50 000 archivos / 20 GB termina en menos de 10 minutos, se puede interrumpir y reanudar; el panel da tamaño y gestión, y la cifra de gestión cuadra con lo que ocupa `.atmosphere`.
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Completas 1a,1a2,1b,1c` en verde y **sin pasos saltados**: la batería `app\tests\fase1_set_c.rs` (`D-74`) con 50 000 archivos y unos 20 GB (hacen falta 25 GB libres), un cierre a mitad, una pausa y todo comprobado por otro camino. Las de los sets anteriores, que sigan en verde.
+5. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 

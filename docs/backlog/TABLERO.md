@@ -51,7 +51,10 @@ Ninguna.
 
 ## En revisión
 
-Ninguna.
+| Historia | Título | Tamaño | Épica |
+|---|---|---|---|
+| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | L | E1.2 Crear y explorar una carpeta compartida |
+| [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | M | E1.2 Crear y explorar una carpeta compartida |
 
 ## Bloqueadas
 
@@ -61,7 +64,6 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | L | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.07](historias/F1/HU-1.07.md) | Análisis al compartir: inventario y avisos | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
@@ -224,11 +226,11 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.03](historias/F1/HU-1.03.md) | Ver el estado de la app y del equipo | 1 | S | Hecha | HU-1.02 |
 | [HU-1.04](historias/F1/HU-1.04.md) | Crear una carpeta compartida sobre una carpeta | 1 | M | Hecha | HU-1.02, TT-0.12 |
 | [HU-1.05](historias/F1/HU-1.05.md) | Explorar el contenido de una carpeta compartida | 1 | M | Hecha | HU-1.04 |
-| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | 1 | L | Pendiente | HU-1.05, TT-0.05 |
+| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | 1 | L | En revisión | HU-1.05, TT-0.05 |
 | [HU-1.07](historias/F1/HU-1.07.md) | Análisis al compartir: inventario y avisos | 1 | M | Pendiente | HU-1.04 |
 | [HU-1.08](historias/F1/HU-1.08.md) | Análisis al compartir: antivirus del sistema | 1 | S | Pendiente | HU-1.07, TT-0.09 |
 | [HU-1.09](historias/F1/HU-1.09.md) | Reglas de la carpeta compartida y plantilla para carpetas de código | 1 | M | Pendiente | HU-1.06 |
-| [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | 1 | M | Pendiente | HU-1.06 |
+| [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | 1 | M | En revisión | HU-1.06 |
 | [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | 1 | S | Pendiente | HU-1.14 |
 | [HU-1.12](historias/F1/HU-1.12.md) | Guardar una versión al modificar un archivo desde otro programa | 1 | L | Pendiente | HU-1.06, TT-0.03, TT-0.04 |
 | [HU-1.13](historias/F1/HU-1.13.md) | No crear versiones sin cambios | 1 | S | Pendiente | HU-1.12 |

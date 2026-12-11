@@ -588,6 +588,9 @@ fn fase1_set_b_carpetas_compartidas() {
     r.paso("Crear la carpeta compartida y navegarla mientras se lee (HU-1.05: < 60 s)");
     let t0 = Instant::now();
     let info = n.crear_carpeta_compartida("Proyectos de prueba").unwrap();
+    // Desde el set C, al terminar de leer empieza a prepararse el historial. Aquí se deja en
+    // pausa para comprobar justo lo del set B (lo comprueba entero la batería del set C).
+    n.pausar(&info.id).unwrap();
     let creada = t0.elapsed();
     let interna = espacio::carpeta_interna(&vol.raiz, &espacio::id_de_hex(&info.id).unwrap());
     internas.lock().unwrap().push(interna.clone());
@@ -627,7 +630,8 @@ fn fase1_set_b_carpetas_compartidas() {
     } else {
         r.nota("la lectura terminó antes de la primera consulta: no se vio a medias");
     }
-    assert_eq!(fin.estado, "listo", "{:?}", fin.error);
+    assert_eq!(fin.estado, "en_pausa", "{:?}", fin.error);
+    r.ok("leída entera; la preparación del historial (set C) espera en pausa");
     assert!(total < Duration::from_secs(60), "más de 60 s: {total:?}");
     r.ok(&format!(
         "toda la carpeta navegable en {} (< 60 s)",
@@ -902,15 +906,18 @@ fn fase1_set_b_carpetas_compartidas() {
     r.ok("arranca sin errores, con la misma identidad");
     let lista = n.espacios();
     assert_eq!(lista.len(), 1);
-    assert_eq!(
-        (lista[0].id.as_str(), lista[0].estado),
-        (info.id.as_str(), "listo")
+    assert_eq!(lista[0].id, info.id);
+    assert!(
+        ["preparando", "listo"].contains(&lista[0].estado),
+        "{}",
+        lista[0].estado
     );
+    assert_eq!(lista[0].error, None);
     assert_eq!(
         (lista[0].archivos, lista[0].carpetas),
         (archivos, carpetas_n)
     );
-    r.ok("en la lista, «listo», con los mismos recuentos");
+    r.ok("en la lista, con los mismos recuentos (y preparando el historial, que sigue solo)");
     assert!(diferencias(&disco, &catalogo(&n, &info.id)).is_empty());
     r.ok("y el catálogo sigue idéntico al disco");
 
@@ -970,7 +977,12 @@ fn fase1_set_b_carpetas_compartidas() {
     };
     let n = Nucleo::arrancar_en(&datos, &clave);
     let fin2 = esperar_lectura(&n, &info2.id, Duration::from_secs(120));
-    assert_eq!(fin2.estado, "listo", "{:?}", fin2.error);
+    assert!(
+        ["preparando", "listo"].contains(&fin2.estado),
+        "{} {:?}",
+        fin2.estado,
+        fin2.error
+    );
     let cat2 = catalogo(&n, &info2.id);
     let d = diferencias(&disco2, &cat2);
     assert!(d.is_empty(), "{:?}", &d[..d.len().min(10)]);

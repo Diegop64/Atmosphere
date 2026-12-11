@@ -1106,6 +1106,27 @@ Para probar el rechazo de un disco que no es NTFS, la batería crea un disco vir
 
 **Revisar si** alguien necesita compartir su carpeta de usuario entera, o si el plugin de Tauri cambia de forma que obligue a darle permisos a la ventana.
 
+### D-76 — Preparar el historial: textos grandes, binarios sin firma, varios hilos y lo que ocupa · Decidido (set C de la fase 1, 2026-12-11)
+
+**Problema.** Al montar HU-1.06 y HU-1.10 quedaban por decidir cuatro cosas: qué hacer con un texto de entre 5 y 50 MB (ARQ 6.3 proponía tratarlo como documento desde 5 MB, lo que le quitaba la copia anticipada), cómo leer 20 GB en menos de 10 minutos (en frío con Defender se midieron 24-35 MB/s), dónde ver el avance, y con cuántos datos probarlo.
+
+**Opciones y elegido.** El usuario no contestó a las preguntas (2026-12-11) y se tomaron las recomendadas, que se pueden cambiar:
+
+1. **Texto de 5 a 50 MB:** sigue siendo **texto con copia anticipada** hasta el umbral de archivo grande (50 MB). El umbral de 5 MB (`space.text_threshold`) solo quita las diferencias línea a línea, que es lo caro. Por encima de 50 MB, texto sin copia (`storage = none`).
+2. **Varios hilos:** hasta 4 hilos leen, detectan el tipo, calculan la huella y trocean y comprimen los textos; **un solo escritor** guarda (P2). Lotes de 32 MB o 2 000 archivos, un `fsync` por lote. Se puede pausar entre archivo y archivo.
+3. **Avance:** la vista **Tareas y transferencias** (V-12) en su versión de la fase 1, la barra de estado y la franja de la carpeta.
+4. **Batería con 20 GB de verdad** (50 000 archivos), en el disco de las pruebas; si no hay 25 GB libres, se salta y lo dice.
+
+Además, decidido al hacerlo:
+
+- **Un binario sin firma conocida** (ni Office, ni PDF, ni foto, vídeo o comprimido) es **documento**, no asset: el enlace duro no cuesta nada y conserva versiones; tratarlo como asset las perdería.
+- **El enlace duro va en `whole\<huella>`**: dos documentos iguales comparten uno.
+- **Lo que ocupa la gestión (`D-70`)** sale del índice: paquetes, archivos enteros que ya no son el actual de nadie, `space.sqlite` y su `-wal`, y `staging\`. No cuenta los enlaces que comparten disco con un archivo de la carpeta ni el `-shm` de SQLite (índice en memoria que aparece y desaparece al abrir y cerrar).
+
+**Lo que cuesta.** Un texto de 40 MB que cambia mucho ocupa historial; los textos no se purgan. Si un programa escribe encima de un documento, su enlace cambia con él (aceptado en `D-58`). Mientras la app no sepa que se ha borrado un documento de la carpeta, su enlace ocupa sin que la cifra lo diga (lo verá el reconciliador del set E).
+
+**Revisar si** el usuario prefiere otra opción en alguno de los cuatro puntos, o si la medida en frío con una carpeta real (`tt011_indexacion_de_una_carpeta`) no llega a los 10 minutos con 4 hilos.
+
 ---
 
 ## Índice de decisiones
@@ -1187,3 +1208,4 @@ Para probar el rechazo de un disco que no es NTFS, la batería crea un disco vir
 | D-73 | Aviso de disco sin cifrar en la fase 1, sin administrador | Decidido (set A de la fase 1) | 12 |
 | D-74 | Tests de integración por set: completos, sin atajos y que cuentan lo que hacen | Decidido (usuario) | 12 |
 | D-75 | Crear una carpeta compartida: una revisión, selector desde el núcleo, sin carpetas del sistema | Decidido (usuario, set B de la fase 1) | 12 |
+| D-76 | Preparar el historial: textos grandes, binarios sin firma, varios hilos y lo que ocupa | Decidido (set C de la fase 1) | 12 |

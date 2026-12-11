@@ -10,6 +10,7 @@
 //! el registro encadenado ([`registro`], [`cbor`]).
 
 pub mod almacen;
+pub mod categoria;
 pub mod cbor;
 pub mod cola;
 pub mod comprobar;
@@ -17,6 +18,7 @@ pub mod db;
 pub mod equipo;
 pub mod espacio;
 pub mod identidad;
+pub mod indexar;
 pub mod nombres;
 pub mod pruebas;
 pub mod registro;

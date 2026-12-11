@@ -2,7 +2,8 @@
 //!
 //! Desde el set A de la fase 1, la ventana principal (HU-1.01), el asistente del primer
 //! arranque con la identidad del equipo (HU-1.02) y Ajustes y estado (HU-1.03). Desde el
-//! set B, crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05). La lógica
+//! set B, crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05). Desde el set C,
+//! preparar su historial (HU-1.06) y el panel de detalles (HU-1.10). La lógica
 //! vive en `atmosphere-core` (datos del equipo) y en `atmosphere-platform` (la clave en el
 //! chip, el cifrado del disco); [`nucleo`] la junta sin depender de Tauri, y este archivo
 //! solo la expone a la ventana con comandos.
@@ -16,8 +17,8 @@ pub mod navegacion;
 
 use atmosphere_core::equipo::Ventana;
 use nucleo::{
-    Ajustes, Aviso, Candidatura, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
-    Resultado, Vista,
+    Ajustes, Aviso, Candidatura, DetalleVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
+    Nucleo, Resultado, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -181,6 +182,24 @@ async fn listar(
     .await?
 }
 
+/// V-12-E05: Pausar la preparación del historial.
+#[tauri::command]
+fn pausar(n: State<'_, Nucleo>, espacio: String) -> Resultado<()> {
+    n.pausar(&espacio)
+}
+
+/// V-12-E05: Reanudar.
+#[tauri::command]
+fn reanudar(n: State<'_, Nucleo>, espacio: String) -> Resultado<()> {
+    n.reanudar(&espacio)
+}
+
+/// V-02: detalles de lo seleccionado (`id` vacío: la carpeta compartida).
+#[tauri::command]
+async fn detalle(app: AppHandle, espacio: String, id: String) -> Resultado<DetalleVista> {
+    en_segundo_plano(app, move |n| n.detalle(&espacio, &id)).await?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -282,6 +301,9 @@ pub fn run() {
             crear_carpeta_compartida,
             espacios,
             listar,
+            pausar,
+            reanudar,
+            detalle,
             salir
         ])
         .run(tauri::generate_context!())

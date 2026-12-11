@@ -20,7 +20,10 @@ use serde::Serialize;
 
 mod espacios;
 
-pub use espacios::{Candidatura, Fila, InfoEspacio, Tramo, Vista, MAX_PAGINA, POR_LOTE};
+pub use espacios::{
+    Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo, Vista,
+    MAX_PAGINA, POR_LOTE,
+};
 
 /// Resultado de una operación, con el error como texto para mostrarlo.
 pub type Resultado<T> = Result<T, String>;

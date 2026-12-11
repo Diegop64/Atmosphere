@@ -358,13 +358,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .franja-carpeta { padding: 6px 14px; background: var(--acento-suave); color: var(--acento); border-bottom: 1px solid var(--borde); }
 .franja-carpeta.aviso { background: var(--aviso-fondo); color: var(--aviso); border-color: var(--aviso-borde); }
 .tabla { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.fila { display: grid; grid-template-columns: minmax(200px, 1fr) 170px 150px 100px; align-items: center; border-bottom: 1px solid var(--borde-suave); user-select: none; }
+.fila { display: grid; grid-template-columns: minmax(200px, 1fr) 160px 140px 90px 92px; align-items: center; border-bottom: 1px solid var(--borde-suave); user-select: none; }
 .fila.cabecera { background: var(--superficie); border-bottom: 1px solid var(--borde); position: sticky; top: 0; }
 .fila.cabecera .celda { background: none; border: 0; text-align: left; font-weight: 600; color: var(--tenue); cursor: pointer; }
 .fila.cabecera .celda:hover { color: var(--acento); }
 .celda { padding: 5px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.col-tamano { text-align: right; }
-.fila.cabecera .col-tamano { text-align: right; }
+.col-tamano, .col-versiones { text-align: right; }
+.fila.cabecera span.celda { font-weight: 600; color: var(--tenue); }
+.fila.cabecera .col-tamano, .col-versiones { text-align: right; }
+.fila.cabecera span.celda { font-weight: 600; color: var(--tenue); }
 .col-estado, .col-fecha { color: var(--tenue); }
 .lista { flex: 1; overflow-y: auto; outline: none; }
 .lista .fila:hover { background: #f1f4f9; }
@@ -377,6 +379,44 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .panel-vacio h3 { font-size: 13px; margin: 16px 0 4px; }
 .ruta-elegida { font-family: Consolas, "SF Mono", monospace; background: var(--fondo); border: 1px solid var(--borde-suave); border-radius: 6px; padding: 6px 10px; margin: 12px 0 6px; word-break: break-all; }
 .comprobaciones { margin-top: 6px; }
+
+/* ── Tareas y transferencias (V-12) y barra de estado (D-70) ─────────────── */
+
+.tareas { padding: 18px 26px; max-width: 820px; }
+.tareas h1 { font-size: 20px; margin: 0 0 12px; }
+.filtros { display: flex; gap: 6px; margin-bottom: 14px; }
+.filtro { background: var(--superficie); border: 1px solid var(--borde); border-radius: 14px; padding: 3px 12px; cursor: pointer; }
+.filtro.activo { background: var(--acento-suave); color: var(--acento); border-color: var(--acento); font-weight: 600; }
+.tarea { background: var(--superficie); border: 1px solid var(--borde); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+.tarea-titulo { font-weight: 600; }
+.tarea-acciones { display: flex; gap: 8px; justify-content: flex-end; }
+.barra { height: 8px; background: var(--borde-suave); border-radius: 4px; overflow: hidden; }
+.barra-relleno { height: 100%; background: var(--acento); }
+.barra-relleno.p0 { width: 0%; }
+.barra-relleno.p5 { width: 5%; }
+.barra-relleno.p10 { width: 10%; }
+.barra-relleno.p15 { width: 15%; }
+.barra-relleno.p20 { width: 20%; }
+.barra-relleno.p25 { width: 25%; }
+.barra-relleno.p30 { width: 30%; }
+.barra-relleno.p35 { width: 35%; }
+.barra-relleno.p40 { width: 40%; }
+.barra-relleno.p45 { width: 45%; }
+.barra-relleno.p50 { width: 50%; }
+.barra-relleno.p55 { width: 55%; }
+.barra-relleno.p60 { width: 60%; }
+.barra-relleno.p65 { width: 65%; }
+.barra-relleno.p70 { width: 70%; }
+.barra-relleno.p75 { width: 75%; }
+.barra-relleno.p80 { width: 80%; }
+.barra-relleno.p85 { width: 85%; }
+.barra-relleno.p90 { width: 90%; }
+.barra-relleno.p95 { width: 95%; }
+.barra-relleno.p100 { width: 100%; }
+.boton-estado { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.boton-estado:empty { display: none; }
+.panel-vacio details { margin-top: 14px; }
+.panel-vacio summary { cursor: pointer; color: var(--tenue); }
 
 .fallo {
   position: fixed;

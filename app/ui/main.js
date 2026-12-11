@@ -177,7 +177,7 @@ function definicionMenus() {
       ["Explorador", "Ctrl+1", () => abrirExplorador()],
       ["Pendientes", "Ctrl+Mayús+P", PROX],
       ["Aprobaciones", "Ctrl+Mayús+A"],
-      ["Tareas y transferencias", "Ctrl+J"],
+      ["Tareas y transferencias", "Ctrl+J", () => abrirTareas()],
       ["Actividad", "Ctrl+Mayús+L"],
       ["Papelera", "Ctrl+Mayús+Supr"],
       SEP,
@@ -304,6 +304,7 @@ function atajos(ev) {
     q: salir,
     w: salir,
     1: abrirExplorador,
+    j: () => abrirTareas(),
   };
   const conMayus = { o: abrirCrear };
   const accion = ev.shiftKey ? conMayus[tecla] : acciones[tecla];
@@ -359,6 +360,7 @@ function prepararSeparadores() {
 
 function marcarLateral() {
   document.getElementById("ir-ajustes").classList.toggle("activo", ventana.vista === "ajustes");
+  document.getElementById("ir-tareas").classList.toggle("activo", ventana.vista === "tareas");
   for (const b of document.querySelectorAll("#lista-espacios .espacio")) {
     b.classList.toggle("activo", ventana.vista === "explorador" && b.title === infoEspacio(exp.espacio)?.ruta);
   }
@@ -373,6 +375,7 @@ const COLUMNAS = [
   ["estado", "Estado", "col-estado"],
   ["fecha", "Modificado", "col-fecha"],
   ["tamano", "Tamaño", "col-tamano"],
+  [null, "Versiones", "col-versiones"],
 ];
 
 const exp = {
@@ -398,6 +401,8 @@ function infoEspacio(id) {
 function estadoCorto(e) {
   switch (e.estado) {
     case "leyendo": return `Leyendo… ${e.leidos.toLocaleString("es-ES")}`;
+    case "preparando": return `Preparando ${porcentaje(e.preparar)} %`;
+    case "en_pausa": return "En pausa";
     case "listo": return "✓";
     case "no_disponible": return "No encontrada";
     default: return "(!) Error";
@@ -422,16 +427,26 @@ async function actualizarEspacios() {
     return b;
   }));
   document.getElementById("vacio-espacios").hidden = exp.espacios.length > 0;
-  const leyendo = exp.espacios.filter((e) => e.estado === "leyendo");
-  document.getElementById("estado-tarea").textContent =
-    leyendo.length ? `Leyendo ${leyendo[0].nombre}… ${leyendo[0].leidos.toLocaleString("es-ES")} elementos` : "";
+  const leyendo = exp.espacios.filter((e) => ["leyendo", "preparando", "en_pausa"].includes(e.estado));
+  const t = leyendo[0];
+  document.getElementById("estado-tarea").textContent = !t ? ""
+    : t.estado === "leyendo" ? `Leyendo «${t.nombre}»… ${t.leidos.toLocaleString("es-ES")} elementos`
+    : t.estado === "en_pausa" ? `Preparando «${t.nombre}»: en pausa`
+    : `Preparando «${t.nombre}»: ${porcentaje(t.preparar)} %`;
+  const activas = exp.espacios.filter((e) => ["leyendo", "preparando"].includes(e.estado)).length;
+  document.getElementById("indicador-tareas").textContent = `Tareas ${activas}`;
+  pintarOcupacion();
+  if (ventana.vista === "tareas") pintarTareas();
   // Mientras se lee alguna carpeta, se vuelve a preguntar cada segundo y la lista abierta
   // se va llenando (V-01, estado «Leyendo la carpeta»).
   clearTimeout(exp.sondeo);
   if (leyendo.length) {
     exp.sondeo = setTimeout(async () => {
       await actualizarEspacios();
-      if (ventana.vista === "explorador" && exp.espacio) recargarLista(true);
+      if (ventana.vista === "explorador" && exp.espacio) {
+        await recargarLista(true);
+        if (!exp.seleccion) pintarPanel();
+      }
     }, 1000);
   } else if (ventana.vista === "explorador" && exp.espacio && exp.vista && infoEspacio(exp.espacio)) {
     pintarFranjaCarpeta();
@@ -608,15 +623,22 @@ function pintarFranjaCarpeta() {
   const f = document.getElementById("franja-carpeta");
   if (!f) return;
   const e = infoEspacio(exp.espacio);
-  if (!e || e.estado === "listo") {
+  if (!e || e.estado === "listo" || e.estado === "no_disponible" && !e.error) {
     f.hidden = true;
     return;
   }
   f.hidden = false;
-  f.className = `franja-carpeta ${e.estado === "leyendo" ? "" : "aviso"}`;
-  f.textContent = e.estado === "leyendo"
-    ? `Leyendo la carpeta… ${e.leidos.toLocaleString("es-ES")} elementos`
-    : `No se puede leer esta carpeta: ${e.error || "motivo desconocido"}`;
+  const informativo = ["leyendo", "preparando", "en_pausa"].includes(e.estado);
+  f.className = `franja-carpeta ${informativo ? "" : "aviso"}`;
+  if (e.estado === "leyendo") {
+    f.replaceChildren(`Leyendo la carpeta… ${e.leidos.toLocaleString("es-ES")} elementos`);
+  } else if (informativo) {
+    f.replaceChildren(
+      e.estado === "en_pausa" ? "Preparando el historial (en pausa) " : `Preparando el historial… ${porcentaje(e.preparar)} % `,
+      boton("Ver detalle", () => abrirTareas(), "boton-texto"));
+  } else {
+    f.replaceChildren(`No se puede leer esta carpeta: ${e.error || "motivo desconocido"}`);
+  }
 }
 
 function pintarLista() {
@@ -627,6 +649,7 @@ function pintarLista() {
     `${v.total.toLocaleString("es-ES")} ${v.total === 1 ? "elemento" : "elementos"}`;
   const cabecera = el("div", { clase: "fila cabecera", attrs: { role: "row" } },
     ...COLUMNAS.map(([col, titulo, clase]) => {
+      if (!col) return el("span", { clase: `celda ${clase}`, texto: titulo, attrs: { role: "columnheader" } });
       const marca = exp.orden === col ? (exp.desc ? " ▼" : " ▲") : "";
       return el("button", {
         clase: `celda ${clase}`,
@@ -658,7 +681,8 @@ function pintarLista() {
       el("span", { clase: "celda col-nombre" }, el("span", { clase: "icono-tipo", texto: f.carpeta ? "▸" : "·" }), el("span", { texto: f.nombre })),
       el("span", { clase: "celda col-estado", texto: f.estado }),
       el("span", { clase: "celda col-fecha", texto: fecha(f.fecha_ms) }),
-      el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }));
+      el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }),
+      el("span", { clase: "celda col-versiones", texto: f.versiones ? String(f.versiones) : "—" }));
     cuerpo.append(fila);
   }
   if (exp.filas.length < v.total) {
@@ -719,34 +743,170 @@ function teclaLista(ev) {
 }
 
 /** V-02: detalles de lo seleccionado o, sin selección, resumen de la carpeta compartida. */
-function pintarPanel() {
+let pidiendoDetalle = 0;
+async function pintarPanel() {
   const p = document.getElementById("panel-contenido");
   const e = infoEspacio(exp.espacio);
-  const f = exp.filas.find((x) => x.id === exp.seleccion);
-  if (f) {
-    p.replaceChildren(...[
-      el("h2", { clase: "titulo-panel", texto: f.nombre }),
-      linea("Tipo", f.carpeta ? "Carpeta" : "Archivo"),
-      linea("Estado", f.estado),
-      linea("Modificado", fecha(f.fecha_ms)),
-      f.carpeta ? null : linea("Tamaño", tamano(f.tamano))].filter(Boolean));
+  if (!e || ventana.vista !== "explorador") {
+    p.replaceChildren(
+      el("p", { texto: "No hay nada seleccionado." }),
+      el("p", { clase: "tenue", texto: "Aquí verás los detalles, las versiones y la actividad de lo que selecciones." }));
     return;
   }
-  if (e) {
-    p.replaceChildren(...[
-      el("h2", { clase: "titulo-panel", texto: e.nombre }),
-      linea("Carpeta", e.ruta),
-      linea("Archivos", e.archivos.toLocaleString("es-ES")),
-      linea("Carpetas", e.carpetas.toLocaleString("es-ES")),
-      linea("Tamaño", tamano(e.bytes)),
-      e.duracion_ms !== null ? linea("Leída en", `${(e.duracion_ms / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 })} s`) : null,
-      e.omitidos.length ? el("h3", { texto: "No se ha leído" }) : null,
-      ...e.omitidos.map((o) => el("p", { clase: "tenue", texto: o }))].filter(Boolean));
+  const n = ++pidiendoDetalle;
+  const id = exp.seleccion || "";
+  let d;
+  try {
+    d = await invocar("detalle", { espacio: e.id, id });
+  } catch (err) {
+    if (n === pidiendoDetalle) p.replaceChildren(el("p", { clase: "mensaje-error", texto: String(err) }));
     return;
   }
-  p.replaceChildren(
-    el("p", { texto: "No hay nada seleccionado." }),
-    el("p", { clase: "tenue", texto: "Aquí verás los detalles, las versiones y la actividad de lo que selecciones." }));
+  if (n !== pidiendoDetalle) return; // ya se ha seleccionado otra cosa
+  const partes = [el("h2", { clase: "titulo-panel", texto: d.nombre })];
+  if (!d.carpeta) {
+    partes.push(el("p", { clase: "tenue", texto: `${d.tipo}${d.version_actual ? ` · Versión ${d.version_actual}` : ""} · ${d.estado}` }));
+    if (d.sospechoso) partes.push(el("p", { clase: "marca-aviso", texto: "El contenido no coincide con la extensión: se trata como documento." }));
+    partes.push(
+      linea("Tamaño", tamano(d.tamano)),
+      linea("Modificado", fecha(d.fecha_ms)),
+      linea("Versiones", d.versiones ? `v${d.version_actual} de ${d.versiones}` : "—"),
+      linea("Su historial", d.tipo === "Multimedia o comprimido" ? "Sin historial: no ocupa nada más"
+        : d.guardado === "archivo entero" && d.historial === 0 ? `No ocupa nada más (enlace al archivo) en ${d.versiones} ${d.versiones === 1 ? "versión" : "versiones"}`
+        : `${tamano(d.historial)} en ${d.versiones} ${d.versiones === 1 ? "versión" : "versiones"}`));
+    if (d.proteccion) partes.push(el("h3", { texto: "Cómo se protege" }), el("p", { clase: "tenue", texto: d.proteccion }));
+    const tecnica = el("details", {},
+      el("summary", { texto: "Información técnica" }),
+      linea("Guardada como", d.guardado || "—"),
+      linea("Huella", d.huella || "—"),
+      linea("Identificador", d.id));
+    partes.push(tecnica);
+  } else if (id) {
+    partes.push(
+      el("p", { clase: "tenue", texto: "Carpeta" }),
+      linea("Dentro", `${(d.archivos || 0).toLocaleString("es-ES")} archivos y ${(d.carpetas || 0).toLocaleString("es-ES")} carpetas`),
+      linea("Tamaño", tamano(d.tamano)),
+      linea("Modificada", fecha(d.fecha_ms)));
+  } else {
+    const o = e.ocupacion;
+    const pct = o.archivos ? ` (${(100 * o.gestion / o.archivos).toLocaleString("es-ES", { maximumFractionDigits: 1 })} %)` : "";
+    partes.push(
+      el("p", { clase: "tenue", texto: `Carpeta compartida · ${({ leyendo: "Leyendo la carpeta", preparando: "Preparando el historial", en_pausa: "En pausa", listo: "Al día", error: "Con problemas", no_disponible: "No encontrada" })[e.estado] || e.estado}` }),
+      linea("Guardada en", "Este equipo"),
+      linea("Ubicación", e.ruta),
+      linea("Dentro", `${e.archivos.toLocaleString("es-ES")} archivos y ${e.carpetas.toLocaleString("es-ES")} carpetas`),
+      el("h3", { texto: "Espacio ocupado" }),
+      linea("Archivos", tamano(o.archivos)),
+      linea("Gestión", `${tamano(o.gestion)}${pct}`),
+      linea("· Historial", tamano(o.historial)),
+      linea("· Papelera", tamano(o.papelera)),
+      linea("· Lista y registro", tamano(o.lista_y_registro)),
+      linea("· Temporales", tamano(o.temporales)));
+    if (e.por_preparar) partes.push(el("p", { clase: "tenue", texto: `${e.por_preparar.toLocaleString("es-ES")} archivos sin historial preparado todavía.` }));
+    if (e.omitidos.length) partes.push(el("h3", { texto: "No se ha leído" }), ...e.omitidos.map((x) => el("p", { clase: "tenue", texto: x })));
+  }
+  p.replaceChildren(...partes);
+}
+
+/** D-70 en la barra de estado: la carpeta actual o, fuera de una, el total. */
+function pintarOcupacion() {
+  const b = document.getElementById("estado-ocupacion");
+  const e = ventana.vista === "explorador" ? infoEspacio(exp.espacio) : null;
+  const lista = e ? [e] : exp.espacios;
+  if (!lista.length) {
+    b.textContent = "";
+    return;
+  }
+  const a = lista.reduce((s, x) => s + x.ocupacion.archivos, 0);
+  const g = lista.reduce((s, x) => s + x.ocupacion.gestion, 0);
+  const pct = a ? ` (${(100 * g / a).toLocaleString("es-ES", { maximumFractionDigits: 1 })} %)` : "";
+  b.textContent = `${e ? `${e.nombre}: ` : "Total: "}archivos ${tamano(a)} · gestión ${tamano(g)}${pct}`;
+}
+
+function porcentaje(pr) {
+  if (!pr || !pr.total_bytes) return pr && pr.terminada ? 100 : 0;
+  return Math.min(100, Math.floor(100 * pr.hechos_bytes / pr.total_bytes));
+}
+
+function duracion(s) {
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// ── Tareas y transferencias (V-12, fase 1: tareas locales) ─────────────────
+
+const tareas = { filtro: "en_curso" };
+
+async function abrirTareas() {
+  ventana.vista = "tareas";
+  marcarLateral();
+  document.getElementById("ruta").textContent = "Tareas y transferencias";
+  pintarNavegacion();
+  pintarPanel();
+  await actualizarEspacios();
+  pintarTareas();
+}
+
+function listaDeTareas() {
+  const v = [];
+  for (const e of exp.espacios) {
+    if (e.estado === "leyendo") {
+      v.push({ e, tipo: "Leyendo la carpeta", grupo: "en_curso" });
+    } else if (e.preparar) {
+      const grupo = e.preparar.terminada ? "terminadas" : "en_curso";
+      v.push({ e, tipo: "Preparando el historial", grupo });
+    }
+    if (e.error) v.push({ e, tipo: "Leyendo la carpeta", grupo: "con_error" });
+  }
+  return v;
+}
+
+function pintarTareas() {
+  if (ventana.vista !== "tareas") return;
+  const todas = listaDeTareas();
+  const grupos = [["en_curso", "En curso"], ["en_espera", "En espera"], ["terminadas", "Terminadas"], ["con_error", "Con error"]];
+  const filtros = el("div", { clase: "filtros", attrs: { role: "tablist" } },
+    ...grupos.map(([g, t]) => el("button", {
+      type: "button",
+      clase: `filtro ${tareas.filtro === g ? "activo" : ""}`,
+      texto: `${t} ${todas.filter((x) => x.grupo === g).length}`,
+      attrs: { role: "tab", "aria-selected": String(tareas.filtro === g) },
+      on: { click: () => { tareas.filtro = g; pintarTareas(); } },
+    })));
+  const filas = todas.filter((x) => x.grupo === tareas.filtro).map(({ e, tipo }) => {
+    const partes = [el("div", { clase: "tarea-titulo", texto: `${tipo} · ${e.nombre} (este equipo)` })];
+    if (tipo === "Leyendo la carpeta" && e.estado === "leyendo") {
+      partes.push(el("div", { clase: "tenue", texto: `${e.leidos.toLocaleString("es-ES")} elementos leídos` }));
+    } else if (tareas.filtro === "con_error") {
+      partes.push(el("div", { clase: "mensaje-error", texto: `Con error: ${e.error}` }));
+    } else if (e.preparar) {
+      const pr = e.preparar;
+      const pc = porcentaje(pr);
+      const barra = el("div", { clase: "barra", attrs: { role: "progressbar", "aria-valuenow": String(pc), "aria-valuemin": "0", "aria-valuemax": "100" } },
+        el("div", { clase: `barra-relleno p${Math.round(pc / 5) * 5}` }));
+      const cuanto = `${pc} % · ${pr.hechos_archivos.toLocaleString("es-ES")} de ${pr.total_archivos.toLocaleString("es-ES")} archivos · ${tamano(pr.hechos_bytes)} de ${tamano(pr.total_bytes)}`;
+      const estado = pr.terminada ? `Terminada en ${duracion(Math.round((pr.duracion_ms || 0) / 1000))}`
+        : e.estado === "en_pausa" ? "En pausa"
+        : pr.quedan_s === null ? "En curso · calculando…" : `En curso · quedan ~${duracion(pr.quedan_s)}`;
+      partes.push(barra, el("div", { clase: "tenue", texto: cuanto }), el("div", { texto: estado }));
+      if (pr.con_problemas) partes.push(el("div", { clase: "marca-aviso", texto: `${pr.con_problemas.toLocaleString("es-ES")} archivos no se han podido leer (en uso o desaparecidos)` }));
+      const acciones = el("div", { clase: "tarea-acciones" });
+      if (!pr.terminada) {
+        acciones.append(e.estado === "en_pausa"
+          ? boton("Reanudar", async () => { await invocar("reanudar", { espacio: e.id }); actualizarEspacios(); })
+          : boton("Pausar", async () => { await invocar("pausar", { espacio: e.id }); actualizarEspacios(); }));
+      }
+      acciones.append(boton("Ver carpeta", () => ir(e.id, "", true)));
+      partes.push(acciones);
+    }
+    return el("div", { clase: "tarea" }, ...partes);
+  });
+  document.getElementById("central").replaceChildren(
+    el("div", { clase: "tareas" },
+      el("h1", { texto: "Tareas y transferencias" }),
+      filtros,
+      ...(filas.length ? filas : [el("p", { clase: "tenue", texto: "Nada por aquí." })])));
 }
 
 /** V-13 Ajustes y estado (HU-1.03). */
@@ -1338,6 +1498,11 @@ async function arrancar() {
   document.getElementById("nav-atras").addEventListener("click", atras);
   document.getElementById("nav-adelante").addEventListener("click", adelante);
   document.getElementById("nav-subir").addEventListener("click", subir);
+  document.getElementById("ir-tareas").addEventListener("click", () => abrirTareas());
+  document.getElementById("indicador-tareas").addEventListener("click", () => abrirTareas());
+  document.getElementById("estado-ocupacion").addEventListener("click", () => {
+    if (exp.espacio) { exp.seleccion = null; ir(exp.espacio, "", true); }
+  });
   try {
     const inicio = await invocar("inicio");
     asistente.nombrePropuesto = inicio.nombre_propuesto;

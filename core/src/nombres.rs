@@ -111,7 +111,20 @@ const BINARIO: &[&str] = &[
     "indd", "rtf", "pages", "numbers", "key", "sketch", "fig", "xd", "dwg", "blend",
 ];
 
-/// Categoría provisional por la extensión. Lo que no es texto ni documento es asset.
+const ASSET: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "raw", "cr2", "nef",
+    "arw", "dng", "mp4", "mov", "m4v", "mkv", "avi", "wmv", "webm", "mp3", "m4a", "aac", "wav",
+    "flac", "ogg", "opus", "wma", "zip", "7z", "rar", "gz", "tgz", "bz2", "xz", "iso", "jar",
+    "apk",
+];
+
+/// Si la extensión (en minúsculas, sin punto) es de un asset conocido.
+pub fn extension_de_asset(ext: &str) -> bool {
+    ASSET.contains(&ext)
+}
+
+/// Categoría por la extensión, sin mirar el contenido (la del alta, hasta que se indexa;
+/// la de verdad la da `categoria::detectar`). Lo que no es texto ni documento es asset.
 pub fn categoria_por_extension(nombre: &str) -> Categoria {
     let ext = nombre
         .rsplit_once('.')

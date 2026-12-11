@@ -33,7 +33,7 @@
       <div class="indicadores">
         <button type="button" disabled title="Pendientes (próximamente)">Pend —</button>
         <button type="button" disabled title="Aprobaciones">Aprob 0</button>
-        <button type="button" disabled title="Tareas y transferencias">Tareas 0</button>
+        <button type="button" id="indicador-tareas" title="Tareas y transferencias (Ctrl+J)">Tareas 0</button>
         <span class="indicador" title="La red llega en la fase 2">Red: desactivada</span>
       </div>
     </header>
@@ -53,7 +53,7 @@
           <h2>Bandejas</h2>
           <button type="button" class="enlace-lateral" disabled>Pendientes <span>—</span></button>
           <button type="button" class="enlace-lateral" disabled>Aprobaciones <span>0</span></button>
-          <button type="button" class="enlace-lateral" disabled>Tareas y transferencias</button>
+          <button type="button" id="ir-tareas" class="enlace-lateral">Tareas y transferencias</button>
 
           <h2>Registro</h2>
           <button type="button" class="enlace-lateral" disabled>Actividad</button>
@@ -92,6 +92,7 @@
     <footer class="estado">
       <span id="estado-tarea"></span>
       <span id="estado-elementos">0 elementos</span>
+      <button type="button" id="estado-ocupacion" class="boton-estado" title="Lo que ocupan los archivos y lo que cuesta gestionarlos"></button>
       <span id="estado-espacio"></span>
       <span>Red: desactivada</span>
     </footer>

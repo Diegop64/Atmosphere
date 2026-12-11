@@ -102,6 +102,7 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
 8. **Los parámetros del almacén** (`chunk_*`, `pack_size`, `zstd_level`) se ponen al crear el espacio; en una base migrada desde la v1 se copian una vez de `parametros.txt`, que después deja de usarse. El esquema impide cambiarlos (SEC-31).
 9. **El cuerpo de cada entrada de `log`** usa el identificador completo del equipo (32 bytes), no `device_no`, para que la cadena sea la misma en cualquier copia (PROTOCOLO 5.3.1). `action` y `result` son de la lista cerrada de PROTOCOLO 5.3.1 (RP-36), entre ellos `cambio_de_epoca`.
 10. **Una propuesta retirada** por su autor se guarda en `applied_ops` con resultado `rechazada` y detalle `retirada`, para que no se aplique si reaparece (RP-19).
+11. **Preparar el historial** (indexación, fase B; set C de la fase 1) no es una operación y no sube `seq`: completa la versión que creó el alta. En la misma transacción que el índice del almacén, rellena `content_hash`, `size`, `category`, `storage` y `mime` de la versión y pasa `disk_state` a `ok` (o a `en_uso` / `ausente`). `mime` guarda el tipo detectado por el contenido (`texto`, `pdf`, `office`, `jpeg`…) y, si la extensión decía otra cosa, `sospechoso:<tipo>`. Un documento con `storage = 'whole'` es un enlace duro en `whole\<huella>` y su fila de `contents` lleva `storage = 'whole'` (`D-58`, `D-76`).
 
 ### 3.4 Esquema
 

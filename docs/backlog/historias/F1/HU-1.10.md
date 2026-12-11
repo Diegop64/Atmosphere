@@ -4,7 +4,7 @@ titulo: Panel de detalles
 fase: 1
 epica: E1.2 Crear y explorar una carpeta compartida
 tamano: M
-estado: pendiente
+estado: en_revision
 depende_de: [HU-1.06]
 vistas: [V-02, V-15]
 avisos: []
@@ -32,4 +32,7 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-12-11, set C: código hecho; falta comprobarlo en el PC (`en_revision`).
+  - Panel (V-02): archivo con tipo, tamaño, fecha, versión («v1 de 1»), estado, «Su historial: x en n versiones» (cada bloque una vez), «Cómo se protege» (V-02-E06), aviso de extensión engañosa e información técnica; carpeta con archivos, carpetas y tamaño de todo lo que tiene dentro; la carpeta compartida con el espacio ocupado desglosado (V-02-E16). La lista tiene la columna Versiones.
+  - `D-70`: la barra de estado muestra siempre «<carpeta>: archivos x · gestión y (z %)» o, fuera de una carpeta, el total. Sale del índice (`Lector::ocupacion`), sin recorrer el disco salvo `staging\`. La batería la compara con lo que mide en la carpeta interna, sin los enlaces que comparten disco con un archivo de la carpeta ni el `-shm` de SQLite (`D-76`).
+  - Código: `core::espacio::Lector` (`detalle`, `historial_de`, `resumen_carpeta`, `ocupacion`), `app::nucleo::espacios` (`detalle`, `pausar`, `reanudar`), `app/ui`. Integración (`D-74`): `app\tests\fase1_set_c.rs`, pasos 6 y 11.

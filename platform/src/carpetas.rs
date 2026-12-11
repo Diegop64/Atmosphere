@@ -248,6 +248,23 @@ pub fn permisos(ruta: &Path) -> io::Result<String> {
     so::permisos(ruta)
 }
 
+/// Identidad de un archivo en el disco: volumen, número de archivo y cuántos nombres
+/// (enlaces duros) tiene. Dos rutas con el mismo volumen y número son el mismo archivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdentidadArchivo {
+    /// Volumen (número de serie en Windows, dispositivo en los demás).
+    pub volumen: u64,
+    /// Número de archivo (referencia NTFS, inodo).
+    pub indice: u64,
+    /// Enlaces duros.
+    pub enlaces: u32,
+}
+
+/// La [`IdentidadArchivo`] de `ruta` (sin seguir enlaces simbólicos).
+pub fn identidad_de_archivo(ruta: &Path) -> io::Result<IdentidadArchivo> {
+    so::identidad_de_archivo(ruta)
+}
+
 /// SID del usuario actual en texto (`S-1-5-21-…`), en Windows.
 pub fn usuario_actual() -> io::Result<String> {
     so::usuario_actual()
@@ -275,12 +292,13 @@ mod so {
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FileBasicInfo, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo,
-        GetDiskFreeSpaceExW, GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandleEx,
-        GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
-        SetFileAttributesW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN,
-        FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
-        FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY,
+        GetDiskFreeSpaceExW, GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle,
+        GetFileInformationByHandleEx, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW,
+        GetVolumePathNameW, SetFileAttributesW, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_OFFLINE,
+        FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY,
         FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, SYNCHRONIZE,
     };
@@ -567,6 +585,36 @@ mod so {
         Ok(())
     }
 
+    pub(super) fn identidad_de_archivo(ruta: &Path) -> io::Result<IdentidadArchivo> {
+        let r = ancho(ruta);
+        // SEGURIDAD: ruta terminada en cero; solo atributos, compartiendo todo.
+        let h = unsafe {
+            CreateFileW(
+                r.as_ptr(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                std::ptr::null_mut(),
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let h = Manejador(h);
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SEGURIDAD: manejador válido y estructura local para la salida.
+        if unsafe { GetFileInformationByHandle(h.0, &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(IdentidadArchivo {
+            volumen: u64::from(info.dwVolumeSerialNumber),
+            indice: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+            enlaces: info.nNumberOfLinks,
+        })
+    }
+
     pub(super) fn oculta(ruta: &Path) -> io::Result<bool> {
         let r = ancho(ruta);
         // SEGURIDAD: ruta terminada en cero.
@@ -722,6 +770,23 @@ mod so {
             io::ErrorKind::Unsupported,
             "solo en Windows",
         ))
+    }
+
+    pub(super) fn identidad_de_archivo(ruta: &Path) -> io::Result<IdentidadArchivo> {
+        let md = std::fs::symlink_metadata(ruta)?;
+        #[cfg(unix)]
+        {
+            Ok(IdentidadArchivo {
+                volumen: md.dev(),
+                indice: md.ino(),
+                enlaces: u32::try_from(md.nlink()).unwrap_or(u32::MAX),
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = md;
+            Err(io::Error::new(io::ErrorKind::Unsupported, "no disponible"))
+        }
     }
 }
 

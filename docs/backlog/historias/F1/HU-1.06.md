@@ -4,7 +4,7 @@ titulo: Indexar el contenido en segundo plano
 fase: 1
 epica: E1.2 Crear y explorar una carpeta compartida
 tamano: L
-estado: pendiente
+estado: en_revision
 depende_de: [HU-1.05, TT-0.05]
 vistas: [V-01, V-12]
 avisos: []
@@ -34,3 +34,9 @@ avisos: []
 
 - 2026-11-16, D-58/D-59: la indexación solo guarda en el almacén los archivos de texto; de los documentos calcula la huella y crea el enlace duro. El objetivo de 20 GB en 10 minutos se alivia: hay mucho menos que escribir.
 - 2026-11-28, set I: Los parámetros del almacén pasan a la base (decidido por el usuario). Objetivo de la fase B en riesgo: medirlo con `tt011_indexacion_de_una_carpeta` (`ATM_SET_I_INDEXAR`) antes de cerrar la historia.
+- 2026-12-11, set C: código hecho; falta comprobarlo en el PC (`en_revision`).
+  - **Fase B** (`core::indexar`): al terminar el alta, la app prepara el historial sola, en segundo plano. Hasta 4 hilos leen cada archivo **una vez**: tipo por el contenido (`core::categoria`, ARQ 6.3), huella BLAKE3 y, en los textos hasta 50 MB, trocear y comprimir. Un solo escritor (`core::cola`) guarda por lotes: bloques en los paquetes, un `fsync`, y en una transacción el índice, la versión 1 completada y `disk_state` a `ok` (MODELO-DATOS 3.3, regla 11). Documentos: enlace duro en `whole\<huella>` (`D-58`). Fotos, vídeos y textos de más de 50 MB: solo la huella. Extensión engañosa: documento, con `mime = sospechoso:<tipo>`. Decisiones en `D-76`.
+  - Se puede pausar (V-12) y cerrar la app a mitad: lo confirmado se queda y al abrir continúa con lo que falta. Un archivo que cambia mientras se lee se repite al final; uno en uso o desaparecido queda `en_uso` / `ausente`.
+  - **Almacén:** se abre con los parámetros de `space.sqlite` (`Almacen::abrir_espacio`; en una base de la v1 se copian una vez de `parametros.txt`); al abrir sella los paquetes que quedaron sin sellar (TT-0.05, hallazgo 2); los bloques se preparan fuera del escritor (`almacen::preparar`) y el escritor único comparte su conexión con el almacén.
+  - Tests: `core/tests/indexar.rs` (también el sellado y los parámetros) y `core::categoria`. Integración (`D-74`): `app\tests\fase1_set_c.rs`, pasos 2 a 10, con 50 000 archivos y unos 20 GB.
+  - Pendiente: `tt011_indexacion_de_una_carpeta` con una carpeta real en frío; la batería lee archivos recién escritos (caché de Windows).
