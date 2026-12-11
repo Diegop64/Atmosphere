@@ -122,6 +122,7 @@ dependencies = [
  "atmosphere-core",
  "atmosphere-platform",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]
@@ -173,6 +174,7 @@ dependencies = [
  "swift-rs",
  "windows",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

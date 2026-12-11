@@ -51,7 +51,9 @@ Ninguna.
 
 ## En revisión
 
-Ninguna.
+| Historia | Título | Tamaño | Épica |
+|---|---|---|---|
+| [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | M | E1.1 Esqueleto de la app |
 
 ## Bloqueadas
 
@@ -62,7 +64,6 @@ Ninguna.
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [HU-1.04](historias/F1/HU-1.04.md) | Crear una carpeta compartida sobre una carpeta | M | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | M | E1.1 Esqueleto de la app |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
@@ -271,7 +272,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.51](historias/F1/HU-1.51.md) | Lector de pantalla, contraste y tamaño de texto | 1 | M | Pendiente | HU-1.50 |
 | [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | 1 | S | Pendiente | HU-1.46 |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | 1 | S | Pendiente | HU-1.12 |
-| [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | 1 | M | Pendiente | HU-1.03 |
+| [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | 1 | M | En revisión | HU-1.03 |
 | [HU-2.01](historias/F2/HU-2.01.md) | La app en macOS: crear una carpeta compartida y versionar | 2 | L | Pendiente | HU-1.44 |
 | [HU-2.02](historias/F2/HU-2.02.md) | La app en macOS: organizar, borrar y proteger | 2 | L | Pendiente | HU-2.01 |
 | [HU-2.03](historias/F2/HU-2.03.md) | Marcar la red de casa | 2 | S | Pendiente | HU-2.01 |

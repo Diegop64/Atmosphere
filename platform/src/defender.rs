@@ -79,14 +79,16 @@ pub struct Informe {
 /// Busca `MpCmdRun.exe`.
 ///
 /// Primero la versión más reciente de la plataforma de Defender, que se actualiza sola
-/// (`%ProgramData%\Microsoft\Windows Defender\Platform\<versión>\`); después la que viene
-/// con Windows (`%ProgramFiles%\Windows Defender\`). Fuera de Windows devuelve `None`.
+/// (`ProgramData\Microsoft\Windows Defender\Platform\<versión>\`); después la que viene
+/// con Windows (`Program Files\Windows Defender\`). Las dos carpetas se piden a Windows, no
+/// a las variables `%ProgramData%` y `%ProgramFiles%`, que hereda el proceso y se pueden
+/// cambiar (HU-1.54). Fuera de Windows devuelve `None`.
 pub fn localizar_mpcmdrun() -> Option<PathBuf> {
     if !cfg!(windows) {
         return None;
     }
-    if let Some(datos) = std::env::var_os("ProgramData") {
-        let plataforma = Path::new(&datos).join(r"Microsoft\Windows Defender\Platform");
+    if let Some(datos) = crate::sistema::carpeta_de_datos_de_programas() {
+        let plataforma = datos.join(r"Microsoft\Windows Defender\Platform");
         if let Ok(entradas) = std::fs::read_dir(&plataforma) {
             let mut versiones: Vec<(Vec<u64>, PathBuf)> = entradas
                 .filter_map(Result::ok)
@@ -102,9 +104,7 @@ pub fn localizar_mpcmdrun() -> Option<PathBuf> {
             }
         }
     }
-    let programas = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
-    let exe = Path::new(&programas).join(r"Windows Defender\MpCmdRun.exe");
-    exe.is_file().then_some(exe)
+    crate::sistema::programa_instalado(crate::sistema::MPCMDRUN)
 }
 
 /// `4.18.24090.11-0` → `[4, 18, 24090, 11, 0]`, para ordenar carpetas de versión.
@@ -299,7 +299,10 @@ pub fn estado() -> Result<EstadoDefender, String> {
     if !cfg!(windows) {
         return Err("solo disponible en Windows".into());
     }
-    let out = Command::new("powershell.exe")
+    // Con su ruta completa, nunca por el PATH (HU-1.54).
+    let powershell = crate::sistema::programa_de_windows(crate::sistema::POWERSHELL)
+        .ok_or_else(|| "no se encuentra Windows PowerShell en la carpeta de Windows".to_string())?;
+    let out = Command::new(&powershell)
         .args([
             "-NoProfile",
             "-NonInteractive",

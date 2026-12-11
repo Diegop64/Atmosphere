@@ -161,12 +161,16 @@ pub struct Nucleo {
     error_inicio: Mutex<Option<String>>,
     /// A-10 pospuesto en esta sesión: vuelve al reiniciar mientras siga sin cifrar.
     cifrado_pospuesto: AtomicBool,
+    /// Turno para crear la identidad: dos llamadas a la vez no crean dos claves (HU-1.54).
+    creando: Mutex<()>,
 }
 
 impl Nucleo {
-    /// Arranca con la carpeta de datos y la clave de identidad de verdad del equipo.
+    /// Arranca con la carpeta de datos y la clave de identidad de verdad del equipo. La
+    /// carpeta se pide a Windows (HU-1.54).
     pub fn arrancar() -> Self {
-        match equipo::carpeta_de_datos() {
+        let base = atmosphere_platform::sistema::carpeta_local_de_aplicaciones();
+        match equipo::carpeta_de_datos(base.as_deref()) {
             Ok(c) => Self::arrancar_en(&c, clave_identidad::NOMBRE_CLAVE),
             Err(e) => Self::sin_datos(e.to_string()),
         }
@@ -189,6 +193,7 @@ impl Nucleo {
             identidad: Mutex::new(None),
             error_inicio: Mutex::new(error),
             cifrado_pospuesto: AtomicBool::new(false),
+            creando: Mutex::new(()),
         };
         n.comprobar_identidad_guardada();
         n
@@ -202,6 +207,7 @@ impl Nucleo {
             identidad: Mutex::new(None),
             error_inicio: Mutex::new(Some(error)),
             cifrado_pospuesto: AtomicBool::new(false),
+            creando: Mutex::new(()),
         }
     }
 
@@ -216,7 +222,12 @@ impl Nucleo {
         let Ok(Some(guardada)) = equipo.identidad() else {
             return;
         };
-        let problema = match clave_identidad::abrir_con_nombre(&self.carpeta, &self.nombre_clave) {
+        // Solo donde se registró: si era el chip, no vale una clave del almacén (HU-1.54).
+        let problema = match clave_identidad::abrir_con_nombre(
+            &self.carpeta,
+            &self.nombre_clave,
+            Some(guardada.almacen),
+        ) {
             Ok(Some(clave)) => match equipo.comprobar_firmante(&clave) {
                 Ok(()) => {
                     if let Ok(mut i) = self.identidad.lock() {
@@ -272,19 +283,42 @@ impl Nucleo {
         self.con_equipo(|e| e.poner_paso(paso).map(Paso::nombre).map_err(texto))
     }
 
-    /// V-11-E03: crea (o abre, si ya existe) la clave de identidad en el chip y la guarda.
-    /// El nombre se comprueba antes de tocar el chip.
+    /// V-11-E03: crea la clave de identidad en el chip y la guarda, o devuelve la que ya hay.
+    ///
+    /// Reglas (HU-1.54):
+    /// - El nombre se comprueba antes de tocar el chip.
+    /// - Sin `device.sqlite` abierta, no se toca el chip.
+    /// - Con una identidad ya registrada, **solo se abre** su clave, donde se registró, y se
+    ///   comprueba que es la misma. Nunca se crea otra.
+    /// - Una llamada a la vez: el resto espera su turno y recibe la misma identidad.
     pub fn crear_identidad(&self, nombre: &str) -> Resultado<InfoIdentidad> {
         let nombre = equipo::validar_nombre(nombre).map_err(texto)?;
-        // Sin datos del equipo no se crea ninguna clave.
-        self.con_equipo(|_| Ok(()))?;
-        let clave = clave_identidad::abrir_o_crear_con_nombre(&self.carpeta, &self.nombre_clave)
-            .map_err(|e| format!("No se ha podido crear la identidad de este equipo: {e}"))?;
+        let _turno = self.creando.lock().map_err(texto)?;
+        let registrada = self.con_equipo(|e| e.identidad().map_err(texto))?;
+        let clave = match &registrada {
+            Some(g) => clave_identidad::abrir_con_nombre(
+                &self.carpeta,
+                &self.nombre_clave,
+                Some(g.almacen),
+            )
+            .map_err(|e| format!("No se puede abrir la clave de identidad: {e}"))?
+            .ok_or_else(|| {
+                format!(
+                    "No se encuentra la clave de identidad de este equipo (huella {}); no se \
+                     crea otra.",
+                    g.huella()
+                )
+            })?,
+            None => clave_identidad::abrir_o_crear_con_nombre(&self.carpeta, &self.nombre_clave)
+                .map_err(|e| format!("No se ha podido crear la identidad de este equipo: {e}"))?,
+        };
         let guardada = self.con_equipo(|e| {
             let i = e
                 .registrar_identidad(&clave, clave.almacen(), &nombre)
                 .map_err(texto)?;
-            e.poner_paso(Paso::Modo).map_err(texto)?;
+            if e.paso().map_err(texto)? <= Paso::EsteEquipo {
+                e.poner_paso(Paso::Modo).map_err(texto)?;
+            }
             Ok(i)
         })?;
         *self.identidad.lock().map_err(texto)? = Some(clave);

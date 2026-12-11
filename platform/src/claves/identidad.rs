@@ -65,13 +65,22 @@ impl FirmanteIdentidad for IdentidadDelEquipo {
     }
 }
 
-/// Abre la clave de identidad si ya existe. `Ok(None)` si este equipo aún no tiene.
-pub fn abrir(carpeta_datos: &Path) -> Result<Option<IdentidadDelEquipo>, ErrorClaves> {
-    sistema::abrir(carpeta_datos, NOMBRE_CLAVE)
+/// Abre la clave de identidad si ya existe. `Ok(None)` si no está.
+///
+/// `registrada` es dónde dice `device.sqlite` que vive la clave. Con `Some`, se busca **solo
+/// ahí**: si la identidad se registró en el chip y el chip falla o ya no la tiene, no se
+/// acepta en silencio una clave del almacén del sistema con el mismo nombre (HU-1.54). Con
+/// `None` (aún no hay identidad registrada), primero el chip y después el almacén.
+pub fn abrir(
+    carpeta_datos: &Path,
+    registrada: Option<AlmacenIdentidad>,
+) -> Result<Option<IdentidadDelEquipo>, ErrorClaves> {
+    sistema::abrir(carpeta_datos, NOMBRE_CLAVE, registrada)
 }
 
 /// Abre la clave de identidad o, si no existe, la crea: en el chip si lo hay y, si no, en el
-/// almacén del sistema (solo Windows). Nunca sustituye una clave que ya existe.
+/// almacén del sistema (solo Windows). **Solo para cuando aún no hay identidad registrada.**
+/// Nunca sustituye una clave que ya existe: si otro la crea a la vez, se abre la suya.
 pub fn abrir_o_crear(carpeta_datos: &Path) -> Result<IdentidadDelEquipo, ErrorClaves> {
     abrir_o_crear_con_nombre(carpeta_datos, NOMBRE_CLAVE)
 }
@@ -81,8 +90,9 @@ pub fn abrir_o_crear(carpeta_datos: &Path) -> Result<IdentidadDelEquipo, ErrorCl
 pub fn abrir_con_nombre(
     carpeta_datos: &Path,
     nombre: &str,
+    registrada: Option<AlmacenIdentidad>,
 ) -> Result<Option<IdentidadDelEquipo>, ErrorClaves> {
-    sistema::abrir(carpeta_datos, nombre)
+    sistema::abrir(carpeta_datos, nombre, registrada)
 }
 
 /// Como [`abrir_o_crear`], con otro nombre de clave en Windows. **Solo para las pruebas**,
@@ -92,10 +102,20 @@ pub fn abrir_o_crear_con_nombre(
     carpeta_datos: &Path,
     nombre: &str,
 ) -> Result<IdentidadDelEquipo, ErrorClaves> {
-    if let Some(i) = sistema::abrir(carpeta_datos, nombre)? {
+    if let Some(i) = sistema::abrir(carpeta_datos, nombre, None)? {
         return Ok(i);
     }
-    sistema::crear(carpeta_datos, nombre)
+    match sistema::crear(carpeta_datos, nombre) {
+        // Otro la creó entre abrir y crear: se usa esa, no se pisa.
+        Err(ErrorClaves::YaExiste(_)) => sistema::abrir(carpeta_datos, nombre, None)?
+            .ok_or_else(|| ErrorClaves::NoExiste(nombre.to_string())),
+        #[cfg(target_os = "macos")]
+        Err(ErrorClaves::Mac(crate::claves::macos::ErrorMac::YaExiste(_))) => {
+            sistema::abrir(carpeta_datos, nombre, None)?
+                .ok_or_else(|| ErrorClaves::NoExiste(nombre.to_string()))
+        }
+        otro => otro,
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -164,9 +184,22 @@ mod sistema {
     pub(super) fn abrir(
         _carpeta: &Path,
         nombre: &str,
+        registrada: Option<AlmacenIdentidad>,
     ) -> Result<Option<IdentidadDelEquipo>, ErrorClaves> {
-        // Primero el TPM. Sin TPM, abrir su proveedor falla: entonces se mira el almacén
-        // del sistema. Con TPM, cualquier otro error se devuelve tal cual.
+        // Registrada: solo donde se registró (HU-1.54).
+        if let Some(r) = registrada {
+            let almacen = match r {
+                AlmacenIdentidad::Hardware => Almacen::Tpm,
+                AlmacenIdentidad::Sistema => Almacen::Sistema,
+            };
+            return match ClaveGuardada::abrir(almacen, nombre) {
+                Ok(c) => envolver(c).map(Some),
+                Err(ErrorClaves::NoExiste(_)) => Ok(None),
+                Err(e) => Err(e),
+            };
+        }
+        // Sin registrar: primero el TPM. Sin TPM, abrir su proveedor falla: entonces se mira
+        // el almacén del sistema. Con TPM, cualquier otro error se devuelve tal cual.
         match ClaveGuardada::abrir(Almacen::Tpm, nombre) {
             Ok(c) => return envolver(c).map(Some),
             Err(ErrorClaves::NoExiste(_)) => {}
@@ -230,7 +263,12 @@ mod sistema {
     pub(super) fn abrir(
         carpeta: &Path,
         _nombre: &str,
+        registrada: Option<AlmacenIdentidad>,
     ) -> Result<Option<IdentidadDelEquipo>, ErrorClaves> {
+        // En el Mac la identidad solo vive en el Secure Enclave (D-72).
+        if registrada == Some(AlmacenIdentidad::Sistema) {
+            return Ok(None);
+        }
         match ClaveEnclave::abrir(&carpeta.join(ARCHIVO_MAC)) {
             Ok(c) => Ok(Some(envolver(c))),
             Err(ErrorClaves::NoExiste(_)) => Ok(None),
@@ -265,6 +303,7 @@ mod sistema {
     pub(super) fn abrir(
         _carpeta: &Path,
         _nombre: &str,
+        _registrada: Option<atmosphere_core::equipo::AlmacenIdentidad>,
     ) -> Result<Option<IdentidadDelEquipo>, ErrorClaves> {
         Ok(None)
     }
@@ -314,7 +353,7 @@ mod tests {
     #[test]
     fn sin_chip_conocido_no_se_crea_nada() {
         let dir = std::env::temp_dir();
-        assert!(abrir(&dir).unwrap().is_none());
+        assert!(abrir(&dir, None).unwrap().is_none());
         assert!(matches!(
             abrir_o_crear(&dir),
             Err(ErrorClaves::NoCompatible(_))

@@ -148,7 +148,7 @@ fn fase1_set_a_recorrido_completo() {
     assert!(datos.join("device.sqlite").exists());
     r.ok("device.sqlite creada en la carpeta de datos");
     assert_eq!(n.ajustes().identidad, None);
-    assert!(abrir_con_nombre(&datos, &clave).unwrap().is_none());
+    assert!(abrir_con_nombre(&datos, &clave, None).unwrap().is_none());
     r.ok("todavía no hay identidad ni clave en el chip");
     assert!(n.avisos().iter().all(|a| a.id != "error"));
     r.ok("ningún aviso de error en la franja");
@@ -179,7 +179,7 @@ fn fase1_set_a_recorrido_completo() {
         let e = n.crear_identidad(malo).unwrap_err();
         r.ok(&format!("nombre {por_que}: rechazado («{e}»)"));
     }
-    assert!(abrir_con_nombre(&datos, &clave).unwrap().is_none());
+    assert!(abrir_con_nombre(&datos, &clave, None).unwrap().is_none());
     r.ok("el chip sigue sin clave: no se creó nada");
 
     // 4 ─────────────────────────────────────────────────────────────────────────────────
@@ -211,7 +211,7 @@ fn fase1_set_a_recorrido_completo() {
 
     // 5 ─────────────────────────────────────────────────────────────────────────────────
     r.paso("La clave del chip es la guardada y firma con s bajo (P-13)");
-    let chip = abrir_con_nombre(&datos, &clave)
+    let chip = abrir_con_nombre(&datos, &clave, None)
         .unwrap()
         .expect("la clave debe existir en el chip");
     let publica = chip.publica();
@@ -400,7 +400,7 @@ fn fase1_set_a_recorrido_completo() {
     // 14 ────────────────────────────────────────────────────────────────────────────────
     r.paso("Se borra la clave del chip: la app lo detecta al arrancar");
     borrar_clave(&datos, &clave);
-    assert!(abrir_con_nombre(&datos, &clave).unwrap().is_none());
+    assert!(abrir_con_nombre(&datos, &clave, None).unwrap().is_none());
     r.ok("clave de prueba borrada del chip");
     let n = Nucleo::arrancar_en(&datos, &clave);
     let e = n.error().expect("debe avisar de que falta la clave");

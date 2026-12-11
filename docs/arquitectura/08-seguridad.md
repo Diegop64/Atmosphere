@@ -203,7 +203,8 @@ Toda ruta y todo nombre recibidos se validan **en quien los recibe**, sea anfitr
 
 La interfaz de Tauri muestra nombres y textos que vienen de otros equipos, así que se trata como no confiable:
 
-- Política de contenido estricta, sin código en línea ni contenido remoto; navegación y ventanas nuevas bloqueadas.
+- Política de contenido estricta, sin código en línea ni contenido remoto; navegación y ventanas nuevas bloqueadas **en el núcleo**: la ventana se crea desde Rust con `on_navigation` (solo las páginas propias de la app) y `on_new_window` (siempre denegado) (HU-1.54). `withGlobalTauri` sigue activo porque la interfaz no tiene empaquetador; no amplía nada, porque la política de contenido solo deja ejecutar los scripts de la app.
+- Los programas del sistema se lanzan con su ruta completa, sacada de la API de Windows, nunca por el `PATH` ni con variables de entorno (HU-1.54).
 - La interfaz no tiene acceso directo al disco ni a la consola: llama al núcleo con identificadores (`space_id`, `file_id`), nunca con rutas.
 - Las acciones delicadas las autoriza el **núcleo** con la clave de administración (9.2), no un diálogo de la interfaz. Aunque la interfaz fuera manipulada, no podría saltárselo.
 - Los nombres de archivo se muestran siempre como texto, nunca como HTML.

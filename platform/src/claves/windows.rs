@@ -24,7 +24,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 use windows_sys::core::{HRESULT, PCWSTR};
-use windows_sys::Win32::Foundation::{NTE_BAD_KEYSET, NTSTATUS};
+use windows_sys::Win32::Foundation::{NTE_BAD_KEYSET, NTE_EXISTS, NTSTATUS};
 use windows_sys::Win32::Security::Cryptography::{
     BCryptCloseAlgorithmProvider, BCryptDestroyKey, BCryptExportKey, BCryptFinalizeKeyPair,
     BCryptGenerateKeyPair, BCryptHash, BCryptImportKeyPair, BCryptOpenAlgorithmProvider,
@@ -35,9 +35,8 @@ use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_PAD_PKCS1, BCRYPT_PAD_PSS, BCRYPT_PKCS1_PADDING_INFO, BCRYPT_PSS_PADDING_INFO,
     BCRYPT_RSAPUBLIC_BLOB, BCRYPT_RSA_ALGORITHM, BCRYPT_SHA256_ALGORITHM, MS_KEY_STORAGE_PROVIDER,
     MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_ECDSA_P256_ALGORITHM, NCRYPT_EXPORT_POLICY_PROPERTY,
-    NCRYPT_IMPL_HARDWARE_FLAG, NCRYPT_IMPL_TYPE_PROPERTY, NCRYPT_KEY_HANDLE,
-    NCRYPT_OVERWRITE_KEY_FLAG, NCRYPT_PERSIST_FLAG, NCRYPT_PKCS8_PRIVATE_KEY_BLOB,
-    NCRYPT_PROV_HANDLE, NCRYPT_SILENT_FLAG,
+    NCRYPT_IMPL_HARDWARE_FLAG, NCRYPT_IMPL_TYPE_PROPERTY, NCRYPT_KEY_HANDLE, NCRYPT_PERSIST_FLAG,
+    NCRYPT_PKCS8_PRIVATE_KEY_BLOB, NCRYPT_PROV_HANDLE, NCRYPT_SILENT_FLAG,
 };
 use windows_sys::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO};
 
@@ -225,22 +224,28 @@ pub struct ClaveGuardada {
 }
 
 impl ClaveGuardada {
-    /// Crea (o sustituye) la clave `nombre`, no exportable.
+    /// Crea la clave `nombre`, no exportable. **Nunca sustituye una que ya exista**: en ese
+    /// caso da [`ErrorClaves::YaExiste`] y la que había sigue intacta (HU-1.54; en la fase 0
+    /// se creaba con `NCRYPT_OVERWRITE_KEY_FLAG`).
     pub fn crear(almacen: Almacen, nombre: &str) -> Result<Self, ErrorClaves> {
         let prov = Proveedor::abrir(almacen)?;
         let n = ancho(nombre);
         let mut h: NCRYPT_KEY_HANDLE = 0;
         // SEGURIDAD: `h` es local; el nombre es UTF-16 terminado en cero y vive hasta el final.
-        hr("crear la clave", unsafe {
+        let r = unsafe {
             NCryptCreatePersistedKey(
                 prov.0,
                 &mut h,
                 NCRYPT_ECDSA_P256_ALGORITHM,
                 n.as_ptr(),
                 0,
-                NCRYPT_OVERWRITE_KEY_FLAG,
+                0,
             )
-        })?;
+        };
+        if r == NTE_EXISTS {
+            return Err(ErrorClaves::YaExiste(nombre.to_string()));
+        }
+        hr("crear la clave", r)?;
         // A partir de aquí, `clave` libera el manejador si algo falla.
         let clave = ClaveGuardada {
             h,
@@ -370,7 +375,8 @@ impl ClaveGuardada {
             let resultado = match exportar_ncrypt(self.h, tipo, "exportar la clave privada") {
                 Ok(mut datos) => {
                     let n = datos.len();
-                    datos.iter_mut().for_each(|b| *b = 0);
+                    // `zeroize` no deja que el compilador quite la puesta a cero (HU-1.54).
+                    zeroize::Zeroize::zeroize(&mut datos);
                     Ok(n)
                 }
                 Err(e) => Err(e.codigo().unwrap_or(-1)),

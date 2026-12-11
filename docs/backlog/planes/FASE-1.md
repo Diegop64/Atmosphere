@@ -88,7 +88,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | en curso |
+| **Avance** | Código hecho el 2026-12-11 (historia en revisión); falta comprobarlo en el PC |
 | **Historias** | [HU-1.54](../historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M) — 2 puntos |
 | **Necesita de vosotros** | El PC con Windows y BitLocker/TPM para comprobar la apertura de configuración e identidad |
 | **Cargar** | La historia · `arquitectura\` secciones 9.2, 9.6, 9.8 · `INTERFAZ.md`, solo las fichas V-01, V-11, V-13 |
@@ -101,7 +102,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 1. Cada casilla de "Cómo se comprueba en la app" de `HU-1.54`, hecha en el PC.
 2. `.\pruebas` en verde, con los tests nuevos de funcionamiento y seguridad (`D-57`).
-3. `python scripts\comprobar_referencias.py` sin fallos.
+3. `.\pruebas -Modo Completas -Fase 1 -Set a2` en verde y **sin pasos saltados**: la batería `app\tests\fase1_set_a2.rs` (`D-74`), en `--release`, con el TPM, Defender y un `powershell.exe` falso de verdad. Y la del set A (`-Set a`), que tiene que seguir en verde.
+4. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 

@@ -16,7 +16,8 @@ use crate::identidad::{self, FirmanteIdentidad, TAM_PUBLICA};
 
 /// Nombre de la base de este equipo dentro de la carpeta de datos.
 pub const ARCHIVO_DEVICE: &str = "device.sqlite";
-/// Variable de entorno que cambia la carpeta de datos (para las pruebas).
+/// Variable de entorno que cambia la carpeta de datos. Solo en depuración y pruebas
+/// ([`ACEPTA_VARIABLE_CARPETA`]).
 pub const VARIABLE_CARPETA: &str = "ATMOSPHERE_DATOS";
 /// Longitud máxima del nombre del equipo, en caracteres.
 pub const MAX_NOMBRE: usize = 64;
@@ -229,31 +230,46 @@ impl Ventana {
     }
 }
 
-/// Carpeta de datos de la app (ARQ 6.1): `%LOCALAPPDATA%\Atmosphere` en Windows,
-/// `~/Library/Application Support/Atmosphere` en macOS. La variable `ATMOSPHERE_DATOS` la
-/// sustituye (pruebas).
-pub fn carpeta_de_datos() -> Result<PathBuf, ErrorEquipo> {
-    if let Some(p) = std::env::var_os(VARIABLE_CARPETA).filter(|p| !p.is_empty()) {
-        return Ok(PathBuf::from(p));
-    }
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .filter(|p| !p.is_empty())
-            .ok_or(ErrorEquipo::SinCarpetaDeDatos("LOCALAPPDATA"))?;
-        Ok(PathBuf::from(base).join("Atmosphere"))
-    }
-    #[cfg(not(windows))]
-    {
-        let home = std::env::var_os("HOME")
-            .filter(|p| !p.is_empty())
-            .ok_or(ErrorEquipo::SinCarpetaDeDatos("HOME"))?;
-        let home = PathBuf::from(home);
-        if cfg!(target_os = "macos") {
-            Ok(home.join("Library/Application Support/Atmosphere"))
-        } else {
-            Ok(home.join(".local/share/Atmosphere"))
+/// Si este ejecutable hace caso de `ATMOSPHERE_DATOS`: solo las compilaciones de depuración y
+/// de pruebas (HU-1.54). El de producción (`--release`) usa siempre la carpeta del sistema.
+pub const ACEPTA_VARIABLE_CARPETA: bool = cfg!(debug_assertions);
+
+/// Carpeta de datos de la app (ARQ 6.1), leyendo el entorno del proceso. Ver
+/// [`carpeta_de_datos_con`].
+pub fn carpeta_de_datos(base_del_sistema: Option<&Path>) -> Result<PathBuf, ErrorEquipo> {
+    carpeta_de_datos_con(base_del_sistema, |v| std::env::var_os(v))
+}
+
+/// Carpeta de datos de la app (ARQ 6.1): `<base>\Atmosphere`, donde `base` es la carpeta
+/// local de aplicaciones que da el sistema (en Windows, `atmosphere_platform::sistema`, por la
+/// API y no por `%LOCALAPPDATA%`). Sin ella, se recurre al entorno: `%LOCALAPPDATA%` en
+/// Windows, `~/Library/Application Support` en macOS, `~/.local/share` en los demás.
+///
+/// `ATMOSPHERE_DATOS` la sustituye **solo en depuración y pruebas**
+/// ([`ACEPTA_VARIABLE_CARPETA`], HU-1.54). `entorno` lee las variables; se pasa para poder
+/// probarlo sin tocar el entorno del proceso.
+pub fn carpeta_de_datos_con(
+    base_del_sistema: Option<&Path>,
+    entorno: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<PathBuf, ErrorEquipo> {
+    let leer = |v: &str| entorno(v).filter(|p| !p.is_empty());
+    if ACEPTA_VARIABLE_CARPETA {
+        if let Some(p) = leer(VARIABLE_CARPETA) {
+            return Ok(PathBuf::from(p));
         }
+    }
+    if let Some(base) = base_del_sistema {
+        return Ok(base.join("Atmosphere"));
+    }
+    if cfg!(windows) {
+        let base = leer("LOCALAPPDATA").ok_or(ErrorEquipo::SinCarpetaDeDatos("LOCALAPPDATA"))?;
+        return Ok(PathBuf::from(base).join("Atmosphere"));
+    }
+    let home = PathBuf::from(leer("HOME").ok_or(ErrorEquipo::SinCarpetaDeDatos("HOME"))?);
+    if cfg!(target_os = "macos") {
+        Ok(home.join("Library/Application Support/Atmosphere"))
+    } else {
+        Ok(home.join(".local/share/Atmosphere"))
     }
 }
 
@@ -589,6 +605,30 @@ mod tests {
             assert_eq!(Paso::de_nombre(p.nombre()), Some(p));
         }
         assert_eq!(Paso::de_nombre("otro"), None);
+    }
+
+    /// Cubre: HU-1.54 (`ATMOSPHERE_DATOS` solo fuera de producción). En los tests
+    /// (depuración) se acepta; la batería del set A2, que se compila en `--release`,
+    /// comprueba lo contrario.
+    #[test]
+    fn la_variable_de_la_carpeta_solo_vale_en_depuracion() {
+        let base = std::path::Path::new("/base/del/sistema");
+        let entorno = |v: &str| (v == VARIABLE_CARPETA).then(|| "/otra/carpeta".into());
+        let c = carpeta_de_datos_con(Some(base), entorno).unwrap();
+        if ACEPTA_VARIABLE_CARPETA {
+            assert_eq!(c, PathBuf::from("/otra/carpeta"));
+        } else {
+            assert_eq!(c, base.join("Atmosphere"));
+        }
+        // Sin la variable, siempre la del sistema.
+        let c = carpeta_de_datos_con(Some(base), |_| None).unwrap();
+        assert_eq!(c, base.join("Atmosphere"));
+        // Una variable vacía no cuenta.
+        let c = carpeta_de_datos_con(Some(base), |v: &str| {
+            (v == VARIABLE_CARPETA).then(|| "".into())
+        })
+        .unwrap();
+        assert_eq!(c, base.join("Atmosphere"));
     }
 
     #[test]

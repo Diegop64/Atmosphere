@@ -64,6 +64,9 @@ impl Almacen {
 pub enum ErrorClaves {
     /// La clave pedida no existe.
     NoExiste(String),
+    /// Ya hay una clave con ese nombre y no se sustituye (HU-1.54; en macOS, el equivalente
+    /// es `ErrorMac::YaExiste`).
+    YaExiste(String),
     /// Una llamada a Windows falló con este código (HRESULT o NTSTATUS).
     Windows {
         /// Qué se estaba haciendo.
@@ -97,6 +100,7 @@ impl fmt::Display for ErrorClaves {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ErrorClaves::NoExiste(n) => write!(f, "la clave «{n}» no existe"),
+            ErrorClaves::YaExiste(n) => write!(f, "ya hay una clave «{n}» y no se sustituye"),
             ErrorClaves::Windows { que, codigo } => write!(
                 f,
                 "{que}: código 0x{:08X} ({})",

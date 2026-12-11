@@ -25,7 +25,7 @@ flowchart LR
     subgraph S1["Fase 1 · sets"]
         direction TB
         S1A["✅ A · La ventana y el equipo"]:::hecho
-        S1A2["⏳ A2 · Endurecimiento del arranque, claves y procesos"]:::pend
+        S1A2["🔄 A2 · Endurecimiento del arranque, claves y procesos"]:::curso
         S1B["⏳ B · Crear y explorar una carpeta compartida"]:::pend
         S1C["⏳ C · Indexar y ver los detalles"]:::pend
         S1D["⏳ D · Análisis al compartir y reglas"]:::pend
@@ -69,7 +69,7 @@ flowchart LR
 | Set | Estado | Tareas | Necesita |
 |---|---|---|---|
 | **A** · La ventana y el equipo | ✅ hecho |  | — |
-| **A2** · Endurecimiento del arranque, claves y procesos | ⏳ pendiente |  | El PC con Windows y BitLocker/TPM para comprobar la apertura de configuración e identidad |
+| **A2** · Endurecimiento del arranque, claves y procesos | 🔄 en curso |  | El PC con Windows y BitLocker/TPM para comprobar la apertura de configuración e identidad |
 | **B** · Crear y explorar una carpeta compartida | ⏳ pendiente |  | Un disco NTFS con una carpeta de prueba |
 | **C** · Indexar y ver los detalles | ⏳ pendiente |  | Opcional: una carpeta grande real (10-20 GB) para la indexación |
 | **D** · Análisis al compartir y reglas | ⏳ pendiente |  | Microsoft Defender activo (TT-0.09) |

@@ -18,6 +18,7 @@ atmosphere-core.workspace = true
 # D-56: llamadas directas a Windows (vigilancia de carpetas y diario USN).
 # Ya estaba en Cargo.lock a través de Tauri; no entra ningún paquete nuevo.
 [target.'cfg(windows)'.dependencies]
+zeroize = "1.9"                         # set A2: borrar de verdad lo que nunca debió salir del chip
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -37,6 +38,7 @@ windows = { version = "0.62", features = [
     "Storage_Streams",
     "Win32_Foundation",                 # set A de la fase 1: PROPERTYKEY
     "Win32_System_Com",                 # set A de la fase 1: COM para leer propiedades del shell
+    "Win32_System_SystemInformation",   # set A2: GetSystemWindowsDirectoryW
     "Win32_UI_Shell",                   # set A de la fase 1: BitLocker sin administrador (IShellItem2)
     "Win32_UI_Shell_PropertiesSystem",  # set A de la fase 1: System.Volume.BitLockerProtection
 ] }

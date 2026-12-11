@@ -11,11 +11,27 @@
 
 pub mod nucleo;
 
+pub mod navegacion;
+
 use atmosphere_core::equipo::Ventana;
 use nucleo::{Ajustes, Aviso, InfoIdentidad, InfoVolumen, Inicio, Nucleo, Resultado};
-use tauri::{Manager, State};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
 
 // ── Comandos: cada uno llama a un método de `Nucleo` y nada más ─────────────────────────
+//
+// Los que pueden tardar (el chip, el disco, el estado del volumen) van en un hilo aparte con
+// `spawn_blocking`, para no frenar el resto de la app (HU-1.54).
+
+/// Ejecuta `f` con el núcleo en un hilo del grupo de tareas bloqueantes.
+async fn en_segundo_plano<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&Nucleo) -> T + Send + 'static,
+) -> Resultado<T> {
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<Nucleo>()))
+        .await
+        .map_err(|e| format!("La tarea se interrumpió: {e}"))
+}
 
 /// Estado al abrir: en qué paso está el asistente.
 #[tauri::command]
@@ -29,10 +45,11 @@ fn poner_paso(n: State<'_, Nucleo>, paso: String) -> Resultado<&'static str> {
     n.poner_paso(&paso)
 }
 
-/// V-11-E03. Asíncrono: crear la clave en el TPM tarda y la ventana no debe congelarse.
+/// V-11-E03. Crear la clave en el TPM tarda: en segundo plano y, dentro de `Nucleo`, de una
+/// en una.
 #[tauri::command]
-async fn crear_identidad(n: State<'_, Nucleo>, nombre: String) -> Resultado<InfoIdentidad> {
-    n.crear_identidad(&nombre)
+async fn crear_identidad(app: AppHandle, nombre: String) -> Resultado<InfoIdentidad> {
+    en_segundo_plano(app, move |n| n.crear_identidad(&nombre)).await?
 }
 
 /// V-11-E04.
@@ -43,14 +60,14 @@ fn elegir_modo(n: State<'_, Nucleo>, modo: String) -> Resultado<()> {
 
 /// V-11-E05.
 #[tauri::command]
-async fn volumenes(n: State<'_, Nucleo>) -> Resultado<Vec<InfoVolumen>> {
-    Ok(n.volumenes())
+async fn volumenes(app: AppHandle) -> Resultado<Vec<InfoVolumen>> {
+    en_segundo_plano(app, Nucleo::volumenes).await
 }
 
 /// V-13.
 #[tauri::command]
-async fn ajustes(n: State<'_, Nucleo>) -> Resultado<Ajustes> {
-    Ok(n.ajustes())
+async fn ajustes(app: AppHandle) -> Resultado<Ajustes> {
+    en_segundo_plano(app, Nucleo::ajustes).await
 }
 
 /// V-13-E08.
@@ -61,8 +78,8 @@ fn cambiar_nombre(n: State<'_, Nucleo>, nombre: String) -> Resultado<String> {
 
 /// V-15-E04.
 #[tauri::command]
-async fn avisos(n: State<'_, Nucleo>) -> Resultado<Vec<Aviso>> {
-    Ok(n.avisos())
+async fn avisos(app: AppHandle) -> Resultado<Vec<Aviso>> {
+    en_segundo_plano(app, Nucleo::avisos).await
 }
 
 /// A-10: «Recordármelo más tarde».
@@ -71,29 +88,30 @@ fn posponer_aviso(n: State<'_, Nucleo>, id: String) {
     n.posponer_aviso(&id);
 }
 
-/// A-10: «Cómo activarlo». Abre el panel de BitLocker de Windows (o, en las ediciones Home,
-/// el cifrado de dispositivo de Configuración). Sin abrir páginas web desde la ventana
-/// (ARQ 9.8).
+/// A-10: «Cómo activarlo». Abre el panel de BitLocker de Windows o, en las ediciones Home, el
+/// cifrado de dispositivo de Configuración. Los programas se lanzan con su ruta completa en
+/// la carpeta de Windows, que se pide a la API: un `control.exe` en la carpeta de trabajo o
+/// en el `PATH` no se ejecuta (HU-1.54). Sin abrir páginas web desde la ventana (ARQ 9.8).
 #[tauri::command]
 fn ayuda_cifrado() -> Resultado<()> {
-    #[cfg(windows)]
-    {
-        use std::process::Command;
-        let panel = Command::new("control.exe")
+    use atmosphere_platform::sistema::{programa_de_windows, CONTROL, EXPLORADOR};
+    use std::process::Command;
+    let lanzado = programa_de_windows(CONTROL).is_some_and(|control| {
+        Command::new(control)
             .args(["/name", "Microsoft.BitLockerDriveEncryption"])
-            .spawn();
-        if panel.is_err() {
-            Command::new("explorer.exe")
-                .arg("ms-settings:deviceencryption")
-                .spawn()
-                .map_err(|e| format!("No se pudo abrir la ayuda de BitLocker: {e}"))?;
-        }
-        Ok(())
+            .spawn()
+            .is_ok()
+    });
+    if lanzado {
+        return Ok(());
     }
-    #[cfg(not(windows))]
-    {
-        Err("Esta ayuda solo existe en Windows.".into())
-    }
+    let explorador = programa_de_windows(EXPLORADOR)
+        .ok_or_else(|| "No se encuentra el Explorador de Windows.".to_string())?;
+    Command::new(explorador)
+        .arg("ms-settings:deviceencryption")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("No se pudo abrir la ayuda de BitLocker: {e}"))
 }
 
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
@@ -125,6 +143,25 @@ fn guardar_ventana(ventana: &tauri::Window, n: &Nucleo) {
     });
 }
 
+/// Crea la ventana principal desde su configuración (`tauri.conf.json`, con `create: false`)
+/// y le pone los dos frenos de ARQ 9.8 en el núcleo, no en la página (HU-1.54):
+/// - `on_navigation`: solo se cargan las páginas propias de la app ([`navegacion`]).
+/// - `on_new_window`: no se abre ninguna ventana nueva.
+fn crear_ventana(app: &tauri::App) -> tauri::Result<tauri::WebviewWindow> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or_else(|| tauri::Error::WindowNotFound)?;
+    WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .on_navigation(navegacion::permitida)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()
+}
+
 fn restaurar_ventana(app: &tauri::App) {
     let Some(ventana) = app.get_webview_window("main") else {
         return;
@@ -152,6 +189,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Nucleo::arrancar())
         .setup(|app| {
+            crear_ventana(app)?;
             restaurar_ventana(app);
             Ok(())
         })
