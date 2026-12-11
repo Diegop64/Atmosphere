@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos de la ventana principal. Solo los comandos propios de la app; ningún plugin.",
+  "description": "Permisos de la ventana principal. Solo los comandos propios de la app; ningún permiso de plugins (el selector de carpetas se abre desde Rust, set B).",
   "windows": ["main"],
   "permissions": []
 }

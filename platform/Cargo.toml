@@ -22,6 +22,7 @@ zeroize = "1.9"                         # set A2: borrar de verdad lo que nunca 
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",  # set B de la fase 1: permisos de la carpeta interna
     "Win32_Security_Cryptography",   # set E: claves en el TPM y en el almacén del sistema
     "Win32_Storage_FileSystem",
     "Win32_System_IO",

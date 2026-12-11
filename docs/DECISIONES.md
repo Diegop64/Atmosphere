@@ -1085,6 +1085,27 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 **Revisar si** alguna batería tarda tanto que deja de lanzarse al cerrar el set: entonces, partirla, no recortarla.
 
+### D-75 — Crear una carpeta compartida: una sola revisión, el selector desde el núcleo y sin carpetas del sistema · Decidido (usuario, set B de la fase 1, 2026-12-11)
+
+**Problema.** Al montar HU-1.04 quedaban tres cosas por decidir: cómo se guarda el alta de una carpeta que ya tiene miles de archivos, cómo se elige la carpeta sin que la ventana toque rutas (ARQ 9.8) y si, además de lo que pide A-18, se rechazan las carpetas del sistema.
+
+**Opciones.**
+1. Alta: (a) una revisión por archivo, o (b) una sola revisión para toda la carpeta.
+2. Selector: (a) el plugin oficial de Tauri (`tauri-plugin-dialog`), o (b) el selector de Windows con código propio.
+3. Carpetas del sistema: (a) solo lo de A-18, o (b) rechazar también la de Windows, las de programas y la de datos de programas, y la carpeta de datos de Atmosphere.
+
+**Elegido y por qué.** Decidido por el usuario (2026-12-11), lo recomendado en las tres:
+
+- **1b.** El alta es **una sola revisión** (seq 1) con una operación (`op_id` en `applied_ops`) y una entrada `crear` en el registro. Por debajo entra en lotes de 5.000 elementos, cada uno en su transacción, para que la carpeta se navegue mientras se lee (ESC-09); la intención `alta_inicial` queda abierta hasta el final. Si la app se cierra a mitad, al abrirla el alta continúa donde iba, sin duplicar nada. Miles de revisiones no dirían nada a nadie y harían más lenta el alta y el historial.
+- **2a.** El plugin oficial, **llamado solo desde Rust**: la ventana no recibe ningún permiso de plugins y nunca manda una ruta; recibe el texto de la ruta elegida y las comprobaciones. Trae `rfd` (que en Windows usa el selector del sistema) y `tauri-plugin-fs` (se compila, no se registra).
+- **3b.** También se rechazan, dentro o conteniéndolas, la carpeta de Windows, las de programas (64 y 32 bits), la de datos de programas y la carpeta de datos de Atmosphere, preguntadas a Windows (HU-1.54).
+
+Para probar el rechazo de un disco que no es NTFS, la batería crea un disco virtual FAT32 con `diskpart` (test de administrador).
+
+**Lo que cuesta.** La historia no distingue el orden en que entraron los archivos al compartir. Dos paquetes más en `Cargo.lock`. No se puede compartir la carpeta de usuario entera (contiene la de datos de Atmosphere).
+
+**Revisar si** alguien necesita compartir su carpeta de usuario entera, o si el plugin de Tauri cambia de forma que obligue a darle permisos a la ventana.
+
 ---
 
 ## Índice de decisiones
@@ -1165,3 +1186,4 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-72 | Mac sin Secure Enclave: no compatible por ahora | Decidido (set A de la fase 1) | 12 |
 | D-73 | Aviso de disco sin cifrar en la fase 1, sin administrador | Decidido (set A de la fase 1) | 12 |
 | D-74 | Tests de integración por set: completos, sin atajos y que cuentan lo que hacen | Decidido (usuario) | 12 |
+| D-75 | Crear una carpeta compartida: una revisión, selector desde el núcleo, sin carpetas del sistema | Decidido (usuario, set B de la fase 1) | 12 |

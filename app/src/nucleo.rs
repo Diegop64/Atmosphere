@@ -18,6 +18,10 @@ use atmosphere_platform::claves::identidad::{self as clave_identidad, IdentidadD
 use atmosphere_platform::volumen::{self, Cifrado, EstadoVolumen};
 use serde::Serialize;
 
+mod espacios;
+
+pub use espacios::{Candidatura, Fila, InfoEspacio, Tramo, Vista, MAX_PAGINA, POR_LOTE};
+
 /// Resultado de una operación, con el error como texto para mostrarlo.
 pub type Resultado<T> = Result<T, String>;
 
@@ -163,6 +167,15 @@ pub struct Nucleo {
     cifrado_pospuesto: AtomicBool,
     /// Turno para crear la identidad: dos llamadas a la vez no crean dos claves (HU-1.54).
     creando: Mutex<()>,
+    /// Carpetas compartidas (set B).
+    espacios: espacios::Espacios,
+}
+
+impl Drop for Nucleo {
+    /// Para las lecturas en curso y las espera: al volver a abrir, continúan (set B).
+    fn drop(&mut self) {
+        self.espacios.cerrar();
+    }
 }
 
 impl Nucleo {
@@ -194,8 +207,10 @@ impl Nucleo {
             error_inicio: Mutex::new(error),
             cifrado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
+            espacios: espacios::Espacios::default(),
         };
         n.comprobar_identidad_guardada();
+        n.abrir_espacios();
         n
     }
 
@@ -208,6 +223,7 @@ impl Nucleo {
             error_inicio: Mutex::new(Some(error)),
             cifrado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
+            espacios: espacios::Espacios::default(),
         }
     }
 
@@ -335,10 +351,25 @@ impl Nucleo {
         self.con_equipo(|e| e.elegir_modo(modo).map_err(texto))
     }
 
-    /// V-11-E05 y V-13-E02/E03: estado del volumen del sistema. Las carpetas compartidas
-    /// añadirán sus volúmenes en el set B.
+    /// V-11-E05 y V-13-E02/E03: estado del volumen del sistema y de los discos de las
+    /// carpetas compartidas (set B), sin repetir.
     pub fn volumenes(&self) -> Vec<InfoVolumen> {
-        vec![volumen::estado(&volumen::raiz_del_sistema()).into()]
+        let mut raices = vec![volumen::raiz_del_sistema()];
+        for r in self
+            .con_equipo(|e| e.espacios().map_err(texto))
+            .unwrap_or_default()
+        {
+            if let Ok(v) = atmosphere_platform::carpetas::volumen_de(&r.raiz) {
+                let ya = raices.iter().any(|x| {
+                    x.to_string_lossy()
+                        .eq_ignore_ascii_case(&v.raiz.to_string_lossy())
+                });
+                if !ya {
+                    raices.push(v.raiz);
+                }
+            }
+        }
+        raices.iter().map(|r| volumen::estado(r).into()).collect()
     }
 
     /// V-13: todo lo de Ajustes y estado.
@@ -384,14 +415,29 @@ impl Nucleo {
             });
         }
         if !self.cifrado_pospuesto.load(Ordering::Relaxed) {
-            let v = volumen::estado(&volumen::raiz_del_sistema());
-            if v.cifrado == Cifrado::SinCifrar {
-                // A-10, con el texto de INTERFAZ 6. En la fase 1 aún no hay carpetas
-                // compartidas en otros discos: se comprueba el del sistema.
+            // A-10, con el texto de INTERFAZ 6: el disco del sistema y los de las carpetas
+            // compartidas (set B).
+            let sin_cifrar: Vec<String> = self
+                .volumenes()
+                .into_iter()
+                .filter(|v| v.cifrado == "sin_cifrar")
+                .map(|v| v.raiz)
+                .collect();
+            if !sin_cifrar.is_empty() {
+                let titulo = match sin_cifrar.as_slice() {
+                    [uno] => format!("El disco {uno} no está cifrado."),
+                    [resto @ .., ultimo] => {
+                        format!(
+                            "Los discos {} y {ultimo} no están cifrados.",
+                            resto.join(", ")
+                        )
+                    }
+                    [] => String::new(),
+                };
                 lista.push(Aviso {
                     id: "A-10",
                     nivel: "aviso",
-                    titulo: format!("El disco {} no está cifrado.", v.raiz),
+                    titulo,
                     texto: "Si alguien se lleva el equipo o el disco, podrá leer tus carpetas \
                             compartidas y todo su historial. Activa BitLocker para protegerlo."
                         .into(),

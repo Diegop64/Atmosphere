@@ -22,6 +22,7 @@
 //! Las llamadas directas a Windows usan `windows-sys` y van en módulos aparte con `unsafe`
 //! permitido solo allí (D-56).
 
+pub mod carpetas;
 pub mod claves;
 pub mod defender;
 pub mod enlace;

@@ -9,7 +9,8 @@
 <!--
   Ventana principal (INTERFAZ 2.1, HU-1.01): barra de menús, franja de aviso global, barra
   superior, barra lateral, zona central, panel derecho y barra de estado. El asistente del
-  primer arranque (V-11) se abre encima como ventana modal.
+  primer arranque (V-11) y el de crear carpeta compartida (V-06, set B) se abren encima como
+  ventanas modales.
   ARQ 9.8: todo el texto se pone con textContent; nada de HTML que venga de datos.
 -->
 <body>
@@ -23,11 +24,11 @@
     <!-- Barra superior: navegación, ruta, búsqueda e indicadores (V-01-E08 a E10, V-15-E02) -->
     <header class="superior">
       <div class="nav" aria-label="Navegación">
-        <button type="button" disabled title="Atrás (Alt+←)" aria-label="Atrás">←</button>
-        <button type="button" disabled title="Adelante (Alt+→)" aria-label="Adelante">→</button>
-        <button type="button" disabled title="Subir (Alt+↑)" aria-label="Subir">↑</button>
+        <button type="button" id="nav-atras" disabled title="Atrás (Alt+←)" aria-label="Atrás">←</button>
+        <button type="button" id="nav-adelante" disabled title="Adelante (Alt+→)" aria-label="Adelante">→</button>
+        <button type="button" id="nav-subir" disabled title="Subir (Alt+↑)" aria-label="Subir">↑</button>
       </div>
-      <div id="ruta" class="ruta">Ninguna carpeta abierta</div>
+      <nav id="ruta" class="ruta" aria-label="Ruta">Ninguna carpeta abierta</nav>
       <input id="buscar" class="buscar" type="search" placeholder="Buscar" disabled aria-label="Buscar">
       <div class="indicadores">
         <button type="button" disabled title="Pendientes (próximamente)">Pend —</button>
@@ -42,8 +43,9 @@
       <aside id="lateral" class="lateral" aria-label="Barra lateral">
         <div class="lateral-lista">
           <h2>En este equipo</h2>
-          <p class="vacio-lateral">Todavía no hay carpetas compartidas.</p>
-          <button type="button" class="enlace-lateral" disabled title="Llega en el set B">+ Añadir carpeta…</button>
+          <div id="lista-espacios" class="lista-espacios"></div>
+          <p id="vacio-espacios" class="vacio-lateral">Todavía no hay carpetas compartidas.</p>
+          <button type="button" id="anadir-carpeta" class="enlace-lateral" title="Añadir carpeta compartida (Ctrl+Mayús+O)">+ Añadir carpeta…</button>
 
           <h2>En otros equipos</h2>
           <p class="vacio-lateral">Próximamente</p>
@@ -79,7 +81,7 @@
           <button type="button" role="tab" disabled>Versiones</button>
           <button type="button" role="tab" disabled>Actividad</button>
         </div>
-        <div class="panel-vacio">
+        <div id="panel-contenido" class="panel-vacio">
           <p>No hay nada seleccionado.</p>
           <p class="tenue">Aquí verás los detalles, las versiones y la actividad de lo que selecciones.</p>
         </div>
@@ -105,6 +107,19 @@
       <h1 id="asistente-titulo"></h1>
       <div id="asistente-contenido" class="asistente-contenido"></div>
       <footer id="asistente-botones" class="asistente-botones"></footer>
+    </section>
+  </div>
+
+  <!-- V-06 Crear carpeta compartida (modal sobre la ventana principal) -->
+  <div id="crear" class="asistente sobre-ventana" hidden>
+    <section class="asistente-caja" role="dialog" aria-modal="true" aria-labelledby="crear-titulo">
+      <header class="asistente-cabecera">
+        <span id="crear-paso" class="tenue"></span>
+        <button type="button" id="crear-cerrar" class="cerrar" title="Cancelar" aria-label="Cancelar">✕</button>
+      </header>
+      <h1 id="crear-titulo"></h1>
+      <div id="crear-contenido" class="asistente-contenido"></div>
+      <footer id="crear-botones" class="asistente-botones"></footer>
     </section>
   </div>
 

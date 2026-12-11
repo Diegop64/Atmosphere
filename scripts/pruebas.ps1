@@ -11,6 +11,11 @@
     Completas  Lo mismo y, además, las baterías largas: los archivos
                <módulo>\tests\fase<N>_set_<letra>.rs, con tests marcados #[ignore].
                -Fase y -Set eligen qué baterías; -Filtro, qué tests dentro de ellas.
+
+  -Completas es el atajo: sin nada detrás, todas las baterías; con una lista, solo esas.
+  Cada elemento de la lista es <fase><set> («1a», «1a2», «1b») o solo la fase («0», que
+  son todas las de la fase 0). Separados por comas o espacios; un nombre que no
+  corresponde a ninguna batería para el script antes de empezar.
                Después, las pruebas manuales de esas baterías, si las hay
                (scripts\manuales\<batería>.ps1; por ejemplo, la de Word del set C).
 
@@ -23,6 +28,9 @@
 
 .EXAMPLE
   .\scripts\pruebas.ps1                                  # rápidas
+  .\scripts\pruebas.ps1 -Completas                       # TODO: todas las baterías
+  .\scripts\pruebas.ps1 -Completas 1a,1a2,1b             # las de los sets A, A2 y B de la fase 1
+  .\scripts\pruebas.ps1 -Completas 0                     # todas las de la fase 0
   .\scripts\pruebas.ps1 -Modo Completas                  # TODO: todas las fases
   .\scripts\pruebas.ps1 -Modo Completas -Fase 0          # todo, baterías de la fase 0
   .\scripts\pruebas.ps1 -Modo Completas -Fase 0 -Set c   # todo, batería del set C
@@ -33,7 +41,12 @@
   Si sale "la ejecución de scripts está deshabilitada":
     powershell -ExecutionPolicy Bypass -File .\scripts\pruebas.ps1 [opciones]
 #>
+[CmdletBinding(PositionalBinding = $false)]
 param(
+    # Atajo de -Modo Completas. Detrás, opcionalmente, la lista de baterías (ver arriba).
+    [switch]$Completas,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$Lista = @(),
     [ValidateSet("Rapidas", "Completas")]
     [string]$Modo = "Rapidas",
     # Fase de las baterías largas (0, 1, 2…). Sin indicar: todas.
@@ -237,7 +250,74 @@ function Vaciar-Pruebas {
 }
 Vaciar-Pruebas
 
-$cabecera = "Pruebas de Atmosphere - $fecha - modo: $Modo - fase: $(if ($Fase -ge 0) { $Fase } else { 'todas' }) - set: $(if ($Set) { $Set } else { 'todos' }) - administrador: $admin"
+# ---------------------------------------------------------------------------------------
+# -Completas [lista]: qué baterías.
+# ---------------------------------------------------------------------------------------
+
+# Todas las baterías largas del espacio de trabajo: <módulo>\tests\fase<N>_set_<x>.rs.
+function Todas-Las-Baterias {
+    Get-ChildItem -Path $raiz -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName "Cargo.toml") } |
+        ForEach-Object {
+            $modulo = $_
+            $tests = Join-Path $modulo.FullName "tests"
+            if (Test-Path $tests) {
+                Get-ChildItem -Path $tests -Filter "fase*_set_*.rs" -File | ForEach-Object {
+                    $m = Select-String -Path (Join-Path $modulo.FullName "Cargo.toml") `
+                         -Pattern '^name\s*=\s*"([^"]+)"' | Select-Object -First 1
+                    if ($_.BaseName -match '^fase(\d+)_set_([a-z0-9]+)$') {
+                        [pscustomobject]@{
+                            Paquete = $m.Matches[0].Groups[1].Value
+                            Bateria = $_.BaseName
+                            Fase = $Matches[1]
+                            Set = $Matches[2]
+                        }
+                    }
+                }
+            }
+        } | Sort-Object Bateria
+}
+
+# La lista llega como un solo texto («1a,1a2,1b») desde pruebas.cmd, o como varios si se
+# separa con espacios o se llama al script desde PowerShell: se junta y se vuelve a partir.
+$pedidas = @(($Lista -join " ") -split '[,;\s()]+' | Where-Object { $_ -ne "" } |
+             ForEach-Object { $_.ToLower() })
+if ($pedidas.Count -and -not $Completas -and $Modo -ne "Completas") {
+    Write-Host "No se entiende: $($pedidas -join ' '). Para elegir baterías: -Completas 1a,1a2,1b" -ForegroundColor Red
+    exit 2
+}
+if ($Completas) { $Modo = "Completas" }
+$elegidas = $null
+if ($pedidas.Count) {
+    if ($Fase -ge 0 -or $Set) {
+        Write-Host "Usa la lista de -Completas o -Fase/-Set, no las dos cosas." -ForegroundColor Red
+        exit 2
+    }
+    $todas = @(Todas-Las-Baterias)
+    $elegidas = New-Object System.Collections.Generic.List[object]
+    $malas = @()
+    foreach ($p in $pedidas) {
+        if ($p -notmatch '^(\d+)([a-z]\d*)?$') { $malas += $p; continue }
+        $f = $Matches[1]; $x = $Matches[2]
+        $estas = @($todas | Where-Object { $_.Fase -eq $f -and (-not $x -or $_.Set -eq $x) })
+        if (-not $estas.Count) { $malas += $p; continue }
+        foreach ($b in $estas) {
+            if (-not ($elegidas | Where-Object { $_.Bateria -eq $b.Bateria })) { $elegidas.Add($b) }
+        }
+    }
+    if ($malas.Count) {
+        Write-Host "No hay ninguna batería para: $($malas -join ', ')" -ForegroundColor Red
+        Write-Host "Las que hay: $((@($todas | ForEach-Object { "$($_.Fase)$($_.Set)" })) -join ', ')"
+        exit 2
+    }
+}
+$descripcion = if ($elegidas) {
+    "baterías: " + ((@($elegidas | ForEach-Object { "$($_.Fase)$($_.Set)" })) -join ", ")
+} else {
+    "fase: $(if ($Fase -ge 0) { $Fase } else { 'todas' }) - set: $(if ($Set) { $Set } else { 'todos' })"
+}
+
+$cabecera = "Pruebas de Atmosphere - $fecha - modo: $Modo - $descripcion - administrador: $admin"
 Write-Host $cabecera
 $registro.WriteLine($cabecera)
 
@@ -257,20 +337,13 @@ if (-not $SoloLargas) {
 if ($Modo -eq "Completas") {
     $patron = "fase" + $(if ($Fase -ge 0) { "$Fase" } else { "*" }) + "_set_" +
               $(if ($Set) { $Set.ToLower() } else { "*" }) + ".rs"
-    $baterias = Get-ChildItem -Path $raiz -Directory |
-        Where-Object { Test-Path (Join-Path $_.FullName "Cargo.toml") } |
-        ForEach-Object {
-            $modulo = $_
-            $tests = Join-Path $modulo.FullName "tests"
-            if (Test-Path $tests) {
-                Get-ChildItem -Path $tests -Filter $patron -File | ForEach-Object {
-                    $m = Select-String -Path (Join-Path $modulo.FullName "Cargo.toml") `
-                         -Pattern '^name\s*=\s*"([^"]+)"' | Select-Object -First 1
-                    [pscustomobject]@{ Paquete = $m.Matches[0].Groups[1].Value; Bateria = $_.BaseName }
-                }
-            }
-        } | Sort-Object Bateria
-    if (-not $baterias) {
+    if ($elegidas) {
+        $baterias = @($elegidas | Sort-Object Bateria)
+        $patron = $descripcion
+    } else {
+        $baterias = @(Todas-Las-Baterias | Where-Object { "$($_.Bateria).rs" -like $patron })
+    }
+    if (-not $baterias.Count) {
         Write-Host "`nNo hay baterías largas que cumplan '$patron'." -ForegroundColor Yellow
         Guardar "Baterías largas" "SALTADA" 0 "no hay ninguna que cumpla '$patron'" $null
     }
@@ -375,8 +448,12 @@ if ($Modo -eq "Completas") {
             $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"",
                        "-SoloAdmin", "-Informe", "`"$informeAdmin`"")
             if ($env:ATM_CARPETA_PRUEBAS) { $args2 += @("-Carpeta", "`"$Carpeta`"") }
-            if ($Fase -ge 0) { $args2 += @("-Fase", "$Fase") }
-            if ($Set) { $args2 += @("-Set", $Set) }
+            if ($elegidas) {
+                $args2 += @("-Completas", ((@($elegidas | ForEach-Object { "$($_.Fase)$($_.Set)" })) -join ","))
+            } else {
+                if ($Fase -ge 0) { $args2 += @("-Fase", "$Fase") }
+                if ($Set) { $args2 += @("-Set", $Set) }
+            }
             $t = Get-Date
             try {
                 $p = Start-Process powershell -Verb RunAs -ArgumentList $args2 -Wait -PassThru
@@ -413,6 +490,7 @@ $filtros = @()
 if ($SoloLargas) { $filtros += "solo largas" }
 if ($Fase -ge 0) { $filtros += "fase $Fase" }
 if ($Set) { $filtros += "set $Set" }
+if ($elegidas) { $filtros += $descripcion }
 if ($Filtro) { $filtros += "filtro '$Filtro'" }
 if ($filtros.Count) { $texto.Add("OJO: ejecución parcial (" + ($filtros -join ", ") + ")") }
 $texto.Add("")

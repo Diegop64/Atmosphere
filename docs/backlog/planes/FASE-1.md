@@ -46,7 +46,7 @@ Valen las reglas de la fase 0 (`FASE-0.md`, apartado 3): un set por sesión, lo 
 1. **Cada historia entrega sus tests (`D-57`):** de funcionamiento, de seguridad (uno que intente romper cada INV, SEC o H citado, con `Cubre: …`) y, si hace falta, baterías largas `#[ignore]` en `<módulo>\tests\fase1_set_<letra>.rs`, que `.\pruebas -Modo Completas -Fase 1 -Set <letra>` encuentra solo. Un error corregido trae su test.
 2. **Lo que se aprende va a la historia** (apartado "Notas de desarrollo") y, si cambia el diseño, a la arquitectura y a `DECISIONES.md`, avisando al usuario. Las decisiones las toma el usuario.
 3. **Al cerrar cada set:** `estado: hecha` en sus historias, fila **Estado** del set, `python tablero.py` en `docs\backlog`, `python scripts\comprobar_referencias.py` sin fallos y el mensaje del commit en `target\commit-fase1-set-<letra>.txt`. El usuario hace el commit y el push.
-4. **Cada set trae su batería de integración (`D-74`)**, en `<módulo>\tests\fase1_set_<letra>.rs`: recorre las historias del set juntas, por la capa que usa la ventana (`app::nucleo`), con chip, disco y bases de verdad, sin nada simulado. Escribe en la consola cada paso y lo que comprueba, comprueba resultados exactos (también lo que no debe pasar) y deja el equipo como estaba. Si el equipo no puede hacer la prueba, lo dice como `SALTADO`. Se lanza con `.\pruebas -Modo Completas -Fase 1 -Set <letra>` y forma parte de «Cómo verificarlo» de cada set.
+4. **Cada set trae su batería de integración (`D-74`)**, en `<módulo>\tests\fase1_set_<letra>.rs`: recorre las historias del set juntas, por la capa que usa la ventana (`app::nucleo`), con chip, disco y bases de verdad, sin nada simulado. Escribe en la consola cada paso y lo que comprueba, comprueba resultados exactos (también lo que no debe pasar) y deja el equipo como estaba. Si el equipo no puede hacer la prueba, lo dice como `SALTADO`. Se lanza con `.\pruebas -Modo Completas -Fase 1 -Set <letra>` y forma parte de «Cómo verificarlo» de cada set. Para lanzar varias de una vez: `.\pruebas -Completas 1a,1a2,1b` (o `-Completas` solo, todas; `-Completas 1`, todas las de la fase 1).
 5. **El esquema se cambia por migraciones** (`docs\esquema\migraciones\`, MODELO-DATOS sección 10), cada una con su test con datos de la versión anterior.
 
 ## 4. Los sets
@@ -88,8 +88,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | en curso |
-| **Avance** | Código hecho el 2026-12-11 (historia en revisión); falta comprobarlo en el PC |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-11: batería `fase1_set_a2` con los 9 pasos (ninguno saltado), `.\pruebas` 180 de 180 y la batería del set A en verde, en el PC con TPM |
 | **Historias** | [HU-1.54](../historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M) — 2 puntos |
 | **Necesita de vosotros** | El PC con Windows y BitLocker/TPM para comprobar la apertura de configuración e identidad |
 | **Cargar** | La historia · `arquitectura\` secciones 9.2, 9.6, 9.8 · `INTERFAZ.md`, solo las fichas V-01, V-11, V-13 |
@@ -111,7 +111,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-11: `.\pruebas -Completas 1a,1a2,1b`, 206 de 206, con la batería `fase1_set_b` (14 pasos, ninguno saltado: 100.002 archivos navegables en 4,1 s) y el disco FAT32 de administrador, en el PC |
 | **Historias** | [HU-1.04](../historias/F1/HU-1.04.md) Crear una carpeta compartida sobre una carpeta (M) · [HU-1.05](../historias/F1/HU-1.05.md) Explorar el contenido de una carpeta compartida (M) — 4 puntos |
 | **Necesita de vosotros** | Un disco NTFS con una carpeta de prueba |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.5, 6.10 · `INTERFAZ.md`, solo las fichas V-01, V-06 |
@@ -125,7 +126,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. Crear una carpeta compartida deja `space.sqlite` en `<volumen>\.atmosphere\` con el esquema 2 y los parámetros del almacén puestos.
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Completas 1a,1a2,1b` en verde y **sin pasos saltados**: la batería `app\tests\fase1_set_b.rs` (`D-74`), en `--release`, con 100.002 archivos en el disco de las pruebas, el chip de verdad y un cierre de la app a mitad de leer. Y la prueba de administrador `fase1_set_b_admin_disco_fat32` (disco virtual FAT32 con `diskpart`), que el script ofrece lanzar en una ventana elevada. En la misma ejecución, las baterías de los sets A y A2, que tienen que seguir en verde.
+5. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 

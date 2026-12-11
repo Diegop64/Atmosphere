@@ -529,6 +529,70 @@ impl Equipo {
         Ok(())
     }
 
+    // ── Carpetas compartidas de este equipo (`hosted_spaces`) ────────────────
+
+    /// Registra una carpeta compartida recién creada (HU-1.04).
+    pub fn registrar_espacio(&self, e: &EspacioRegistrado) -> Result<(), ErrorEquipo> {
+        self.conn.execute(
+            "INSERT INTO hosted_spaces (space_id, name, volume_id, root_path_last, epoch, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                &e.space_id[..],
+                e.nombre,
+                e.volumen_id,
+                e.raiz.display().to_string(),
+                &e.epoch[..],
+                ahora()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Carpetas compartidas de este equipo, por orden de alta.
+    pub fn espacios(&self) -> Result<Vec<EspacioRegistrado>, ErrorEquipo> {
+        let mut st = self.conn.prepare(
+            "SELECT space_id, name, volume_id, root_path_last, epoch, state
+               FROM hosted_spaces ORDER BY added_at, name",
+        )?;
+        let filas = st.query_map([], |r| {
+            let id: Vec<u8> = r.get(0)?;
+            let epoch: Vec<u8> = r.get(4)?;
+            Ok((
+                id,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                epoch,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for f in filas {
+            let (id, nombre, volumen_id, raiz, epoch, estado) = f?;
+            let (Ok(space_id), Ok(epoch)) = (<[u8; 16]>::try_from(id), <[u8; 16]>::try_from(epoch))
+            else {
+                continue;
+            };
+            out.push(EspacioRegistrado {
+                space_id,
+                nombre,
+                volumen_id,
+                raiz: PathBuf::from(raiz),
+                epoch,
+                estado,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Quita el registro de una carpeta compartida. No toca el disco.
+    pub fn quitar_espacio(&self, space_id: &[u8; 16]) -> Result<bool, ErrorEquipo> {
+        Ok(self.conn.execute(
+            "DELETE FROM hosted_spaces WHERE space_id = ?1",
+            params![&space_id[..]],
+        )? > 0)
+    }
+
     // ── Ventana ──────────────────────────────────────────────────────────────
 
     /// Tamaño de la ventana guardado, si hay uno válido.
@@ -562,6 +626,23 @@ impl Equipo {
         )?;
         Ok(true)
     }
+}
+
+/// Una carpeta compartida de este equipo (`hosted_spaces`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EspacioRegistrado {
+    /// Identificador.
+    pub space_id: [u8; 16],
+    /// Nombre visible.
+    pub nombre: String,
+    /// Identidad del volumen.
+    pub volumen_id: String,
+    /// Última ruta conocida de la raíz.
+    pub raiz: PathBuf,
+    /// Época.
+    pub epoch: [u8; 16],
+    /// `activo`, `no_disponible` o `archivado`.
+    pub estado: String,
 }
 
 /// Firma un mensaje de prueba y lo verifica con la clave pública del propio firmante.

@@ -22,6 +22,10 @@ atmosphere-core.workspace = true
 atmosphere-platform = { path = "../platform" }
 serde = { version = "1.0.229", features = ["derive"] }
 tauri = { version = "2.12.5", features = [] }
+# Set B de la fase 1: el selector de carpetas nativo (V-06-E01). Plugin oficial de Tauri;
+# se usa solo desde Rust (la ventana no tiene permiso para abrir diálogos). Trae rfd, que
+# en Windows llama al selector de Windows (IFileOpenDialog).
+tauri-plugin-dialog = "2.8.4"
 
 [dev-dependencies]
 serde_json = "1"   # batería del set A2: leer tauri.conf.json

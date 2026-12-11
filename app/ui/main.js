@@ -1,5 +1,6 @@
-// Atmosphere · ventana principal (HU-1.01), asistente del primer arranque (HU-1.02) y
-// Ajustes y estado (HU-1.03). INTERFAZ 2, V-01, V-02, V-11, V-13 y V-15.
+// Atmosphere · ventana principal (HU-1.01), asistente del primer arranque (HU-1.02),
+// Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05).
+// INTERFAZ 2, V-01, V-02, V-06, V-11, V-13 y V-15.
 //
 // ARQ 9.8: todo el texto se pone con textContent (nunca innerHTML) y la ventana solo llama a
 // comandos del núcleo, sin rutas ni acceso al disco.
@@ -110,7 +111,7 @@ function definicionMenus() {
   const marca = (activo) => (activo ? "✓ " : "");
   return [
     ["Archivo", [
-      ["Añadir carpeta compartida…", "Ctrl+Mayús+O"],
+      ["Añadir carpeta compartida…", "Ctrl+Mayús+O", () => abrirCrear()],
       ["Añadir archivos…", "Ctrl+U"],
       ["Nueva carpeta", "Ctrl+Mayús+N"],
       SEP,
@@ -147,7 +148,7 @@ function definicionMenus() {
       SEP,
       ["Ver como estaba…", "Ctrl+Mayús+H"],
       SEP,
-      ["Actualizar", "F5"],
+      ["Actualizar", "F5", () => recargarLista()],
       ["Tamaño del texto ▸", ""],
     ]],
     ["Carpeta", [
@@ -270,6 +271,20 @@ function pintarMenus() {
 
 function atajos(ev) {
   if (!document.getElementById("asistente").hidden) return;
+  if (!document.getElementById("crear").hidden) {
+    if (ev.key === "Escape") cancelarCrear();
+    return;
+  }
+  if (ev.altKey && !ev.ctrlKey && ["ArrowLeft", "ArrowRight", "ArrowUp"].includes(ev.key)) {
+    ev.preventDefault();
+    ({ ArrowLeft: atras, ArrowRight: adelante, ArrowUp: subir })[ev.key]();
+    return;
+  }
+  if (ev.key === "F5") {
+    ev.preventDefault();
+    recargarLista();
+    return;
+  }
   if (ev.key === "Escape") {
     if (menuAbierto) {
       const cabeza = menuAbierto.firstChild;
@@ -290,7 +305,8 @@ function atajos(ev) {
     w: salir,
     1: abrirExplorador,
   };
-  const accion = !ev.shiftKey ? acciones[tecla] : undefined;
+  const conMayus = { o: abrirCrear };
+  const accion = ev.shiftKey ? conMayus[tecla] : acciones[tecla];
   if (accion) {
     ev.preventDefault();
     cerrarMenus();
@@ -343,26 +359,394 @@ function prepararSeparadores() {
 
 function marcarLateral() {
   document.getElementById("ir-ajustes").classList.toggle("activo", ventana.vista === "ajustes");
+  for (const b of document.querySelectorAll("#lista-espacios .espacio")) {
+    b.classList.toggle("activo", ventana.vista === "explorador" && b.title === infoEspacio(exp.espacio)?.ruta);
+  }
 }
 
-/** V-01 sin carpetas compartidas: el estado vacío (HU-1.01). */
-function abrirExplorador() {
+// ── Explorador (V-01, HU-1.05) ─────────────────────────────────────────────
+// La ventana solo conoce identificadores y textos; el núcleo lista por páginas.
+
+const POR_PAGINA = 200;
+const COLUMNAS = [
+  ["nombre", "Nombre", "col-nombre"],
+  ["estado", "Estado", "col-estado"],
+  ["fecha", "Modificado", "col-fecha"],
+  ["tamano", "Tamaño", "col-tamano"],
+];
+
+const exp = {
+  espacios: [],        // InfoEspacio[] (barra lateral)
+  espacio: null,       // id de la carpeta compartida abierta
+  carpeta: "",         // id de la carpeta que se ve ("" = raíz)
+  orden: "nombre",
+  desc: false,
+  vista: null,         // última respuesta de `listar`
+  filas: [],           // filas cargadas (páginas acumuladas)
+  seleccion: null,     // id de la fila seleccionada
+  atras: [],           // [{espacio, carpeta}]
+  adelante: [],
+  cargando: false,
+  sondeo: null,
+};
+
+function infoEspacio(id) {
+  return exp.espacios.find((e) => e.id === id) || null;
+}
+
+/** Texto corto del estado de una carpeta compartida (V-01-E02). */
+function estadoCorto(e) {
+  switch (e.estado) {
+    case "leyendo": return `Leyendo… ${e.leidos.toLocaleString("es-ES")}`;
+    case "listo": return "✓";
+    case "no_disponible": return "No encontrada";
+    default: return "(!) Error";
+  }
+}
+
+async function actualizarEspacios() {
+  try {
+    exp.espacios = await invocar("espacios");
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  const lista = document.getElementById("lista-espacios");
+  lista.replaceChildren(...exp.espacios.map((e) => {
+    const b = el("button", {
+      clase: `enlace-lateral espacio ${e.id === exp.espacio && ventana.vista === "explorador" ? "activo" : ""}`,
+      type: "button",
+      title: e.ruta,
+      on: { click: () => abrirEspacio(e.id) },
+    }, el("span", { clase: "nombre-espacio", texto: e.nombre }), el("span", { clase: `marca-espacio ${e.estado}`, texto: estadoCorto(e) }));
+    return b;
+  }));
+  document.getElementById("vacio-espacios").hidden = exp.espacios.length > 0;
+  const leyendo = exp.espacios.filter((e) => e.estado === "leyendo");
+  document.getElementById("estado-tarea").textContent =
+    leyendo.length ? `Leyendo ${leyendo[0].nombre}… ${leyendo[0].leidos.toLocaleString("es-ES")} elementos` : "";
+  // Mientras se lee alguna carpeta, se vuelve a preguntar cada segundo y la lista abierta
+  // se va llenando (V-01, estado «Leyendo la carpeta»).
+  clearTimeout(exp.sondeo);
+  if (leyendo.length) {
+    exp.sondeo = setTimeout(async () => {
+      await actualizarEspacios();
+      if (ventana.vista === "explorador" && exp.espacio) recargarLista(true);
+    }, 1000);
+  } else if (ventana.vista === "explorador" && exp.espacio && exp.vista && infoEspacio(exp.espacio)) {
+    pintarFranjaCarpeta();
+  }
+}
+
+/** V-01: la zona central. Sin carpetas compartidas, el estado vacío (HU-1.01). */
+async function abrirExplorador() {
   ventana.vista = "explorador";
   marcarLateral();
-  document.getElementById("ruta").textContent = "Ninguna carpeta abierta";
+  await actualizarEspacios();
+  if (exp.espacio && infoEspacio(exp.espacio)) {
+    ir(exp.espacio, exp.carpeta, false);
+    return;
+  }
+  if (exp.espacios.length > 0) {
+    ir(exp.espacios[0].id, "", false);
+    return;
+  }
+  pintarRuta([]);
+  pintarNavegacion();
+  document.getElementById("estado-elementos").textContent = "0 elementos";
+  pintarPanel();
   document.getElementById("central").replaceChildren(
     el("div", { clase: "vacio-central" },
       el("h1", { texto: "Todavía no hay carpetas compartidas" }),
       el("p", {
         clase: "tenue",
-        texto: "Una carpeta compartida guarda el historial de todo lo que cambia dentro. Tus archivos se quedan donde están.",
+        texto: "Todavía no hay ninguna carpeta compartida. Elige una carpeta de este equipo y Atmosphere empezará a guardar sus versiones.",
       }),
-      boton("Crear la primera carpeta compartida…", null, "primario", {
-        disabled: true,
-        title: "Llega en el set B de la fase 1",
-      }),
+      boton("Añadir carpeta compartida…", () => abrirCrear(), "primario"),
     ),
   );
+}
+
+function abrirEspacio(id) {
+  ir(id, "", true);
+}
+
+/** Abre una carpeta (`carpeta` vacía = raíz). `historial`: si cuenta para Atrás. */
+async function ir(espacio, carpeta, historial = true) {
+  if (historial && exp.espacio && (exp.espacio !== espacio || exp.carpeta !== carpeta)) {
+    exp.atras.push({ espacio: exp.espacio, carpeta: exp.carpeta });
+    exp.adelante = [];
+  }
+  ventana.vista = "explorador";
+  marcarLateral();
+  exp.espacio = espacio;
+  exp.carpeta = carpeta;
+  exp.seleccion = null;
+  exp.filas = [];
+  exp.vista = null;
+  await cargarPagina(0);
+  actualizarEspacios();
+}
+
+function atras() {
+  const d = exp.atras.pop();
+  if (!d) return;
+  exp.adelante.push({ espacio: exp.espacio, carpeta: exp.carpeta });
+  ir(d.espacio, d.carpeta, false);
+}
+
+function adelante() {
+  const d = exp.adelante.pop();
+  if (!d) return;
+  exp.atras.push({ espacio: exp.espacio, carpeta: exp.carpeta });
+  ir(d.espacio, d.carpeta, false);
+}
+
+function subir() {
+  if (!exp.vista || exp.vista.camino.length < 2) return;
+  const padre = exp.vista.camino[exp.vista.camino.length - 2];
+  ir(exp.espacio, padre.id);
+}
+
+/** Pide una página. `desde` 0 sustituye; si no, añade al final. */
+async function cargarPagina(desde) {
+  if (!exp.espacio || exp.cargando) return;
+  exp.cargando = true;
+  try {
+    const v = await invocar("listar", {
+      espacio: exp.espacio,
+      carpeta: exp.carpeta,
+      orden: exp.orden,
+      descendente: exp.desc,
+      desde,
+      cuantos: POR_PAGINA,
+    });
+    exp.vista = v;
+    exp.filas = desde === 0 ? v.filas : exp.filas.concat(v.filas);
+    pintarLista();
+  } catch (e) {
+    exp.vista = null;
+    exp.filas = [];
+    pintarError(String(e));
+  } finally {
+    exp.cargando = false;
+  }
+}
+
+/** Vuelve a pedir lo que se ve (mientras se lee la carpeta, o con F5). `quieto`: sin
+ *  perder la posición ni la selección. */
+async function recargarLista(quieto = false) {
+  if (ventana.vista !== "explorador" || !exp.espacio || exp.cargando) return;
+  const scroll = document.querySelector(".lista")?.scrollTop || 0;
+  const cuantos = Math.max(POR_PAGINA, exp.filas.length);
+  exp.cargando = true;
+  try {
+    const v = await invocar("listar", {
+      espacio: exp.espacio, carpeta: exp.carpeta, orden: exp.orden, descendente: exp.desc, desde: 0, cuantos,
+    });
+    exp.vista = v;
+    exp.filas = v.filas;
+    pintarLista();
+    if (quieto) {
+      const l = document.querySelector(".lista");
+      if (l) l.scrollTop = scroll;
+    }
+  } catch (e) {
+    pintarError(String(e));
+  } finally {
+    exp.cargando = false;
+  }
+}
+
+function ordenarPor(col) {
+  if (exp.orden === col) exp.desc = !exp.desc;
+  else {
+    exp.orden = col;
+    exp.desc = col === "fecha" || col === "tamano";
+  }
+  exp.filas = [];
+  cargarPagina(0);
+}
+
+/** Fecha como en el Explorador: «hoy 10:30», «ayer 18:02» o «12/11/2026 9:15». */
+function fecha(ms) {
+  if (ms === null || ms === undefined) return "—";
+  const d = new Date(ms);
+  const hora = d.toLocaleTimeString("es-ES", { hour: "numeric", minute: "2-digit" });
+  const hoy = new Date();
+  const ayer = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 1);
+  if (d.toDateString() === hoy.toDateString()) return `hoy ${hora}`;
+  if (d.toDateString() === ayer.toDateString()) return `ayer ${hora}`;
+  return `${d.toLocaleDateString("es-ES")} ${hora}`;
+}
+
+function pintarRuta(camino) {
+  const ruta = document.getElementById("ruta");
+  if (!camino.length) {
+    ruta.textContent = "Ninguna carpeta abierta";
+    return;
+  }
+  const partes = [];
+  camino.forEach((t, i) => {
+    if (i > 0) partes.push(el("span", { clase: "sep-ruta", texto: "›" }));
+    const ultimo = i === camino.length - 1;
+    partes.push(ultimo
+      ? el("span", { clase: "tramo actual", texto: t.nombre, attrs: { "aria-current": "page" } })
+      : boton(t.nombre, () => ir(exp.espacio, t.id), "tramo"));
+  });
+  ruta.replaceChildren(...partes);
+}
+
+function pintarNavegacion() {
+  document.getElementById("nav-atras").disabled = exp.atras.length === 0;
+  document.getElementById("nav-adelante").disabled = exp.adelante.length === 0;
+  document.getElementById("nav-subir").disabled = !exp.vista || exp.vista.camino.length < 2;
+}
+
+/** V-01-E11: franja de la carpeta compartida abierta. */
+function pintarFranjaCarpeta() {
+  const f = document.getElementById("franja-carpeta");
+  if (!f) return;
+  const e = infoEspacio(exp.espacio);
+  if (!e || e.estado === "listo") {
+    f.hidden = true;
+    return;
+  }
+  f.hidden = false;
+  f.className = `franja-carpeta ${e.estado === "leyendo" ? "" : "aviso"}`;
+  f.textContent = e.estado === "leyendo"
+    ? `Leyendo la carpeta… ${e.leidos.toLocaleString("es-ES")} elementos`
+    : `No se puede leer esta carpeta: ${e.error || "motivo desconocido"}`;
+}
+
+function pintarLista() {
+  const v = exp.vista;
+  pintarRuta(v.camino);
+  pintarNavegacion();
+  document.getElementById("estado-elementos").textContent =
+    `${v.total.toLocaleString("es-ES")} ${v.total === 1 ? "elemento" : "elementos"}`;
+  const cabecera = el("div", { clase: "fila cabecera", attrs: { role: "row" } },
+    ...COLUMNAS.map(([col, titulo, clase]) => {
+      const marca = exp.orden === col ? (exp.desc ? " ▼" : " ▲") : "";
+      return el("button", {
+        clase: `celda ${clase}`,
+        type: "button",
+        texto: titulo + marca,
+        title: `Ordenar por ${titulo.toLowerCase()}`,
+        attrs: { role: "columnheader", "aria-sort": exp.orden === col ? (exp.desc ? "descending" : "ascending") : "none" },
+        on: { click: () => ordenarPor(col) },
+      });
+    }));
+  const cuerpo = el("div", { clase: "lista", attrs: { role: "rowgroup", tabindex: "0" } });
+  if (exp.filas.length === 0) {
+    cuerpo.append(el("p", {
+      clase: "lista-vacia tenue",
+      texto: infoEspacio(exp.espacio)?.estado === "leyendo" && !exp.carpeta
+        ? "Leyendo la carpeta…"
+        : "Esta carpeta está vacía. Arrastra archivos aquí o usa Añadir.",
+    }));
+  }
+  for (const f of exp.filas) {
+    const fila = el("div", {
+      clase: `fila ${f.carpeta ? "es-carpeta" : ""} ${f.id === exp.seleccion ? "seleccionada" : ""}`,
+      attrs: { role: "row", "data-id": f.id, "aria-selected": String(f.id === exp.seleccion) },
+      on: {
+        click: () => seleccionar(f.id),
+        dblclick: () => abrirFila(f),
+      },
+    },
+      el("span", { clase: "celda col-nombre" }, el("span", { clase: "icono-tipo", texto: f.carpeta ? "▸" : "·" }), el("span", { texto: f.nombre })),
+      el("span", { clase: "celda col-estado", texto: f.estado }),
+      el("span", { clase: "celda col-fecha", texto: fecha(f.fecha_ms) }),
+      el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }));
+    cuerpo.append(fila);
+  }
+  if (exp.filas.length < v.total) {
+    cuerpo.append(el("p", { clase: "mas tenue", texto: `Cargando… (${exp.filas.length.toLocaleString("es-ES")} de ${v.total.toLocaleString("es-ES")})` }));
+  }
+  // Páginas al desplazarse (carpetas con miles de elementos).
+  cuerpo.addEventListener("scroll", () => {
+    if (exp.filas.length < exp.vista.total && cuerpo.scrollTop + cuerpo.clientHeight > cuerpo.scrollHeight - 400) {
+      cargarPagina(exp.filas.length);
+    }
+  });
+  cuerpo.addEventListener("keydown", teclaLista);
+  document.getElementById("central").replaceChildren(
+    el("div", { clase: "explorador" },
+      el("div", { clase: "franja-carpeta", attrs: { id: "franja-carpeta" } }),
+      el("div", { clase: "tabla", attrs: { role: "table", "aria-label": "Contenido de la carpeta" } }, cabecera, cuerpo)));
+  pintarFranjaCarpeta();
+  pintarPanel();
+}
+
+function pintarError(texto) {
+  pintarNavegacion();
+  document.getElementById("central").replaceChildren(
+    el("div", { clase: "vacio-central" },
+      el("h1", { texto: "No se puede abrir esta carpeta" }),
+      el("p", { clase: "tenue", texto }),
+      boton("Reintentar", () => recargarLista(), "secundario")));
+}
+
+function seleccionar(id) {
+  exp.seleccion = id;
+  for (const f of document.querySelectorAll(".lista .fila")) {
+    const si = f.dataset.id === id;
+    f.classList.toggle("seleccionada", si);
+    f.setAttribute("aria-selected", String(si));
+    if (si) f.scrollIntoView({ block: "nearest" });
+  }
+  pintarPanel();
+}
+
+function abrirFila(f) {
+  if (f.carpeta) ir(exp.espacio, f.id);
+  // Abrir un archivo con su programa llega con las acciones sobre archivos (set F).
+}
+
+function teclaLista(ev) {
+  const i = exp.filas.findIndex((f) => f.id === exp.seleccion);
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    ev.preventDefault();
+    const j = Math.max(0, Math.min(exp.filas.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
+    if (exp.filas[j]) seleccionar(exp.filas[j].id);
+  } else if (ev.key === "Enter" && i >= 0) {
+    abrirFila(exp.filas[i]);
+  } else if (ev.key === "Backspace") {
+    ev.preventDefault();
+    subir();
+  }
+}
+
+/** V-02: detalles de lo seleccionado o, sin selección, resumen de la carpeta compartida. */
+function pintarPanel() {
+  const p = document.getElementById("panel-contenido");
+  const e = infoEspacio(exp.espacio);
+  const f = exp.filas.find((x) => x.id === exp.seleccion);
+  if (f) {
+    p.replaceChildren(...[
+      el("h2", { clase: "titulo-panel", texto: f.nombre }),
+      linea("Tipo", f.carpeta ? "Carpeta" : "Archivo"),
+      linea("Estado", f.estado),
+      linea("Modificado", fecha(f.fecha_ms)),
+      f.carpeta ? null : linea("Tamaño", tamano(f.tamano))].filter(Boolean));
+    return;
+  }
+  if (e) {
+    p.replaceChildren(...[
+      el("h2", { clase: "titulo-panel", texto: e.nombre }),
+      linea("Carpeta", e.ruta),
+      linea("Archivos", e.archivos.toLocaleString("es-ES")),
+      linea("Carpetas", e.carpetas.toLocaleString("es-ES")),
+      linea("Tamaño", tamano(e.bytes)),
+      e.duracion_ms !== null ? linea("Leída en", `${(e.duracion_ms / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 })} s`) : null,
+      e.omitidos.length ? el("h3", { texto: "No se ha leído" }) : null,
+      ...e.omitidos.map((o) => el("p", { clase: "tenue", texto: o }))].filter(Boolean));
+    return;
+  }
+  p.replaceChildren(
+    el("p", { texto: "No hay nada seleccionado." }),
+    el("p", { clase: "tenue", texto: "Aquí verás los detalles, las versiones y la actividad de lo que selecciones." }));
 }
 
 /** V-13 Ajustes y estado (HU-1.03). */
@@ -777,7 +1161,10 @@ function pasoListo() {
   pantallaAsistente("listo", "Listo", [
     el("p", { texto: "Añade tu primera carpeta compartida." }),
   ], [
-    boton("Añadir carpeta compartida…", null, "secundario", { disabled: true, title: "Llega en el set B de la fase 1" }),
+    boton("Añadir carpeta compartida…", async () => {
+      await irAPaso("terminado");
+      abrirCrear();
+    }, "secundario"),
     boton("Lo haré después", () => irAPaso("terminado"), "primario"),
   ]);
 }
@@ -788,6 +1175,147 @@ function terminarAsistente() {
   abrirExplorador();
   actualizarAvisos();
   actualizarEstado();
+}
+
+// ── Crear carpeta compartida (V-06, HU-1.04) ───────────────────────────────
+// La carpeta la elige el selector de Windows desde el núcleo; aquí solo se ve su texto.
+
+const crear = { paso: 0, candidatura: null, nombre: "" };
+const PASOS_CREAR = ["Elegir carpeta", "Análisis", "Nombre", "Resumen"];
+
+function pantallaCrear(n, contenido, botones) {
+  crear.paso = n;
+  document.getElementById("crear-paso").textContent = `Añadir carpeta compartida · Paso ${n + 1} de 4`;
+  document.getElementById("crear-titulo").textContent = PASOS_CREAR[n];
+  document.getElementById("crear-contenido").replaceChildren(...contenido.filter(Boolean));
+  document.getElementById("crear-botones").replaceChildren(...[
+    boton("Cancelar", cancelarCrear),
+    n > 0 ? boton("Atrás", () => [crearElegir, crearAnalisis, crearNombre][n - 1]()) : null,
+    ...botones].filter(Boolean));
+  const primero = document.querySelector("#crear-contenido input:not(:disabled), #crear-botones .primario:not(:disabled)");
+  if (primero) primero.focus();
+}
+
+function abrirCrear() {
+  crear.candidatura = null;
+  crear.nombre = "";
+  document.getElementById("crear").hidden = false;
+  crearElegir();
+}
+
+async function cancelarCrear() {
+  document.getElementById("crear").hidden = true;
+  try {
+    await invocar("cancelar_carpeta");
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+/** V-06.a: elegir y comprobar (V-06-E01, E02; A-18). */
+function crearElegir() {
+  const c = crear.candidatura;
+  const contenido = [
+    el("p", { texto: "Elige una carpeta de este equipo. Los archivos se quedan donde están: Atmosphere guarda su historial aparte." }),
+    boton(c ? "Elegir otra carpeta…" : "Elegir carpeta…", elegirCarpeta, c ? "secundario" : "primario"),
+  ];
+  if (c) {
+    contenido.push(el("p", { clase: "ruta-elegida", texto: c.ruta }));
+    const lista = el("div", { clase: "comprobaciones" });
+    if (c.se_puede) {
+      lista.append(
+        fila("✓", "marca-bien", "La carpeta existe y se puede leer."),
+        fila("✓", "marca-bien", `Disco ${c.disco} (${c.sistema_archivos})${c.libre !== null ? `, ${tamano(c.libre)} libres` : ""}.`),
+        fila("✓", "marca-bien", "No está dentro de otra carpeta compartida ni contiene ninguna."));
+    } else {
+      lista.append(el("p", { clase: "mensaje-error" }, el("strong", { texto: "Esta carpeta no se puede compartir." })));
+      for (const m of c.motivos) lista.append(fila("✕", "marca-aviso", m));
+    }
+    contenido.push(lista);
+  }
+  pantallaCrear(0, contenido, [
+    boton("Siguiente", () => crearAnalisis(), "primario", { disabled: !c || !c.se_puede }),
+  ]);
+}
+
+async function elegirCarpeta() {
+  try {
+    const c = await invocar("elegir_carpeta");
+    if (c) {
+      crear.candidatura = c;
+      crear.nombre = c.nombre_propuesto;
+    }
+    crearElegir();
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+/** V-06.b: el análisis del contenido llega en el set D. */
+function crearAnalisis() {
+  pantallaCrear(1, [
+    el("p", { clase: "ruta-elegida", texto: crear.candidatura.ruta }),
+    fila("·", "tenue", "El análisis del contenido llega en el set D de la fase 1.",
+      "Inventario, archivos que no conviene compartir, proyectos de código, enlaces, nombres problemáticos y antivirus de Windows."),
+  ], [boton("Siguiente", () => crearNombre(), "primario")]);
+}
+
+/** V-06.c: nombre visible (V-06-E11). */
+function crearNombre() {
+  const entrada = el("input", { type: "text", attrs: { id: "crear-nombre", maxlength: "100", autocomplete: "off" } });
+  entrada.value = crear.nombre;
+  const error = el("p", { clase: "mensaje-error", attrs: { "aria-live": "polite" } });
+  const siguiente = boton("Siguiente", () => {
+    crear.nombre = entrada.value.trim();
+    crearResumen();
+  }, "primario");
+  const validar = () => {
+    const v = entrada.value.trim();
+    const mal = v === "" ? "Escribe un nombre para la carpeta compartida."
+      : [...v].length > 100 ? "El nombre puede tener como mucho 100 caracteres." : "";
+    error.textContent = mal;
+    siguiente.disabled = mal !== "";
+  };
+  entrada.addEventListener("input", validar);
+  entrada.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !siguiente.disabled) siguiente.click(); });
+  pantallaCrear(2, [
+    el("label", { texto: "Nombre de la carpeta compartida", attrs: { for: "crear-nombre" } }),
+    entrada,
+    el("p", { clase: "tenue", texto: "Es el que aparece en la barra lateral y el que verán tus otros equipos." }),
+    error,
+  ], [siguiente]);
+  validar();
+}
+
+/** V-06.d: resumen y crear (V-06-E13, E14). */
+function crearResumen() {
+  const c = crear.candidatura;
+  const sep = c.disco.endsWith(":") ? "\\" : "/";
+  const interna = `${c.disco}${c.disco.endsWith(sep) ? "" : sep}.atmosphere`;
+  const error = el("p", { clase: "mensaje-error", attrs: { "aria-live": "polite" } });
+  const crearBoton = boton("Crear carpeta compartida", async () => {
+    crearBoton.disabled = true;
+    crearBoton.classList.add("cargando");
+    try {
+      const e = await invocar("crear_carpeta_compartida", { nombre: crear.nombre });
+      document.getElementById("crear").hidden = true;
+      exp.atras = [];
+      exp.adelante = [];
+      await actualizarEspacios();
+      ir(e.id, "", false);
+    } catch (e) {
+      error.textContent = String(e);
+      crearBoton.disabled = false;
+      crearBoton.classList.remove("cargando");
+    }
+  }, "primario");
+  pantallaCrear(3, [
+    linea("Carpeta", c.ruta),
+    linea("Nombre", crear.nombre),
+    el("p", { texto: `Los archivos se quedan donde están. Atmosphere guardará su historial en ${interna}.` }),
+    el("p", { clase: "tenue", texto: "Primero leerá la carpeta entera; podrás explorarla mientras tanto." }),
+    error,
+  ], [crearBoton]);
 }
 
 // ── Arranque ───────────────────────────────────────────────────────────────
@@ -805,6 +1333,11 @@ async function arrancar() {
   document.getElementById("pie-estado").addEventListener("click", () => abrirAjustes("estado"));
   document.getElementById("asistente-cerrar").addEventListener("click", salir);
   document.getElementById("dialogo-cerrar").addEventListener("click", cerrarDialogo);
+  document.getElementById("anadir-carpeta").addEventListener("click", () => abrirCrear());
+  document.getElementById("crear-cerrar").addEventListener("click", cancelarCrear);
+  document.getElementById("nav-atras").addEventListener("click", atras);
+  document.getElementById("nav-adelante").addEventListener("click", adelante);
+  document.getElementById("nav-subir").addEventListener("click", subir);
   try {
     const inicio = await invocar("inicio");
     asistente.nombrePropuesto = inicio.nombre_propuesto;

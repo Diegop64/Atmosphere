@@ -1,7 +1,8 @@
 //! Interfaz de la aplicación (Tauri 2).
 //!
 //! Desde el set A de la fase 1, la ventana principal (HU-1.01), el asistente del primer
-//! arranque con la identidad del equipo (HU-1.02) y Ajustes y estado (HU-1.03). La lógica
+//! arranque con la identidad del equipo (HU-1.02) y Ajustes y estado (HU-1.03). Desde el
+//! set B, crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05). La lógica
 //! vive en `atmosphere-core` (datos del equipo) y en `atmosphere-platform` (la clave en el
 //! chip, el cifrado del disco); [`nucleo`] la junta sin depender de Tauri, y este archivo
 //! solo la expone a la ventana con comandos.
@@ -14,7 +15,10 @@ pub mod nucleo;
 pub mod navegacion;
 
 use atmosphere_core::equipo::Ventana;
-use nucleo::{Ajustes, Aviso, InfoIdentidad, InfoVolumen, Inicio, Nucleo, Resultado};
+use nucleo::{
+    Ajustes, Aviso, Candidatura, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
+    Resultado, Vista,
+};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
 
@@ -114,6 +118,69 @@ fn ayuda_cifrado() -> Resultado<()> {
         .map_err(|e| format!("No se pudo abrir la ayuda de BitLocker: {e}"))
 }
 
+// ── Carpetas compartidas (set B) ────────────────────────────────────────────────────────
+
+/// V-06-E01: abre el selector de carpetas de Windows **desde aquí**, no desde la ventana: la
+/// ruta elegida se queda en el núcleo y la ventana solo recibe su texto y las comprobaciones
+/// (ARQ 9.8). `None` si se cierra el selector sin elegir.
+#[tauri::command]
+async fn elegir_carpeta(app: AppHandle) -> Resultado<Option<Candidatura>> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut selector = app
+            .dialog()
+            .file()
+            .set_title("Elige la carpeta que quieres compartir");
+        if let Some(v) = app.get_webview_window("main") {
+            selector = selector.set_parent(&v);
+        }
+        let Some(elegida) = selector.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let ruta = elegida
+            .into_path()
+            .map_err(|e| format!("No se puede usar esa carpeta: {e}"))?;
+        app.state::<Nucleo>().comprobar_carpeta(&ruta).map(Some)
+    })
+    .await
+    .map_err(|e| format!("La tarea se interrumpió: {e}"))?
+}
+
+/// V-06-E15: Cancelar.
+#[tauri::command]
+fn cancelar_carpeta(n: State<'_, Nucleo>) {
+    n.cancelar_carpeta();
+}
+
+/// V-06-E14.
+#[tauri::command]
+async fn crear_carpeta_compartida(app: AppHandle, nombre: String) -> Resultado<InfoEspacio> {
+    en_segundo_plano(app, move |n| n.crear_carpeta_compartida(&nombre)).await?
+}
+
+/// V-01-E01.
+#[tauri::command]
+async fn espacios(app: AppHandle) -> Resultado<Vec<InfoEspacio>> {
+    en_segundo_plano(app, Nucleo::espacios).await
+}
+
+/// V-01-E13.
+#[tauri::command]
+async fn listar(
+    app: AppHandle,
+    espacio: String,
+    carpeta: String,
+    orden: String,
+    descendente: bool,
+    desde: u64,
+    cuantos: u64,
+) -> Resultado<Vista> {
+    en_segundo_plano(app, move |n| {
+        n.listar(&espacio, &carpeta, &orden, descendente, desde, cuantos)
+    })
+    .await?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -187,6 +254,7 @@ fn restaurar_ventana(app: &tauri::App) {
 #[allow(clippy::expect_used)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Nucleo::arrancar())
         .setup(|app| {
             crear_ventana(app)?;
@@ -209,6 +277,11 @@ pub fn run() {
             avisos,
             posponer_aviso,
             ayuda_cifrado,
+            elegir_carpeta,
+            cancelar_carpeta,
+            crear_carpeta_compartida,
+            espacios,
+            listar,
             salir
         ])
         .run(tauri::generate_context!())

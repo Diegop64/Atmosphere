@@ -32,6 +32,11 @@ pub fn carpeta_de_programas() -> Option<PathBuf> {
     so::carpeta_de_programas()
 }
 
+/// Carpeta de programas de 32 bits (normalmente `C:\Program Files (x86)`), según la API.
+pub fn carpeta_de_programas_x86() -> Option<PathBuf> {
+    so::carpeta_de_programas_x86()
+}
+
 /// Carpeta de datos de programas para todos los usuarios (normalmente `C:\ProgramData`),
 /// según la API, no según `%ProgramData%`.
 pub fn carpeta_de_datos_de_programas() -> Option<PathBuf> {
@@ -71,8 +76,8 @@ mod so {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
     use windows::Win32::UI::Shell::{
-        FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_ProgramFiles, SHGetKnownFolderPath,
-        KF_FLAG_DEFAULT,
+        FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_ProgramFiles,
+        FOLDERID_ProgramFilesX86, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
     };
 
     pub(super) fn carpeta_de_windows() -> Option<PathBuf> {
@@ -89,6 +94,10 @@ mod so {
 
     pub(super) fn carpeta_de_programas() -> Option<PathBuf> {
         carpeta_conocida(&FOLDERID_ProgramFiles)
+    }
+
+    pub(super) fn carpeta_de_programas_x86() -> Option<PathBuf> {
+        carpeta_conocida(&FOLDERID_ProgramFilesX86)
     }
 
     pub(super) fn carpeta_de_datos_de_programas() -> Option<PathBuf> {
@@ -120,6 +129,10 @@ mod so {
     }
 
     pub(super) fn carpeta_de_programas() -> Option<PathBuf> {
+        None
+    }
+
+    pub(super) fn carpeta_de_programas_x86() -> Option<PathBuf> {
         None
     }
 

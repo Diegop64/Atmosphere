@@ -43,9 +43,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 
 .app {
   display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   height: 100vh;
 }
+/* Cada zona en su fila: la franja oculta (display: none) no debe correr las demás. */
+.menus { grid-row: 1; }
+.franja { grid-row: 2; }
+.superior { grid-row: 3; }
+.cuerpo { grid-row: 4; }
+.estado { grid-row: 5; }
 
 .cuerpo {
   display: grid;
@@ -334,6 +340,43 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .comprobacion:last-child { border-bottom: 0; }
 .huella { font-family: Consolas, "SF Mono", monospace; font-size: 15px; letter-spacing: .04em; }
 .cargando::after { content: " …"; }
+
+/* ── Carpetas compartidas y explorador (V-01, V-06; set B de la fase 1) ───── */
+
+.lista-espacios { display: flex; flex-direction: column; }
+.enlace-lateral.espacio { display: flex; justify-content: space-between; gap: 8px; }
+.nombre-espacio { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marca-espacio { color: var(--tenue); font-size: 12px; white-space: nowrap; }
+.marca-espacio.listo { color: var(--bien); }
+.marca-espacio.error, .marca-espacio.no_disponible { color: var(--aviso); font-weight: 600; }
+.ruta { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ruta .tramo { background: none; border: 0; padding: 2px 6px; border-radius: 4px; color: var(--tenue); cursor: pointer; white-space: nowrap; }
+.ruta .tramo:hover { background: var(--acento-suave); color: var(--acento); }
+.ruta .tramo.actual { color: var(--texto); font-weight: 600; cursor: default; }
+.ruta .sep-ruta { color: #a3a9b5; }
+.explorador { display: flex; flex-direction: column; height: 100%; }
+.franja-carpeta { padding: 6px 14px; background: var(--acento-suave); color: var(--acento); border-bottom: 1px solid var(--borde); }
+.franja-carpeta.aviso { background: var(--aviso-fondo); color: var(--aviso); border-color: var(--aviso-borde); }
+.tabla { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.fila { display: grid; grid-template-columns: minmax(200px, 1fr) 170px 150px 100px; align-items: center; border-bottom: 1px solid var(--borde-suave); user-select: none; }
+.fila.cabecera { background: var(--superficie); border-bottom: 1px solid var(--borde); position: sticky; top: 0; }
+.fila.cabecera .celda { background: none; border: 0; text-align: left; font-weight: 600; color: var(--tenue); cursor: pointer; }
+.fila.cabecera .celda:hover { color: var(--acento); }
+.celda { padding: 5px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-tamano { text-align: right; }
+.fila.cabecera .col-tamano { text-align: right; }
+.col-estado, .col-fecha { color: var(--tenue); }
+.lista { flex: 1; overflow-y: auto; outline: none; }
+.lista .fila:hover { background: #f1f4f9; }
+.lista .fila.seleccionada { background: var(--acento-suave); }
+.lista .fila.es-carpeta .col-nombre { font-weight: 600; }
+.icono-tipo { display: inline-block; width: 16px; color: var(--tenue); }
+.lista-vacia, .mas { padding: 18px 14px; margin: 0; }
+.titulo-panel { font-size: 16px; margin: 0 0 10px; word-break: break-all; }
+.panel-vacio .linea .clave { min-width: 90px; }
+.panel-vacio h3 { font-size: 13px; margin: 16px 0 4px; }
+.ruta-elegida { font-family: Consolas, "SF Mono", monospace; background: var(--fondo); border: 1px solid var(--borde-suave); border-radius: 6px; padding: 6px 10px; margin: 12px 0 6px; word-break: break-all; }
+.comprobaciones { margin-top: 6px; }
 
 .fallo {
   position: fixed;
