@@ -29,6 +29,11 @@ pub(super) const DEVICE: &[Migration] = &[
         version: 2,
         sql: include_str!("../../../docs/esquema/migraciones/device-2.sql"),
     },
+    // Esquema v1.3 (set A de la fase 1): la clave de administración se crea al emparejar (D-71).
+    Migration {
+        version: 3,
+        sql: include_str!("../../../docs/esquema/migraciones/device-3.sql"),
+    },
 ];
 
 pub(super) const REPLICA: &[Migration] = &[

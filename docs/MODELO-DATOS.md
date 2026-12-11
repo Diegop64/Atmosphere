@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Estado** | v1.2 (esquema 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
-| **Fecha** | 2026-11-28 |
-| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql) |
-| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
+| **Estado** | v1.3 (esquema 2; `device.sqlite` en el 3) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Fecha** | 2026-12-10 |
+| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [device-3.sql](esquema/migraciones/device-3.sql) |
+| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
 
 Este documento manda sobre los datos. Si la arquitectura y este documento discrepan en un nombre de tabla o de campo, vale este.
 
@@ -428,7 +428,7 @@ Archivo: [esquema/migraciones/space-2.sql](esquema/migraciones/space-2.sql). Lo 
 
 | Tabla | Para qué sirve |
 |---|---|
-| `identity` | Este equipo: identificador, claves públicas, nombre y modo. Una fila. |
+| `identity` | Este equipo: identificador, claves públicas, nombre y modo. Una fila. La clave de administración queda vacía hasta el primer emparejamiento (`D-71`). |
 | `operation_keys` | Claves de operación, que firman las propuestas y se renuevan cada 24 h. |
 | `peers` | **Equipos emparejados**, con el alias que les pone el usuario. Cada fila va firmada con la clave de administración, con su número y su algoritmo (`admin_numero`, `admin_alg`). |
 | `revocations` | Avisos de revocación emitidos o recibidos, únicos por `aviso_id`, y si se han confirmado, descartado o anulado (P-8, RP-24). |
@@ -734,6 +734,17 @@ Archivo: [esquema/migraciones/device-2.sql](esquema/migraciones/device-2.sql). L
 
 Las tablas que cambian de clave se rehacen: una nueva con el sufijo `_v2`, se copian las filas (con el anfitrión sacado de `remote_spaces`), se borra la vieja y se renombra la nueva. Una carpeta remota que ya se usaba queda `activo`: no hay que volver a aceptarla.
 
+### 4.5 Migración 3 (esquema v1.3)
+
+Archivo: [esquema/migraciones/device-3.sql](esquema/migraciones/device-3.sql). Solo cambia `device.sqlite`; `space.sqlite` y las réplicas siguen en el esquema 2.
+
+| Qué | Por qué |
+|---|---|
+| `identity.admin_public_key` admite `NULL` | La clave de administración se crea al emparejar el primer equipo, no en el primer arranque (`D-71`) |
+| `identity.public_key` de 65 bytes y `identity.name` de 1 a 64 caracteres | Lo que ya validaba la app (`core::equipo`), ahora también en el esquema |
+
+SQLite no cambia una columna de `NOT NULL` a `NULL`, así que `identity` se rehace (`identity_v3`, copiar, borrar y renombrar). Ajustes nuevos en `settings` desde el set A de la fase 1: `asistente_paso` (paso del primer arranque, V-11) y `ventana` (ancho, alto y si estaba maximizada, HU-1.01).
+
 ## 5. `replicas/<anfitrión>-<space_id>.sqlite`
 
 Lo que un miembro sabe de un espacio ajeno. Solo guarda entradas activas: cuando el anfitrión borra algo, la fila desaparece de aquí. La papelera y el historial se piden al anfitrión cuando se abren.
@@ -904,7 +915,7 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 
 - **Desde el set I de la fase 0 (v1.2) cada cambio es una migración**, aunque aún no haya ninguna versión publicada: así el sistema de migraciones se prueba con cambios de verdad antes de que haga falta. Los archivos de la versión 1 (`esquema/*.sql`) quedan congelados; cada migración es un archivo `esquema/migraciones/<base>-<n>.sql`, añadido al final de la lista en `schema.rs`, y su descripción aquí.
 - Cada migración se aplica en una transacción: o entra entera, o la base queda como estaba. Mientras dura, las claves foráneas están desactivadas (lo pide SQLite para rehacer una tabla: crear la nueva, copiar, borrar la vieja y renombrar), y antes de confirmar se comprueban todas con `PRAGMA foreign_key_check`; si alguna fila no cuadra, la migración se deshace. Una base creada por una versión más nueva de la app no se abre.
-- Cada migración trae su test con datos de la versión anterior (`core/tests/esquema_v2.rs` para la 2).
+- Cada migración trae su test con datos de la versión anterior (`core/tests/esquema_v2.rs` para la 2, `core/tests/esquema_v3.rs` para la 3).
 
 ## Historial del documento
 
@@ -913,3 +924,4 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 1.0 | 2026-11-15 | Primera versión del esquema. |
 | 1.1 | 2026-11-15 | Al escribir los tests (TT-0.12) aparecieron dos consultas que recorrían la tabla entera: se añade el índice parcial `entries_trash` para la papelera y se corrige la consulta de contenido ya existente. Nueva sección 10. |
 | 1.2 | 2026-11-28 | Set I (TT-0.13): esquema 2 por migración (secciones 3.5, 4.4 y 5), con lo que pide el protocolo (P-9 de `PROTOCOLO.md`: `D-65`, `D-66`, P-2, P-3, P-8, P-19, RP-24), los parámetros del almacén dentro de `space.sqlite` y el índice `entry_revs_seq`. Las migraciones desactivan y comprueban las claves foráneas (sección 10). |
+| 1.3 | 2026-12-10 | Set A de la fase 1: migración 3 de `device.sqlite` (sección 4.5): la clave de administración se crea al emparejar (`D-71`); comprobaciones de tamaño en `identity`. Ajustes `asistente_paso` y `ventana`. |

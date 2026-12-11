@@ -11,6 +11,7 @@ workspace = true
 # Set F (TT-0.07, TT-0.08). Cada paquete nuevo está justificado; todos compilan para
 # Windows, macOS e iOS (Rust puro, salvo `ring`, que trae su propio código C y ensamblador).
 [dependencies]
+atmosphere-core.workspace = true   # set A de la fase 1: rasgo común de firma de identidad y s bajo (P-13)
 # Ristretto255 para CPace (borrador draft-irtf-cfrg-cpace-21). Auditada por Quarkslab (2019).
 curve25519-dalek = { version = "5", default-features = false, features = ["precomputed-tables", "zeroize"] }
 # Multiplexación de flujos sobre la conexión TLS (libp2p), con control de flujo por flujo.

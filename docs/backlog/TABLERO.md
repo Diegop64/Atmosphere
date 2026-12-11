@@ -1,18 +1,18 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-11-28 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-11 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 11 %
+## Avance global: 13 %
 
-`████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 26 de 234 puntos · 13 de 124 historias
+`█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 31 de 236 puntos · 16 de 125 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 53 | 0 | 0/95 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
+| 1 · Motor local (Windows) | 54 | 3 | 5/97 | `█░░░░░░░░░░░░░░░░░░░` 5 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -25,7 +25,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
-| E1.1 Esqueleto de la app | 9 | 0 | `░░░░░░░░░░` 0 % |
+| E1.1 Esqueleto de la app | 10 | 3 | `███░░░░░░░` 28 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 0 | `░░░░░░░░░░` 0 % |
 | E1.3 Versiones | 10 | 0 | `░░░░░░░░░░` 0 % |
 | E1.4 Organizar | 5 | 0 | `░░░░░░░░░░` 0 % |
@@ -61,7 +61,9 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [HU-1.01](historias/F1/HU-1.01.md) | Abrir la app y ver la ventana principal | M | E1.1 Esqueleto de la app |
+| [HU-1.04](historias/F1/HU-1.04.md) | Crear una carpeta compartida sobre una carpeta | M | E1.2 Crear y explorar una carpeta compartida |
+| [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | M | E1.1 Esqueleto de la app |
+| [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
 
@@ -87,9 +89,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 
 **Fase 1 · Motor local (Windows)**
 
-1. [ ] [HU-1.01](historias/F1/HU-1.01.md) Abrir la app y ver la ventana principal (M)
-2. [ ] [HU-1.02](historias/F1/HU-1.02.md) Primer arranque: identidad del equipo y modo (M)
-3. [ ] [HU-1.03](historias/F1/HU-1.03.md) Ver el estado de la app y del equipo (S)
+1. [x] [HU-1.01](historias/F1/HU-1.01.md) Abrir la app y ver la ventana principal (M)
+2. [x] [HU-1.02](historias/F1/HU-1.02.md) Primer arranque: identidad del equipo y modo (M)
+3. [x] [HU-1.03](historias/F1/HU-1.03.md) Ver el estado de la app y del equipo (S)
 4. [ ] [HU-1.04](historias/F1/HU-1.04.md) Crear una carpeta compartida sobre una carpeta (M)
 5. [ ] [HU-1.05](historias/F1/HU-1.05.md) Explorar el contenido de una carpeta compartida (M)
 6. [ ] [HU-1.06](historias/F1/HU-1.06.md) Indexar el contenido en segundo plano (L)
@@ -140,6 +142,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 51. [ ] [HU-1.51](historias/F1/HU-1.51.md) Lector de pantalla, contraste y tamaño de texto (M)
 52. [ ] [HU-1.52](historias/F1/HU-1.52.md) Ayuda dentro de la app (S)
 53. [ ] [HU-1.53](historias/F1/HU-1.53.md) Abrir archivos desde la app (S)
+54. [ ] [HU-1.54](historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M)
 
 **Fase 2 · Identidad y enlace**
 
@@ -215,9 +218,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 
 | Historia | Título | Fase | Tamaño | Estado | Depende de |
 |---|---|---|---|---|---|
-| [HU-1.01](historias/F1/HU-1.01.md) | Abrir la app y ver la ventana principal | 1 | M | Pendiente | TT-0.02 |
-| [HU-1.02](historias/F1/HU-1.02.md) | Primer arranque: identidad del equipo y modo | 1 | M | Pendiente | HU-1.01, TT-0.06 |
-| [HU-1.03](historias/F1/HU-1.03.md) | Ver el estado de la app y del equipo | 1 | S | Pendiente | HU-1.02 |
+| [HU-1.01](historias/F1/HU-1.01.md) | Abrir la app y ver la ventana principal | 1 | M | Hecha | TT-0.02 |
+| [HU-1.02](historias/F1/HU-1.02.md) | Primer arranque: identidad del equipo y modo | 1 | M | Hecha | HU-1.01, TT-0.06 |
+| [HU-1.03](historias/F1/HU-1.03.md) | Ver el estado de la app y del equipo | 1 | S | Hecha | HU-1.02 |
 | [HU-1.04](historias/F1/HU-1.04.md) | Crear una carpeta compartida sobre una carpeta | 1 | M | Pendiente | HU-1.02, TT-0.12 |
 | [HU-1.05](historias/F1/HU-1.05.md) | Explorar el contenido de una carpeta compartida | 1 | M | Pendiente | HU-1.04 |
 | [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | 1 | L | Pendiente | HU-1.05, TT-0.05 |
@@ -268,6 +271,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.51](historias/F1/HU-1.51.md) | Lector de pantalla, contraste y tamaño de texto | 1 | M | Pendiente | HU-1.50 |
 | [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | 1 | S | Pendiente | HU-1.46 |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | 1 | S | Pendiente | HU-1.12 |
+| [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | 1 | M | Pendiente | HU-1.03 |
 | [HU-2.01](historias/F2/HU-2.01.md) | La app en macOS: crear una carpeta compartida y versionar | 2 | L | Pendiente | HU-1.44 |
 | [HU-2.02](historias/F2/HU-2.02.md) | La app en macOS: organizar, borrar y proteger | 2 | L | Pendiente | HU-2.01 |
 | [HU-2.03](historias/F2/HU-2.03.md) | Marcar la red de casa | 2 | S | Pendiente | HU-2.01 |

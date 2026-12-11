@@ -101,7 +101,11 @@ fn una_device_v1_con_datos_migra_a_la_v2_sin_perder_nada() {
     ))
     .unwrap();
 
-    assert_eq!(migrate(&mut conn, DbKind::Device.migrations()).unwrap(), 2);
+    // Solo hasta la 2: la 3 (set A de la fase 1) se prueba en esquema_v3.rs.
+    assert_eq!(
+        migrate(&mut conn, &DbKind::Device.migrations()[..2]).unwrap(),
+        2
+    );
     assert_eq!(schema_version(&conn).unwrap(), 2);
     let fk: i64 = conn
         .query_row("PRAGMA foreign_keys", [], |r| r.get(0))

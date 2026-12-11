@@ -9,10 +9,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Set A de la fase 1: rasgo común de firma de identidad y datos del equipo. Los tests lo
+# usaban ya para la carpeta de trabajo común (`atm-pruebas\`).
+atmosphere-core.workspace = true
 
 [dev-dependencies]
-# Carpeta de trabajo común de los tests (`atm-pruebas\`).
-atmosphere-core.workspace = true
 
 # D-56: llamadas directas a Windows (vigilancia de carpetas y diario USN).
 # Ya estaba en Cargo.lock a través de Tauri; no entra ningún paquete nuevo.
@@ -34,6 +35,10 @@ windows = { version = "0.62", features = [
     "Security_Cryptography",
     "Security_Cryptography_Core",
     "Storage_Streams",
+    "Win32_Foundation",                 # set A de la fase 1: PROPERTYKEY
+    "Win32_System_Com",                 # set A de la fase 1: COM para leer propiedades del shell
+    "Win32_UI_Shell",                   # set A de la fase 1: BitLocker sin administrador (IShellItem2)
+    "Win32_UI_Shell_PropertiesSystem",  # set A de la fase 1: System.Volume.BitLockerProtection
 ] }
 
 # Set G: claves de macOS (Secure Enclave y Touch ID con CryptoKit, en Swift).

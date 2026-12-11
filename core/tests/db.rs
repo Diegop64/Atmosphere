@@ -122,15 +122,15 @@ fn rejected(conn: &Connection, sql: &str) {
 
 #[test]
 fn crea_las_tres_bases_desde_el_esquema() {
-    for (kind, tables) in [
-        (DbKind::Space, 21),
-        (DbKind::Device, 20),
-        (DbKind::Replica, 2),
+    for (kind, tables, version) in [
+        (DbKind::Space, 21, 2),
+        (DbKind::Device, 20, 3),
+        (DbKind::Replica, 2, 2),
     ] {
         let conn = db::open_in_memory(kind).unwrap();
         assert_eq!(table_count(&conn), tables, "{kind:?}");
-        assert_eq!(schema_version(&conn).unwrap(), 2, "{kind:?}");
-        assert_eq!(kind.latest_version(), 2);
+        assert_eq!(schema_version(&conn).unwrap(), version, "{kind:?}");
+        assert_eq!(kind.latest_version(), version, "{kind:?}");
         let ok: String = conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .unwrap();
@@ -330,7 +330,7 @@ fn una_base_mas_nueva_que_el_programa_no_se_toca() {
             err,
             DbError::TooNew {
                 found: 99,
-                supported: 2
+                supported: 3
             }
         ),
         "{err}"

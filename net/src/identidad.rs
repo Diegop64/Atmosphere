@@ -106,6 +106,10 @@ pub fn huella(b: &[u8]) -> String {
 }
 
 /// Quien guarda la clave de identidad: el TPM, el Secure Enclave o, en pruebas, la memoria.
+///
+/// Cualquier firmante del rasgo común del núcleo
+/// ([`atmosphere_core::identidad::FirmanteIdentidad`], set A de la fase 1) lo es también de
+/// este, así que las claves de `atmosphere-platform` sirven aquí sin adaptadores.
 pub trait FirmanteIdentidad: Send + Sync {
     /// Clave pública sin comprimir (`04 ‖ X ‖ Y`).
     fn publica(&self) -> [u8; TAM_PUBLICA];
@@ -117,6 +121,17 @@ pub trait FirmanteIdentidad: Send + Sync {
     /// ID del equipo.
     fn id(&self) -> IdEquipo {
         IdEquipo::de_publica(&self.publica())
+    }
+}
+
+impl<T: atmosphere_core::identidad::FirmanteIdentidad> FirmanteIdentidad for T {
+    fn publica(&self) -> [u8; TAM_PUBLICA] {
+        atmosphere_core::identidad::FirmanteIdentidad::publica(self)
+    }
+
+    fn firmar(&self, mensaje: &[u8]) -> Result<[u8; 64], ErrorRed> {
+        atmosphere_core::identidad::FirmanteIdentidad::firmar(self, mensaje)
+            .map_err(|e| ErrorRed::Firma(e.to_string()))
     }
 }
 
@@ -178,10 +193,13 @@ impl FirmanteIdentidad for IdentidadEnMemoria {
             .par
             .sign(&SystemRandom::new(), mensaje)
             .map_err(|_| ErrorRed::Firma("ring no pudo firmar".into()))?;
-        firma
+        let mut fija: [u8; 64] = firma
             .as_ref()
             .try_into()
-            .map_err(|_| ErrorRed::Firma("firma de tamaño inesperado".into()))
+            .map_err(|_| ErrorRed::Firma("firma de tamaño inesperado".into()))?;
+        // P-13: s bajo, como cualquier firma de identidad.
+        atmosphere_core::identidad::normalizar_s_bajo(&mut fija);
+        Ok(fija)
     }
 }
 
@@ -367,5 +385,40 @@ mod tests {
         // Dos emisiones dan claves de conexión distintas.
         let d = emitir(&i, SystemTime::now(), VIDA_CERTIFICADO).unwrap();
         assert_ne!(c.cadena[0], d.cadena[0]);
+    }
+
+    /// Set A de la fase 1: un firmante del rasgo común del núcleo (como los del chip) sirve
+    /// para emitir los certificados de conexión, con el mismo ID.
+    #[test]
+    fn un_firmante_del_nucleo_sirve_para_emitir() {
+        let chip = atmosphere_core::identidad::IdentidadEnMemoria::nueva().unwrap();
+        let publica = atmosphere_core::identidad::FirmanteIdentidad::publica(&chip);
+        let c = emitir(&chip, SystemTime::now(), VIDA_CERTIFICADO).unwrap();
+        assert_eq!(c.id, IdEquipo::de_publica(&publica));
+        assert_eq!(
+            c.id.0,
+            atmosphere_core::identidad::id_de_publica(&publica),
+            "el mismo ID en net y en el núcleo"
+        );
+        assert_eq!(
+            c.id.huella_corta(),
+            atmosphere_core::identidad::huella_corta(&c.id.0)
+        );
+    }
+
+    /// Cubre: P-13. Las firmas de la identidad en memoria salen con `s` bajo y las verifica
+    /// la función común.
+    #[test]
+    fn seguridad_las_firmas_salen_con_s_bajo() {
+        let i = IdentidadEnMemoria::nueva().unwrap();
+        for k in 0..64u8 {
+            let f = i.firmar(&[k; 10]).unwrap();
+            assert!(atmosphere_core::identidad::es_s_bajo(&f));
+            assert!(atmosphere_core::identidad::verificar(
+                &i.publica(),
+                &[k; 10],
+                &f
+            ));
+        }
     }
 }

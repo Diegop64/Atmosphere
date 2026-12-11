@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Fase** | 1 · Motor local |
-| **Historias** | 53 (HU-1.01 a HU-1.53), 95 puntos, en 21 sets |
+| **Historias** | 54 (HU-1.01 a HU-1.54), 97 puntos, en 22 sets |
 | **Resultado** | Una aplicación de Windows que versiona carpetas del propio equipo. Es el motor del anfitrión completo, sin red. |
 | **Corresponde a** | [ARQUITECTURA.md](../../ARQUITECTURA.md) v0.11 · [FASES-DESARROLLO.md](../../FASES-DESARROLLO.md), fase 1 · [backlog](../README.md) |
 | **Escrito** | 2026-11-28, al cerrar la fase 0 (set I, TT-0.13) |
@@ -18,8 +18,8 @@ La fase 0 probó cada pieza por separado. La fase 1 las junta en la app que una 
 
 | Qué | De dónde | Set |
 |---|---|---|
-| Firma de identidad con la misma forma en Windows y macOS | TT-0.06 | A |
-| ¿Soporte para Mac sin Secure Enclave (plan B de ARQ 9.2)? Decisión del usuario | TT-0.06 | A |
+| ~~Firma de identidad con la misma forma en Windows y macOS~~ Hecho: `core::identidad` (set A) | TT-0.06 | A |
+| ~~¿Soporte para Mac sin Secure Enclave (plan B de ARQ 9.2)?~~ No, por ahora (`D-72`) | TT-0.06 | A |
 | Escritor único y cola de operaciones desde la primera historia que escribe | ARQ 6.4, principio P2 | B |
 | Almacén real con los parámetros en `space.sqlite` (esquema 2) y los hallazgos 2 a 5 | TT-0.05, set I | C |
 | Indexación fase B en riesgo (34 MB/s necesarios; 24-35 MB/s medidos en frío) | TT-0.05, TT-0.11 | C |
@@ -46,14 +46,15 @@ Valen las reglas de la fase 0 (`FASE-0.md`, apartado 3): un set por sesión, lo 
 1. **Cada historia entrega sus tests (`D-57`):** de funcionamiento, de seguridad (uno que intente romper cada INV, SEC o H citado, con `Cubre: …`) y, si hace falta, baterías largas `#[ignore]` en `<módulo>\tests\fase1_set_<letra>.rs`, que `.\pruebas -Modo Completas -Fase 1 -Set <letra>` encuentra solo. Un error corregido trae su test.
 2. **Lo que se aprende va a la historia** (apartado "Notas de desarrollo") y, si cambia el diseño, a la arquitectura y a `DECISIONES.md`, avisando al usuario. Las decisiones las toma el usuario.
 3. **Al cerrar cada set:** `estado: hecha` en sus historias, fila **Estado** del set, `python tablero.py` en `docs\backlog`, `python scripts\comprobar_referencias.py` sin fallos y el mensaje del commit en `target\commit-fase1-set-<letra>.txt`. El usuario hace el commit y el push.
-4. **El esquema se cambia por migraciones** (`docs\esquema\migraciones\`, MODELO-DATOS sección 10), cada una con su test con datos de la versión anterior.
+4. **Cada set trae su batería de integración (`D-74`)**, en `<módulo>\tests\fase1_set_<letra>.rs`: recorre las historias del set juntas, por la capa que usa la ventana (`app::nucleo`), con chip, disco y bases de verdad, sin nada simulado. Escribe en la consola cada paso y lo que comprueba, comprueba resultados exactos (también lo que no debe pasar) y deja el equipo como estaba. Si el equipo no puede hacer la prueba, lo dice como `SALTADO`. Se lanza con `.\pruebas -Modo Completas -Fase 1 -Set <letra>` y forma parte de «Cómo verificarlo» de cada set.
+5. **El esquema se cambia por migraciones** (`docs\esquema\migraciones\`, MODELO-DATOS sección 10), cada una con su test con datos de la versión anterior.
 
 ## 4. Los sets
 
 Van en orden: cada set solo depende de historias de sets anteriores o del mismo (comprobado con las dependencias del backlog). L (coherencia y cierres inesperados) va justo después de la papelera porque su herramienta es la que verifica las historias de robustez que vienen después.
 
 ```
-A → B → C → D → E → F → G → H → I → J → K → L → M → N → O → P → Q → R → S → T → U
+A → A2 → B → C → D → E → F → G → H → I → J → K → L → M → N → O → P → Q → R → S → T → U
 ```
 
 
@@ -63,7 +64,8 @@ A → B → C → D → E → F → G → H → I → J → K → L → M → N 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-11: `.\pruebas -Modo Completas -Fase 1 -Set a`, 176 de 176 tests, con la batería de integración en el PC (TPM de verdad). Pendiente aparte: los tests de identidad en el Mac (HU-1.02) |
 | **Historias** | [HU-1.01](../historias/F1/HU-1.01.md) Abrir la app y ver la ventana principal (M) · [HU-1.02](../historias/F1/HU-1.02.md) Primer arranque: identidad del equipo y modo (M) · [HU-1.03](../historias/F1/HU-1.03.md) Ver el estado de la app y del equipo (S) — 5 puntos |
 | **Necesita de vosotros** | El PC con Windows Hello configurado (para la identidad, TT-0.06) |
 | **Cargar** | Las historias · `arquitectura\` secciones 9.2, 9.6, 9.8 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-11, V-13 |
@@ -77,7 +79,29 @@ A → B → C → D → E → F → G → H → I → J → K → L → M → N 
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. La app abre en el PC; la identidad persiste tras reiniciar y no se puede exportar (repetir la verificación 3 de TT-0.06 desde la app).
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Modo Completas -Fase 1 -Set a` en verde y sin `SALTADO`: la batería de integración `app\tests\fase1_set_a.rs` (`D-74`) recorre las tres historias con el chip y el disco de verdad, reinicia la app entre pasos y comprueba también qué pasa si se borra la clave del chip o se cambia por otra.
+5. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set A2 — Endurecimiento del arranque, claves y procesos
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.54](../historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M) — 2 puntos |
+| **Necesita de vosotros** | El PC con Windows y BitLocker/TPM para comprobar la apertura de configuración e identidad |
+| **Cargar** | La historia · `arquitectura\` secciones 9.2, 9.6, 9.8 · `INTERFAZ.md`, solo las fichas V-01, V-11, V-13 |
+
+**Texto de arranque:**
+
+> Set A2 de la fase 1. Lee `claude/estado-del-proyecto.md` y la historia `HU-1.54.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Antes de nada, dame el plan y cómo se verificará cada parte. Aplica los cinco endurecimientos sobre el arranque y el set A: rutas absolutas en `%SystemRoot%` para subprocesos de Windows (`ayuda_cifrado` y `defender::estado`), validación previa de `device.sqlite` y eliminación de `NCRYPT_OVERWRITE_KEY_FLAG` al crear la identidad, `spawn_blocking` y serialización en comandos asíncronos de Tauri, restricción de `ATMOSPHERE_DATOS` a compilaciones de prueba/depuración, y bloqueo nativo de navegación/ventanas en Tauri más `zeroize` en `intentar_exportar_privada`.
+
+**Cómo verificarlo:**
+
+1. Cada casilla de "Cómo se comprueba en la app" de `HU-1.54`, hecha en el PC.
+2. `.\pruebas` en verde, con los tests nuevos de funcionamiento y seguridad (`D-57`).
+3. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 

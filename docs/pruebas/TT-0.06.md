@@ -210,7 +210,7 @@ Tests rápidos y `clippy -D warnings` correctos en el Mac; batería 3/3; pruebas
 
 **Sin Secure Enclave o sin Touch ID (según la documentación de Apple):**
 
-- **Todos los Mac con chip de Apple tienen Secure Enclave**, y también los Intel con chip T2. No lo tienen los Intel anteriores ni, en general, las máquinas virtuales de macOS (como las de la integración continua). CryptoKit lo dice con `SecureEnclave.isAvailable`. Sin él, `ClaveEnclave::crear` da `ErrorMac::NoDisponible`, los tests se saltan y `claves prueba` lo explica (probado con una imitación de la parte en Swift). El plan B de ARQ 9.2 ("almacén seguro del sistema") en un Mac así sería una clave guardada en el llavero; queda para la fase 1, que decidirá si merece la pena dar soporte a esos Mac.
+- **Todos los Mac con chip de Apple tienen Secure Enclave**, y también los Intel con chip T2. No lo tienen los Intel anteriores ni, en general, las máquinas virtuales de macOS (como las de la integración continua). CryptoKit lo dice con `SecureEnclave.isAvailable`. Sin él, `ClaveEnclave::crear` da `ErrorMac::NoDisponible`, los tests se saltan y `claves prueba` lo explica (probado con una imitación de la parte en Swift). El plan B de ARQ 9.2 ("almacén seguro del sistema") en un Mac así sería una clave guardada en el llavero; queda para la fase 1, que decidirá si merece la pena dar soporte a esos Mac. **Decidido en el set A de la fase 1 (`D-72`):** no se da soporte por ahora.
 - **Sin Touch ID** (un Mac de sobremesa sin teclado con Touch ID, o sin huellas registradas), la clave de administración **pide la contraseña del Mac**: es lo que significa `userPresence`. `info` lo detecta sin mostrar nada.
 
 **Errores encontrados y corregidos:**
@@ -220,7 +220,7 @@ Tests rápidos y `clippy -D warnings` correctos en el Mac; batería 3/3; pruebas
 
 - **La clave del Mac se guarda como un archivo cifrado por el Secure Enclave, no en el llavero** (`D-63`, decidido por el usuario). La protección es la misma que en Windows: el archivo no sirve en otro Mac, y la de administración exige presencia aunque alguien lo copie. Igual que en Windows, cualquier programa de la sesión del usuario puede usar la clave de identidad mientras esté en el equipo, cosa que ARQ 9.2 ya asume. Con el llavero y una cuenta de desarrollador de Apple se podría limitar a nuestra app.
 - **Swift entra en la compilación de `platform` en el Mac:** hace falta Xcode o las herramientas de línea de órdenes de Apple, y `platform` ya no se puede compilar para macOS desde Windows (net sí).
-- **La firma en macOS recibe el mensaje y no su resumen** (en Windows, el resumen): la fase 1 debe unificarlo en el rasgo común (net ya firma mensajes).
+- **La firma en macOS recibe el mensaje y no su resumen** (en Windows, el resumen): la fase 1 debe unificarlo en el rasgo común (net ya firma mensajes). **Hecho en el set A de la fase 1:** `atmosphere_core::identidad::FirmanteIdentidad` recibe el mensaje en los dos sistemas y devuelve `s` bajo (P-13); Windows calcula el resumen dentro de `platform::claves::identidad`.
 
 ### Pendiente
 

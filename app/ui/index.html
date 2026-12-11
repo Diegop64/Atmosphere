@@ -6,16 +6,117 @@
   <link rel="stylesheet" href="estilo.css">
   <script src="main.js" defer></script>
 </head>
+<!--
+  Ventana principal (INTERFAZ 2.1, HU-1.01): barra de menús, franja de aviso global, barra
+  superior, barra lateral, zona central, panel derecho y barra de estado. El asistente del
+  primer arranque (V-11) se abre encima como ventana modal.
+  ARQ 9.8: todo el texto se pone con textContent; nada de HTML que venga de datos.
+-->
 <body>
-  <main>
-    <h1>Atmosphere</h1>
-    <p class="sub">Prueba de concepto TT-0.02 · la ventana pide estos datos al núcleo en Rust</p>
-    <table>
-      <tbody id="datos">
-        <tr><td colspan="2">Consultando el núcleo…</td></tr>
-      </tbody>
-    </table>
-    <p id="error" class="error" hidden></p>
-  </main>
+  <div id="app" class="app" hidden>
+    <!-- V-15-E01 Barra de menús: la rellena main.js -->
+    <nav id="menus" class="menus" role="menubar" aria-label="Menús"></nav>
+
+    <!-- V-15-E04 Franja de aviso global -->
+    <div id="franja" class="franja" role="alert" hidden></div>
+
+    <!-- Barra superior: navegación, ruta, búsqueda e indicadores (V-01-E08 a E10, V-15-E02) -->
+    <header class="superior">
+      <div class="nav" aria-label="Navegación">
+        <button type="button" disabled title="Atrás (Alt+←)" aria-label="Atrás">←</button>
+        <button type="button" disabled title="Adelante (Alt+→)" aria-label="Adelante">→</button>
+        <button type="button" disabled title="Subir (Alt+↑)" aria-label="Subir">↑</button>
+      </div>
+      <div id="ruta" class="ruta">Ninguna carpeta abierta</div>
+      <input id="buscar" class="buscar" type="search" placeholder="Buscar" disabled aria-label="Buscar">
+      <div class="indicadores">
+        <button type="button" disabled title="Pendientes (próximamente)">Pend —</button>
+        <button type="button" disabled title="Aprobaciones">Aprob 0</button>
+        <button type="button" disabled title="Tareas y transferencias">Tareas 0</button>
+        <span class="indicador" title="La red llega en la fase 2">Red: desactivada</span>
+      </div>
+    </header>
+
+    <div id="cuerpo" class="cuerpo">
+      <!-- Barra lateral (V-01-E01 a E07) -->
+      <aside id="lateral" class="lateral" aria-label="Barra lateral">
+        <div class="lateral-lista">
+          <h2>En este equipo</h2>
+          <p class="vacio-lateral">Todavía no hay carpetas compartidas.</p>
+          <button type="button" class="enlace-lateral" disabled title="Llega en el set B">+ Añadir carpeta…</button>
+
+          <h2>En otros equipos</h2>
+          <p class="vacio-lateral">Próximamente</p>
+
+          <h2>Bandejas</h2>
+          <button type="button" class="enlace-lateral" disabled>Pendientes <span>—</span></button>
+          <button type="button" class="enlace-lateral" disabled>Aprobaciones <span>0</span></button>
+          <button type="button" class="enlace-lateral" disabled>Tareas y transferencias</button>
+
+          <h2>Registro</h2>
+          <button type="button" class="enlace-lateral" disabled>Actividad</button>
+          <button type="button" class="enlace-lateral" disabled>Papelera</button>
+
+          <hr>
+          <button type="button" class="enlace-lateral" disabled title="Llega en la fase 2">Equipos</button>
+          <button type="button" id="ir-ajustes" class="enlace-lateral">Ajustes y estado</button>
+        </div>
+        <!-- V-01-E07: resumen de V-13-E01 -->
+        <button type="button" id="pie-estado" class="pie-estado">Comprobando…</button>
+      </aside>
+
+      <div class="separador" data-lado="lateral" role="separator" aria-orientation="vertical" aria-label="Ancho de la barra lateral" tabindex="0"></div>
+
+      <!-- Zona central: el explorador (V-01) o la vista abierta -->
+      <main id="central" class="central" tabindex="-1"></main>
+
+      <div class="separador" data-lado="panel" role="separator" aria-orientation="vertical" aria-label="Ancho del panel de detalles" tabindex="0"></div>
+
+      <!-- Panel derecho (V-02) -->
+      <aside id="panel" class="panel" aria-label="Panel de detalles">
+        <div class="pestanas" role="tablist">
+          <button type="button" role="tab" aria-selected="true">Detalles</button>
+          <button type="button" role="tab" disabled>Versiones</button>
+          <button type="button" role="tab" disabled>Actividad</button>
+        </div>
+        <div class="panel-vacio">
+          <p>No hay nada seleccionado.</p>
+          <p class="tenue">Aquí verás los detalles, las versiones y la actividad de lo que selecciones.</p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- V-15-E03 Barra de estado -->
+    <footer class="estado">
+      <span id="estado-tarea"></span>
+      <span id="estado-elementos">0 elementos</span>
+      <span id="estado-espacio"></span>
+      <span>Red: desactivada</span>
+    </footer>
+  </div>
+
+  <!-- V-11 Primer arranque (modal de pantalla completa) -->
+  <div id="asistente" class="asistente" hidden>
+    <section class="asistente-caja" role="dialog" aria-modal="true" aria-labelledby="asistente-titulo">
+      <header class="asistente-cabecera">
+        <span id="asistente-paso" class="tenue"></span>
+        <button type="button" id="asistente-cerrar" class="cerrar" title="Cerrar Atmosphere" aria-label="Cerrar Atmosphere">✕</button>
+      </header>
+      <h1 id="asistente-titulo"></h1>
+      <div id="asistente-contenido" class="asistente-contenido"></div>
+      <footer id="asistente-botones" class="asistente-botones"></footer>
+    </section>
+  </div>
+
+  <!-- Diálogo sencillo (Acerca de, errores que no caben en la franja) -->
+  <div id="dialogo" class="asistente" hidden>
+    <section class="dialogo-caja" role="dialog" aria-modal="true" aria-labelledby="dialogo-titulo">
+      <h1 id="dialogo-titulo"></h1>
+      <div id="dialogo-contenido"></div>
+      <footer class="asistente-botones"><button type="button" id="dialogo-cerrar" class="primario">Cerrar</button></footer>
+    </section>
+  </div>
+
+  <p id="fallo" class="fallo" hidden></p>
 </body>
 </html>

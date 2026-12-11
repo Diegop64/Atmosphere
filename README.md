@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 11 %** · `███░░░░░░░░░░░░░░░░░░░░░░░░░░░` · 26 de 234 puntos · 13 de 124 historias · actualizado el 2026-11-28
+**Avance global: 13 %** · `████░░░░░░░░░░░░░░░░░░░░░░░░░░` · 31 de 236 puntos · 16 de 125 historias · actualizado el 2026-12-11
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["⏳ Fase 1<br/>Motor local (Windows)<br/>0 %"]:::pend
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>5 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -24,7 +24,8 @@ flowchart LR
     F0 --> F1 --> F2 --> F3 --> F4 --> F5 --> F6 --> F7
     subgraph S1["Fase 1 · sets"]
         direction TB
-        S1A["⏳ A · La ventana y el equipo"]:::pend
+        S1A["✅ A · La ventana y el equipo"]:::hecho
+        S1A2["⏳ A2 · Endurecimiento del arranque, claves y procesos"]:::pend
         S1B["⏳ B · Crear y explorar una carpeta compartida"]:::pend
         S1C["⏳ C · Indexar y ver los detalles"]:::pend
         S1D["⏳ D · Análisis al compartir y reglas"]:::pend
@@ -55,7 +56,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 53 |
+| **1** · Motor local (Windows) | 🔄 en curso | `█░░░░░░░░░░░░░░` 5 % | 3 / 54 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -67,7 +68,8 @@ flowchart LR
 
 | Set | Estado | Tareas | Necesita |
 |---|---|---|---|
-| **A** · La ventana y el equipo | ⏳ pendiente |  | El PC con Windows Hello configurado (para la identidad, TT-0.06) |
+| **A** · La ventana y el equipo | ✅ hecho |  | — |
+| **A2** · Endurecimiento del arranque, claves y procesos | ⏳ pendiente |  | El PC con Windows y BitLocker/TPM para comprobar la apertura de configuración e identidad |
 | **B** · Crear y explorar una carpeta compartida | ⏳ pendiente |  | Un disco NTFS con una carpeta de prueba |
 | **C** · Indexar y ver los detalles | ⏳ pendiente |  | Opcional: una carpeta grande real (10-20 GB) para la indexación |
 | **D** · Análisis al compartir y reglas | ⏳ pendiente |  | Microsoft Defender activo (TT-0.09) |

@@ -12,6 +12,9 @@
 //! Todas son ECDSA P-256 (SEC-21) **salvo la de Windows Hello**: Windows solo crea claves
 //! RSA de 2048 bits con presencia (`KeyCredentialManager`; D-60). En macOS las tres son P-256.
 //!
+//! Desde el set A de la fase 1, [`identidad`] junta las de identidad de los dos sistemas
+//! detrás del rasgo común del núcleo (recibe el mensaje y firma con `s` bajo, P-13).
+//!
 //! Este archivo es portable (tipos, errores y estadísticas de tiempos, probados en todos los
 //! sistemas). Las llamadas al sistema están en `windows.rs` y `hello.rs` (Windows) y en
 //! `macos.rs` con su parte en Swift (`platform/swift/ClavesSE`), con `unsafe` permitido solo
@@ -31,6 +34,9 @@ pub mod hello;
 #[allow(unsafe_code)]
 // D-56: llamadas a la parte en Swift, cada bloque justificado con `SEGURIDAD:`
 pub mod macos;
+
+/// La clave de identidad del equipo detrás del rasgo común del núcleo (set A de la fase 1).
+pub mod identidad;
 
 /// Dónde se guarda una clave persistente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +75,9 @@ pub enum ErrorClaves {
     Hello(String),
     /// Respuesta inesperada (tamaños, formatos).
     Inesperado(String),
+    /// Este equipo no tiene dónde guardar la clave de identidad (un Mac sin Secure Enclave,
+    /// `D-72`, u otro sistema). El texto lo explica para mostrarlo.
+    NoCompatible(String),
     /// Error de las claves de macOS: Secure Enclave, Touch ID o el archivo de la clave.
     #[cfg(target_os = "macos")]
     Mac(macos::ErrorMac),
@@ -96,6 +105,7 @@ impl fmt::Display for ErrorClaves {
             ),
             ErrorClaves::Hello(m) => write!(f, "Windows Hello: {m}"),
             ErrorClaves::Inesperado(m) => write!(f, "respuesta inesperada: {m}"),
+            ErrorClaves::NoCompatible(m) => write!(f, "equipo no compatible: {m}"),
             #[cfg(target_os = "macos")]
             ErrorClaves::Mac(e) => write!(f, "macOS: {e}"),
         }

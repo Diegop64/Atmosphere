@@ -18,5 +18,7 @@ tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 atmosphere-core.workspace = true
+# Set A de la fase 1: la clave de identidad en el chip y el estado del disco.
+atmosphere-platform = { path = "../platform" }
 serde = { version = "1.0.229", features = ["derive"] }
 tauri = { version = "2.12.5", features = [] }

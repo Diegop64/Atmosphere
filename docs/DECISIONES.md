@@ -5,7 +5,7 @@
 | **Para qué sirve** | Explicar por qué se tomó cada decisión de arquitectura: qué problema resolvía, qué alternativas había y qué se paga por ella. |
 | **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
 | **Documentos hermanos** | [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) (ejemplos) · [FASES-DESARROLLO.md](FASES-DESARROLLO.md) |
-| **Fecha** | 2026-11-28 |
+| **Fecha** | 2026-12-11 |
 
 **Cómo leerlo.** La parte 1 cuenta cómo cambió el diseño, porque varias decisiones solo se entienden sabiendo de dónde venían. Las partes 2 a 7 recorren las decisiones por temas, en el orden en que una depende de otra. Cada una tiene la misma ficha:
 
@@ -833,7 +833,7 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 **Lo que cuesta.** Dos algoritmos para la clave de administración según la plataforma, en una verificación que solo hace el propio equipo.
 
-**Revisar si** Windows Hello admite algún día claves P-256, o si alguna vez otro equipo tuviera que verificar firmas de administración.
+**Revisar si** Windows Hello admite algún día claves P-256, o si alguna vez otro equipo tuviera que verificar firmas de administración. La opción 2 (contraseña propia de la clave, comprobada por el TPM) queda como añadido futuro, a petición del usuario (2026-12-11; ARQ 15).
 
 ### D-61 — Dos conexiones por pareja: una para el control y otra para los datos · Decidido (ajusta D-42)
 
@@ -1021,6 +1021,72 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 
 ---
 
+## Parte 12 — Lo que se decide al construir la fase 1
+
+### D-71 — La clave de administración se crea al emparejar, no en el primer arranque · Decidido (set A de la fase 1)
+
+**Problema.** La tabla `identity` exigía la clave pública de administración desde que existe el equipo, así que el asistente del primer arranque (V-11) tendría que crearla. En Windows es una clave de Windows Hello (`D-60`): crearla pide el PIN o la huella, y sin Hello configurado no se puede. Pero en la fase 1 ninguna acción la usa: firma emparejamientos, revocaciones y permisos (ARQ 9.2), que llegan en la fase 2.
+
+**Opciones.**
+1. Crearla en el asistente: un paso más con el diálogo de Hello. Sin Hello configurado, no se termina el asistente ni se usa la app.
+2. Crearla la primera vez que haga falta, al emparejar el primer equipo. Hasta entonces `admin_public_key` queda vacía.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-12-10). La app de la fase 1 funciona en un equipo sin Windows Hello, y el usuario ve el diálogo de presencia cuando tiene sentido (al emparejar), no en un asistente donde aún no significa nada. No se pierde seguridad: sin la clave no se puede firmar ningún registro de pares o permisos, y el núcleo ignora los que no llevan firma (MODELO-DATOS 4.2). Esquema v1.3: `identity.admin_public_key` admite `NULL` (migración 3 de `device.sqlite`, MODELO-DATOS 4.5).
+
+**Lo que cuesta.** La fase 2 tiene que crear la clave dentro del flujo de emparejar (V-08), con su error propio si Hello no está configurado, y guardarla en `identity` antes de firmar el primer registro.
+
+**Revisar si** alguna acción de las fases 1 a 3 llega a necesitar presencia del usuario antes de emparejar.
+
+### D-72 — Los Mac sin Secure Enclave no son compatibles, por ahora · Decidido (set A de la fase 1)
+
+**Problema.** ARQ 9.2 prevé un plan B para equipos sin chip de seguridad: guardar la identidad en el almacén seguro del sistema. En Windows es el almacén de claves con DPAPI y ya está hecho (TT-0.06). En macOS sería el llavero, y quedó pendiente decidir si merece la pena (TT-0.06, «Sin Secure Enclave»). Tienen Secure Enclave todos los Mac con chip de Apple y los Intel con chip T2 (de 2018 en adelante); no lo tienen los Intel anteriores ni, en general, las máquinas virtuales.
+
+**Opciones.**
+1. Dar soporte con el llavero: más código, otra forma de guardar la clave y menos protección (la clave queda cifrada con la cuenta del usuario, no en un chip).
+2. No dar soporte por ahora: en un Mac así, la app explica que no es compatible.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-12-10). Los Mac de la casa tienen chip de Apple y el plan B añadiría una forma de guardar la clave más débil solo para equipos de hace más de siete años. `atmosphere-platform` devuelve `NoCompatible` con la explicación (`claves::identidad`).
+
+**Lo que cuesta.** Un Mac Intel anterior a 2018 de la familia no podrá usar Atmosphere. Las pruebas de macOS en máquinas virtuales (sin Secure Enclave) se saltan los tests del chip, como ya hacían.
+
+**Revisar si** aparece en casa un Mac sin Secure Enclave que haga falta usar, o si la fase 7 (iPhone) pide un plan B común.
+
+### D-73 — El aviso de disco sin cifrar llega en la fase 1, leyendo la propiedad del Explorador · Decidido (set A de la fase 1)
+
+**Problema.** El plan ponía la comprobación del cifrado de disco en la fase 5, pero ARQ 9.6 dice que se comprueba al arrancar y en cada volumen, y HU-1.03 la pide ya (PA-03). Además, la consulta oficial de BitLocker (WMI, `Win32_EncryptableVolume`) exige ser administrador, y la app no se ejecuta como tal.
+
+**Opciones.**
+1. Esperar a la fase 5.
+2. Adelantar a la fase 1 solo el aviso (A-10, EE-07, V-13-E02), leyendo la propiedad del shell `System.Volume.BitLockerProtection`, que es la que usa el Explorador para mostrar el candado a cualquier usuario.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-12-10), como recomendaba PA-03. Es barato y cambia desde el primer día lo que el usuario sabe de su riesgo. La propiedad no está documentada: solo se interpretan sus valores conocidos (1, 3 y 5, cifrado; 2, sin cifrar) y cualquier otro se muestra como «No se puede comprobar», nunca como aviso falso ni como «todo bien» falso (`platform::volumen`).
+
+**Lo que cuesta.** Depender de una propiedad no documentada, que Windows podría cambiar. FileVault en macOS queda como «No se puede comprobar» hasta la versión de Mac.
+
+**Revisar si** una actualización de Windows cambia los valores de la propiedad (el test de cada valor lo detectaría en el PC), o al hacer la versión de macOS.
+
+### D-74 — Cada set trae sus tests de integración, completos, sin atajos y que cuentan lo que hacen · Decidido (usuario, 2026-12-11)
+
+**Problema.** `D-57` pide que cada historia traiga sus tests, pero cada uno prueba su pieza: el núcleo con una identidad en memoria, la interfaz con datos de ejemplo. Una funcionalidad puede pasar todos sus tests unitarios y fallar al juntarse con lo demás: el chip de verdad, la base en disco, un reinicio de la app.
+
+**Opciones.**
+1. Confiar en los tests de cada historia y en la comprobación a mano del usuario.
+2. Que cada set añada tests de integración que recorran sus funcionalidades juntas, como las usaría la app.
+
+**Elegido y por qué.** La 2, decidida por el usuario (2026-12-11). Reglas:
+
+- **Completos:** recorren las historias del set de principio a fin y juntas, por la misma capa que usa la ventana (`app::nucleo` desde el set A), incluido cerrar y volver a abrir la app.
+- **Sin atajos:** nada simulado que cambie el resultado. Chip de seguridad, disco, bases de datos y sistema de verdad; nada de identidades en memoria ni respuestas fijas. Solo se aísla lo necesario para no tocar los datos reales del equipo: otra carpeta de datos y otro nombre de clave. Si el equipo no puede hacer la prueba, el test lo dice en grande y no cuenta como pasada (`SALTADO`).
+- **Cuentan lo que hacen:** cada paso se escribe en la consola (qué se hace y qué se comprueba, con su resultado), para que quien lo ejecute vea lo que se ha probado sin leer el código.
+- **Impecables:** comprueban resultados exactos, no «que no falle». Prueban también lo que no debe pasar (saltarse un paso, una clave borrada…), dejan el equipo como estaba aunque fallen y no dependen del orden ni de otras pruebas.
+- Van en la batería del set, `<módulo>\tests\fase<n>_set_<letra>.rs`, que lanza `.\pruebas -Modo Completas -Fase <n> -Set <letra>` (con `--nocapture`).
+
+**Lo que cuesta.** Más código de pruebas por set, que la capa de la app se pueda usar sin ventana (`app::nucleo`) y más tiempo de máquina al cerrar cada set.
+
+**Revisar si** alguna batería tarda tanto que deja de lanzarse al cerrar el set: entonces, partirla, no recortarla.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1095,3 +1161,7 @@ Al superar el límite, la versión más antigua deja de tener contenido: sigue e
 | D-68 | Registro del anfitrión que no cuadra: se sincroniza y se avisa | Decidido (set H, revisa D-53) | 11 |
 | D-69 | Sustituir en dos pasos, con el diario de intenciones | Decidido (set I) | 11 |
 | D-70 | Espacio de los archivos y coste de gestión, siempre a la vista | Decidido (set I, idea del usuario) | 11 |
+| D-71 | La clave de administración se crea al emparejar | Decidido (set A de la fase 1) | 12 |
+| D-72 | Mac sin Secure Enclave: no compatible por ahora | Decidido (set A de la fase 1) | 12 |
+| D-73 | Aviso de disco sin cifrar en la fase 1, sin administrador | Decidido (set A de la fase 1) | 12 |
+| D-74 | Tests de integración por set: completos, sin atajos y que cuentan lo que hacen | Decidido (usuario) | 12 |

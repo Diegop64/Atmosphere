@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Estado** | v0.3 — alineada con la arquitectura v0.11 |
-| **Fecha** | 2026-11-28 |
+| **Estado** | v0.4 — alineada con la arquitectura v0.11 |
+| **Fecha** | 2026-12-10 |
 | **Corresponde a** | [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 · [backlog](backlog/README.md) (cada historia cita sus pantallas y avisos) |
 | **Documentos hermanos** | [ARQUITECTURA.md](ARQUITECTURA.md) (manda) · [FASES-DESARROLLO.md](FASES-DESARROLLO.md) · [GUIA-CONCEPTOS.md](GUIA-CONCEPTOS.md) · [DECISIONES.md](DECISIONES.md) |
 
@@ -751,7 +751,7 @@ V-07.b
 |---|---|---|---|
 | V-07-E01 | Pestañas | General · Reglas · Versiones y protección · Equipos con acceso (deshabilitada por fase hasta la 3). | 1 |
 | V-07-E02 | Nombre visible | Editable. Cambiarlo no cambia el nombre de la carpeta en el disco. | 1 |
-| V-07-E03 | Ubicación | Ruta en el disco (solo lectura), sistema de archivos, estado del cifrado de ese disco (fase 5, ver `PA-03`), **Mostrar en el Explorador**. | 1 |
+| V-07-E03 | Ubicación | Ruta en el disco (solo lectura), sistema de archivos, estado del cifrado de ese disco (`D-73`), **Mostrar en el Explorador**. | 1 |
 | V-07-E04 | Espacio ocupado | Archivos · Historial · Papelera · Total, y el espacio libre del disco con el espacio reservado: «F: 120 GB libres (10 GB reservados para el historial)». | 1 |
 | V-07-E05 | «Analizar de nuevo» | Abre V-06.b sin antivirus; las sugerencias que se acepten crean reglas o renombran. | 1 |
 | V-07-E06 | «Quitar carpeta compartida…» | A-19. | 1 |
@@ -1045,7 +1045,7 @@ V-11.c
 | V-11-E02 | Nombre del equipo | Campo con el nombre de Windows propuesto. «Así lo verás tú y, cuando los emparejes, tus otros equipos.» | 1 |
 | V-11-E03 | Creación de la identidad | Al pulsar Siguiente en E02: «Creando la identidad de este equipo…» y el resultado: «Protegida por el chip de seguridad del equipo» o «Guardada en el almacén seguro de Windows (este equipo no tiene chip de seguridad compatible)». Muestra la huella corta. | 1 |
 | V-11-E04 | Elección de modo | **Entre mis equipos** (seleccionada) y **Con un equipo siempre encendido** deshabilitada por fase con «Próximamente». | 1 (nodo: 6) |
-| V-11-E05 | Comprobaciones | Lista: cifrado del disco del sistema (BitLocker), espacio libre. Cada una ✓ o (!) con su explicación (A-10 en línea). No impiden continuar. | 1 (cifrado: ver `PA-03`) |
+| V-11-E05 | Comprobaciones | Lista: cifrado del disco del sistema (BitLocker), espacio libre. Cada una ✓ o (!) con su explicación (A-10 en línea). No impiden continuar. | 1 (`D-73`) |
 | V-11-E06 | Carpetas compartidas encontradas | Si hay `.atmosphere` en algún disco: «Hemos encontrado carpetas compartidas de una instalación anterior: Proyectos (F:), Fotos (F:).» Casillas y **Recuperar las seleccionadas** (A-36). | 5 |
 | V-11-E07 | Listo | «Listo. Añade tu primera carpeta compartida.» **Añadir carpeta compartida…** (abre V-06) · **Lo haré después**. | 1 |
 
@@ -1163,13 +1163,13 @@ V-13.a
 | ID | Elemento | Contenido y comportamiento | Fase |
 |---|---|---|---|
 | V-13-E01 | Resumen de estado | «Todo bien» o «`n` cosas necesitan tu atención», con la lista enlazada. Es lo que alimenta el indicador del pie de la barra lateral (V-01-E07). | 1 |
-| V-13-E02 | Cifrado del disco | Por volumen: el del sistema y cada uno que aloje una carpeta compartida, con las carpetas que contiene. ✓ activado / (!) sin cifrar con **Cómo activarlo** (abre la ayuda de BitLocker de Windows) / «No se puede comprobar». | 5 (ver `PA-03`) |
+| V-13-E02 | Cifrado del disco | Por volumen: el del sistema y cada uno que aloje una carpeta compartida, con las carpetas que contiene. ✓ activado / (!) sin cifrar con **Cómo activarlo** (abre el panel de BitLocker de Windows) / «No se puede comprobar». | 1 (`D-73`) |
 | V-13-E03 | Espacio libre | Por volumen con carpetas compartidas: libre, reservado, y estado (A-11 si se agota la reserva). | 1 |
 | V-13-E04 | Espacio por carpeta compartida | Por carpeta, y en total: Archivos · Gestión (Historial · Papelera · Lista y registro), con el mismo desglose que V-02-E16 (`H-22`, `D-70`). | 1 |
 | V-13-E05 | Registro | Última comprobación y resultado; **Comprobar ahora** (igual que V-05-E06, para todas las carpetas). | 1 |
 | V-13-E06 | Integridad del historial | Última comprobación completa (recalcular huellas del historial y del disco), resultado, **Comprobar ahora**, y frecuencia automática. | 5 |
 | V-13-E07 | Copias de seguridad | Guía: «Atmosphere no protege de que se rompa el disco. Haz copias de F:\Proyectos y F:\.atmosphere en otro disco.» y la comprobación de la fase 5. Desde la fase 1 se muestra la frase de aviso, sin comprobación. | 1 (texto) / 5 |
-| V-13-E08 | Este equipo (V-13.b) | Nombre (editable), huella, dónde se guarda la identidad, modo («Entre mis equipos»; el otro, próximamente), versión de la app. | 1 |
+| V-13-E08 | Este equipo (V-13.b) | Nombre (editable), huella e identificador completo, dónde se guarda la identidad, clave de administración («Se creará al emparejar el primer equipo» hasta la fase 2, `D-71`), modo («Entre mis equipos»; el otro, próximamente), versión de la app y del esquema de datos. | 1 |
 | V-13-E09 | Caché y enviados (V-13.c) | Caché: espacio usado, **Tamaño máximo**, **Liberar espacio ahora**. Enviados: activado (texto y documentos por debajo del umbral), espacio usado, **Tamaño máximo**. | 3 / 4 |
 | V-13-E10 | Actualizaciones (V-13.d) | Versión instalada, **Buscar actualizaciones**, **Buscar automáticamente** (interruptor), estado («Tienes la última versión» / A-37). Texto: «Es la única conexión de Atmosphere a Internet.» | 5 |
 | V-13-E11 | General (V-13.e) | **Abrir Atmosphere al iniciar Windows** (activado), **Al cerrar la ventana, seguir funcionando en segundo plano** (activado, ver `PA-02`), **Notificaciones del sistema** (por tipo), **Tamaño del texto**, **Avisos que ocultaste** con **Volver a mostrarlos**. | 1 |
@@ -1191,7 +1191,7 @@ V-13.a
 | Comprobando | Cada línea de E01 a E06 muestra «Comprobando…» hasta tener resultado. |
 | Error | «No se ha podido comprobar `<x>`.» en su línea. |
 | Vacío / sin conexión | No aplica. |
-| Deshabilitado por fase | E02, E06, E10 hasta la 5; E09 hasta la 3; E12 hasta la 7; E13 hasta la 6. |
+| Deshabilitado por fase | E06, E10 hasta la 5; E09 hasta la 3; E12 hasta la 7; E13 hasta la 6. |
 
 ---
 
@@ -1335,7 +1335,7 @@ Se muestran en la barra lateral (V-01-E02, texto corto), en la franja de la carp
 | EE-04 | **Freno de seguridad** | Mano abierta en alto | Aviso | Activación pendiente de revisar en V-10. | 1 |
 | EE-05 | **En pausa por seguridad** | Dos barras verticales | Aviso | Freno con origen fuera de Atmosphere: los otros equipos ven el estado anterior (`D-41`). | 4 (hueco 1) |
 | EE-06 | **Historial en pausa: poco espacio** | Disco con exclamación | Peligro | Reserva de espacio agotada (A-11). | 1 |
-| EE-07 | **Disco sin cifrar** | Candado abierto | Aviso | El volumen de la carpeta no tiene BitLocker/FileVault (A-10). | 5 (ver `PA-03`) |
+| EE-07 | **Disco sin cifrar** | Candado abierto | Aviso | El volumen de la carpeta no tiene BitLocker/FileVault (A-10). | 1 (`D-73`) |
 | EE-08 | **Disco no encontrado** | Disco tachado | Peligro | El volumen no está montado (A-17, `PA-10`). | 1 |
 | EE-09 | **Registro alterado** / **Historial dañado** | Triángulo con exclamación | Peligro | Comprobación del registro o del historial fallida (A-39). | 1 |
 | EE-10 | **Compartida · `n` van por detrás** | Dos flechas divergentes | Informativo | En el equipo que la guarda: equipos con acceso que no tienen los últimos cambios. | 3 |
@@ -1533,7 +1533,7 @@ Si la foto es grande (o la copia tarda más de 10 s), antes aparece A-01. Desde 
 | A-07 | **Restaurar versión** · diálogo | «Restaurar esta versión» o «Restaurar como estaba». | «Se creará una versión nueva (**v8**) con el contenido de la **v3** del 12/11 a las 18:30. La versión actual (v7) seguirá en el historial.» Si está en la papelera: «El archivo saldrá de la papelera.» | **Restaurar** · Cancelar | 1 |
 | A-08 | **Eliminar definitivamente** · diálogo | Desde V-04, en el equipo que guarda la carpeta. | «**`n` elementos se eliminarán para siempre**, con todo su historial. No se podrán recuperar desde ningún equipo. Se liberarán `x`. A continuación Windows te pedirá que confirmes que eres tú.» | **Cancelar** · Eliminar definitivamente (→ A-09) | 5 |
 | A-09 | **Confirma que eres tú** · diálogo del sistema | Mostrar un código de emparejamiento, guardar el nombre de un equipo recién emparejado, compartir o cambiar permisos, quitar acceso, revocar, confirmar una revocación recibida, sustituir un equipo, eliminar definitivamente (ver `PA-09`). | No hay diálogo previo de la app: se abre directamente Windows Hello (o Touch ID / contraseña en macOS) con el motivo: «Atmosphere: confirma que quieres `<revocar el acceso de PC-viejo>`.» Si se cancela o falla, en la vista: «No se ha confirmado que eres tú. No se ha cambiado nada.» Sin Windows Hello configurado, el sistema pide la contraseña de la cuenta. | Los del sistema | 2 |
-| A-10 | **Disco sin cifrar** · franja global y en línea | Al arrancar y al crear una carpeta compartida, por cada volumen sin cifrado de disco (9.6). | «**El disco F: no está cifrado.** Si alguien se lleva el equipo o el disco, podrá leer tus carpetas compartidas y todo su historial. Activa BitLocker para protegerlo.» | Cómo activarlo · **Recordármelo más tarde** | 5 (ver `PA-03`) |
+| A-10 | **Disco sin cifrar** · franja global y en línea | Al arrancar y al crear una carpeta compartida, por cada volumen sin cifrado de disco (9.6). | «**El disco F: no está cifrado.** Si alguien se lleva el equipo o el disco, podrá leer tus carpetas compartidas y todo su historial. Activa BitLocker para protegerlo.» | Cómo activarlo · **Recordármelo más tarde** | 1 (`D-73`) |
 | A-11 | **Poco espacio: historial en pausa** · franja global y notificación | Se agota la reserva de espacio libre de un volumen (DUD-32). | «**Queda poco espacio en F:** (`x` libres; Atmosphere reserva 10 GB). Seguimos registrando los cambios, pero **no podemos guardar las versiones anteriores** de lo que cambies fuera de Atmosphere hasta que liberes espacio. Aparecerán como "contenido no conservado".» | Ver qué ocupa espacio · **Entendido** | 1 |
 | A-12 | **Nombre no válido** · en línea / diálogo al añadir | Renombrar, crear carpeta, nombre visible (en línea); añadir archivos con nombres no portables (diálogo); nombre no válido creado en disco (V-02-E18). | En línea: «Este nombre no vale en todos tus equipos: `<no puede contener : * ? " < > \| / \ — no puede terminar en punto o espacio — "CON" es un nombre reservado de Windows — la ruta pasaría de 200 caracteres — ya hay un elemento con ese nombre — contiene caracteres invisibles>`. Prueba con «`<propuesta>`».» Al añadir: «`n` archivos tienen nombres que no valen en otros equipos. Se añadirán con estos nombres:» + tabla original → corregido (editable). En disco: «Este nombre no vale en otros equipos, así que no se compartirá hasta que lo cambies.» | En línea: Usar «`<propuesta>`» (confirmar deshabilitado mientras no sea válido). Al añadir: **Añadir con los nombres corregidos** · Cancelar. En disco: **Renombrar a «`<propuesta>`»** · Elegir otro nombre | 1 |
 | A-13 | **Archivo en uso** · diálogo | Una operación iniciada en esta ventana no puede sustituir o mover un archivo abierto (`H-14`). | «**informe.docx está abierto en otro programa** y Windows no deja cambiarlo. Atmosphere lo intentará de nuevo sola; en cuanto cierres el programa, se aplicará `<la restauración / el cambio>`.» | **Entendido** · Cancelar `<la restauración>` | 1 |
@@ -1668,7 +1668,7 @@ Cada pregunta señala algo de la arquitectura o del plan que no se puede represe
 |---|---|---|
 | PA-01 | «Carpeta compartida» en la interfaz; «espacio» queda como término de diseño. | `D-47` |
 | PA-02 | Sigue en segundo plano y arranca con el equipo. Avisa a los 5 minutos de inactividad y se cierra a los 20; modificable, con «no cerrar nunca». Aviso A-41. | `D-48`, ARQ 6.13, HU-1.48, HU-1.49 |
-| PA-03 | El aviso de disco sin cifrar está en la fase 1. | HU-1.03 |
+| PA-03 | El aviso de disco sin cifrar está en la fase 1, leyendo la propiedad del Explorador (sin administrador). | HU-1.03, `D-73` |
 | PA-04 | «Verificar registro» está en la fase 1; la verificación periódica, en la fase 5. | HU-1.37, HU-5.02 |
 | PA-05 | `nombre (restaurado).ext`, y `(restaurado 2)` si existe. | ARQ 6.6 |
 | PA-06 | 100 archivos en 5 minutos. Es un número modificable en Ajustes de la app (0 lo desactiva). No hay regla de porcentaje. | `D-44`, ARQ 6.7 |
@@ -1709,3 +1709,4 @@ Cada pregunta señala algo de la arquitectura o del plan que no se puede represe
 | 0.1 | 2026-11-15 | Primera versión, a partir de la arquitectura v0.7. |
 | 0.2 | 2026-11-15 | Preguntas abiertas resueltas (tabla de la sección 9). Aviso A-41 de inactividad. Aviso de cifrado en la fase 1. Número del freno y tiempos de inactividad en Ajustes. |
 | 0.3 | 2026-11-28 | Set I (TT-0.13), lo decidido en el set H: aceptar una carpeta compartida (`D-65`: A-42, EE-17, V-01-E04); permisos por perfiles y revisión de cambios (`D-66`: V-07-E16, V-07-E22, EE-19, A-46); historial que ha cambiado sin bloquear la carpeta (`D-68`: A-30, EE-18, PA-14); modo seguro (RP-25: A-43, V-08-E18); el otro equipo no te reconoce (A-44, EQ-08); hora desajustada (RP-37: A-45, EQ-09); anulación de un aviso de revocación (RP-24: A-23, V-08-E16). Además, espacio de los archivos y coste de gestión siempre a la vista (`D-70`: V-15-E03, V-02-E05, V-02-E16, V-13-E04). |
+| 0.4 | 2026-12-10 | Set A de la fase 1: el aviso de disco sin cifrar pasa a la fase 1 (`D-73`; A-10, EE-07, V-11-E05, V-13-E02; resolución de PA-03). V-11-E03 y V-13-E08: la clave de administración se crea al emparejar (`D-71`), así que el primer arranque no la pide. |

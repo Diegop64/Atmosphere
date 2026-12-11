@@ -11,6 +11,12 @@
 //! - [`usn`]: leer el diario USN de NTFS para saber qué cambió con la app cerrada
 //!   (TT-0.04, set C).
 //!
+//! Desde la fase 1:
+//!
+//! - [`claves::identidad`]: la clave de identidad del equipo detrás del rasgo común del
+//!   núcleo (set A).
+//! - [`volumen`]: cifrado de disco (BitLocker, sin administrador) y espacio libre (set A).
+//!
 //! Las llamadas directas a Windows usan `windows-sys` y van en módulos aparte con `unsafe`
 //! permitido solo allí (D-56).
 
@@ -20,3 +26,4 @@ pub mod enlace;
 pub mod sustitucion;
 pub mod usn;
 pub mod vigilancia;
+pub mod volumen;

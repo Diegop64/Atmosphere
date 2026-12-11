@@ -8,3 +8,6 @@ Thumbs.db
 
 # Esquemas que genera Tauri al compilar
 /app/gen/
+
+# Caché de Python (tablero.py, scripts)
+__pycache__/
