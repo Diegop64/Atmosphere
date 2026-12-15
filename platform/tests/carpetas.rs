@@ -110,6 +110,23 @@ fn hu104_volumen_de_una_carpeta() {
     }
 }
 
+/// Exactamente dos permisos «permitir» con control total: el usuario (por su SID o por el
+/// alias que Windows le da, `LA` en GitHub Actions) y el sistema.
+#[cfg(windows)]
+fn solo_yo_y_el_sistema(sddl: &str, yo: &str) {
+    let p = carpetas::permisos_sddl(sddl);
+    assert_eq!(p.len(), 2, "solo dos permisos: {sddl}");
+    assert!(
+        p.iter().all(|x| x.tipo == "A" && x.derechos == "FA"),
+        "{sddl}"
+    );
+    assert!(
+        p.iter().any(|x| carpetas::es_titular(&x.titular, yo)),
+        "{sddl} sin {yo}"
+    );
+    assert!(p.iter().any(|x| x.titular == "SY"), "{sddl} sin el sistema");
+}
+
 /// La carpeta interna queda oculta y solo para el usuario y el sistema.
 #[test]
 fn seguridad_la_carpeta_interna_es_oculta_y_privada() {
@@ -121,13 +138,11 @@ fn seguridad_la_carpeta_interna_es_oculta_y_privada() {
     {
         let yo = carpetas::usuario_actual().unwrap();
         assert!(p.starts_with("D:P"), "no hereda de arriba: {p}");
-        assert!(p.contains(&yo), "{p}");
-        assert!(p.contains(";;;SY)"), "{p}");
-        assert_eq!(p.matches("(A;").count(), 2, "solo dos permisos: {p}");
+        solo_yo_y_el_sistema(&p, &yo);
         // Lo que se crea dentro lo hereda.
         std::fs::create_dir_all(c.join("x")).unwrap();
         let px = carpetas::permisos(&c.join("x")).unwrap();
-        assert!(px.contains(&yo) && px.matches("(A;").count() == 2, "{px}");
+        solo_yo_y_el_sistema(&px, &yo);
         // Y repetir no falla.
         carpetas::preparar_carpeta_interna(dir.ruta()).unwrap();
     }

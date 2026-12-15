@@ -22,6 +22,11 @@ pub(super) const SPACE: &[Migration] = &[
         version: 3,
         sql: include_str!("../../../docs/esquema/migraciones/space-3.sql"),
     },
+    // Esquema v1.6 (set F de la fase 1): versiones de documentos que se conservan (D-59).
+    Migration {
+        version: 4,
+        sql: include_str!("../../../docs/esquema/migraciones/space-4.sql"),
+    },
 ];
 
 pub(super) const DEVICE: &[Migration] = &[

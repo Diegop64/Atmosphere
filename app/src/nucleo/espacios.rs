@@ -297,6 +297,10 @@ impl Abierto {
         self.interna.as_deref()
     }
 
+    pub(super) fn nombre(&self) -> &str {
+        &self.nombre
+    }
+
     pub(super) fn raiz(&self) -> &Path {
         &self.raiz
     }
@@ -374,11 +378,11 @@ fn disco(raiz: &Path) -> String {
     }
 }
 
-fn hex(id: &[u8; 16]) -> String {
+pub(super) fn hex(id: &[u8; 16]) -> String {
     espacio::hex_id(id)
 }
 
-fn id(s: &str) -> Resultado<[u8; 16]> {
+pub(super) fn id(s: &str) -> Resultado<[u8; 16]> {
     espacio::id_de_hex(s).ok_or_else(|| format!("identificador no válido: {s}"))
 }
 
@@ -1087,7 +1091,7 @@ fn estado_fila(carpeta: bool, estado: Option<&str>) -> &'static str {
 }
 
 /// V-02-E06: «Cómo se protege», según la categoría, cómo está guardado y el estado.
-fn proteccion(
+pub(super) fn proteccion(
     categoria: Option<&str>,
     storage: Option<&str>,
     estado: Option<&str>,
@@ -1120,7 +1124,7 @@ fn proteccion(
 
 /// Por encima, un texto no tiene diferencias línea a línea (`space.text_threshold`, 5 MB;
 /// `D-76`).
-const UMBRAL_DIFERENCIAS: u64 = 5 * 1024 * 1024;
+pub(super) const UMBRAL_DIFERENCIAS: u64 = 5 * 1024 * 1024;
 
 fn info_preparar(p: &Progreso) -> Option<InfoPreparar> {
     let inicio = p.inicio_preparar.lock().ok().and_then(|x| *x)?;

@@ -1184,6 +1184,40 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-79 — Historial y diferencias: cómo se guardan los documentos y cómo se compara · Decidido (set F de la fase 1, 2026-12-15)
+
+**Problema.** HU-1.14, HU-1.15 y HU-1.16 piden ver el historial de cualquier archivo, comparar dos versiones de texto y recuperar versiones de documentos. Quedaba por decidir, con medidas (hallazgo 0 de TT-0.05), si las versiones de los documentos se guardan enteras en `whole\` (`D-58`) o por bloques; qué se usa para comparar textos; y dónde se guarda cuántas versiones de cada documento se conservan (`D-59`).
+
+**Opciones y elegido.** El usuario eligió las recomendadas (2026-12-15):
+
+1. **Medir con documentos de verdad antes de decidir.** Sin Office en el PC, el usuario instaló LibreOffice y guardó un `.docx` 6 veces con cambios pequeños. La medida la hace `core/examples/documentos.rs`, que lee las versiones de una carpeta compartida (en modo lectura, sin migrar la base, con la app abierta) y calcula lo que ocuparían enteras, por bloques al llegar y como enlace que pasa a bloques al sustituirse:
+
+   | `PruebasLibreOffice.docx`, 6 versiones | Enteras (ahora) | Bloques al llegar | Enlace y bloques al sustituirse |
+   |---|--:|--:|--:|
+   | Bloques de 16 KB de media | 257 KB | 280 KB | 216 KB |
+   | Bloques de 64 KB de media | 257 KB | 338 KB | 256 KB |
+
+   LibreOffice escribe un archivo nuevo al guardar, así que **no se perdió ninguna versión**; cada guardado vuelve a comprimir el zip entero, así que los bloques nuevos por versión fueron 63 de 83 KB (16 KB de media) y los bloques ahorran poco. El PDF editado con el Bloc de notas, que escribe encima del mismo archivo, **perdió 5 de 6 versiones** (la limitación conocida de `D-58`). En toda la carpeta compartida, guardar por bloques los 236 MB de documentos actuales costaría 65 MB más.
+
+   **Elegido: enteros, como ahora** (usuario, 2026-12-15): la versión actual no ocupa nada, se conservan las últimas `binary_versions_kept` y Office y LibreOffice no pierden versiones. Se vuelve a medir si aparece un Office de verdad (TT-0.05 midió un 2-9 % por versión con Word y PowerPoint) al hacer HU-1.18 (set G).
+2. **Diferencias con la librería `similar`** (3.3, Apache-2.0; solo `std`, `text` e `inline`): líneas con Myers y un tope de tiempo; dentro de una línea modificada, la parte cambiada por caracteres. Lo propio está en `core::diferencias`: UTF-8 con y sin marca y UTF-16 LE/BE con marca; finales CRLF, LF, CR o mezclados, que no cuentan como cambio (si solo cambian ellos: «Solo cambian los finales de línea (CRLF → LF).»); por encima de `space.text_threshold` (5 MB) o sin codificación reconocida, la tabla de datos de los documentos (V-03-E13).
+3. **Migración 4 de `space.sqlite` ahora:** `space.binary_versions_kept` (10 por defecto, 0 = todas, nunca negativo). Al llegar una versión de un documento que lo supera, la más antigua con contenido pasa a `storage = 'none'`, se quitan su fila de `contents` y su archivo de `whole\` y el registro lleva una entrada `purgar` («ruta (vN)»), dentro de la misma revisión. Cambiarlo desde la ventana llega con el set G.
+
+Además, decidido al hacerlo:
+
+- **Leer sin parar al escritor:** `Almacen::para_leer` y `Lector::solo_lectura` abren `space.sqlite` en modo lectura y **sin migrar** (`db::open_lectura`); una base más nueva que el programa se rechaza. Migrar es cosa del escritor.
+- **Cifras de líneas:** se calculan al abrir el historial, fuera de la cola, con 200 ms por versión y un segundo en total (ARQ 6.3), y se guardan con `Cola::anotar_cifras` (dato derivado, no es una revisión). Las que no da tiempo a calcular se calculan la vez siguiente.
+- **Comparar:** 2 s como mucho para emparejar líneas; si se pasa, la comparación es correcta pero puede no ser la más corta y se dice.
+- **«Abrir esta versión»:** una copia en `versiones-abiertas\` de la carpeta de datos de la app, con el nombre «informe (v3, solo lectura).md» y el atributo de solo lectura, abierta por el Explorador de Windows con su programa. Las copias de más de un día se borran al arrancar. **«Guardar una copia…»:** el diálogo de guardar de Windows se abre desde el núcleo (la ruta no pasa por la ventana, ARQ 9.8), con el nombre «informe (v3).md»; se escribe un temporal al lado y se renombra encima.
+- **Versión sin contenido, con su motivo:** «purgada» (más de las que se conservan) o «sobrescrita» (un programa escribió encima del archivo), por la entrada `purgar` del registro.
+- **Restaurar** (V-03-E06, E14) se ve deshabilitado hasta el set G.
+
+**Lo que cuesta.** Las versiones de documentos que un programa reescribe en el mismo archivo se siguen perdiendo, ahora con su motivo a la vista. Una dependencia más (`similar`, sin dependencias propias con esas funciones).
+
+**Revisar si** aparece un programa de uso habitual que escriba encima de sus documentos, o si Word guardado por Word ocupa por bloques mucho menos que entero (HU-1.18, set G).
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1266,3 +1300,4 @@ Además, decidido al hacerlo:
 | D-76 | Preparar el historial: textos grandes, binarios sin firma, varios hilos y lo que ocupa | Decidido (set C de la fase 1) | 12 |
 | D-77 | Análisis al compartir, antivirus y reglas: cómo se hacen | Decidido (set D de la fase 1) | 12 |
 | D-78 | Versionar lo que cambia en el disco: cómo se hace | Decidido (set E de la fase 1) | 12 |
+| D-79 | Historial y diferencias: documentos enteros, `similar` y cuántas versiones se conservan | Decidido (set F de la fase 1) | 12 |

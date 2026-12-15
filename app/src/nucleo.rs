@@ -20,6 +20,7 @@ use serde::Serialize;
 
 mod analisis;
 mod espacios;
+mod historial;
 mod vigilancia;
 
 pub use analisis::{
@@ -28,6 +29,10 @@ pub use analisis::{
 pub use espacios::{
     Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo, Vista,
     MAX_PAGINA, POR_LOTE,
+};
+pub use historial::{
+    nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
+    LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
 pub use vigilancia::InfoVigilancia;
 
@@ -219,6 +224,7 @@ impl Nucleo {
             espacios: espacios::Espacios::default(),
         };
         n.comprobar_identidad_guardada();
+        n.limpiar_abiertas();
         n.abrir_espacios();
         n
     }

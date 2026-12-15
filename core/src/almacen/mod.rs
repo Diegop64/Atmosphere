@@ -295,6 +295,18 @@ pub struct Preparado {
     pub bloques: Vec<BloquePreparado>,
 }
 
+impl BloquePreparado {
+    /// Bytes que ocuparía en un paquete, cabecera incluida (0 si es un repetido dentro del
+    /// mismo contenido, que no se vuelve a escribir).
+    pub fn bytes_en_paquete(&self) -> u64 {
+        if self.cuerpo.is_empty() && self.crudo > 0 {
+            0
+        } else {
+            (CABECERA_REGISTRO + self.cuerpo.len()) as u64
+        }
+    }
+}
+
 impl Preparado {
     /// Bytes que ocuparían sus bloques en un paquete, cabeceras incluidas (sin quitar los
     /// que ya estén guardados).
@@ -428,6 +440,81 @@ struct PaqueteAbierto {
     confirmado: u64,
     /// Fin actual del archivo (lo confirmado más lo escrito en el lote).
     fin: u64,
+}
+
+/// Un almacén abierto solo para leer ([`Almacen::para_leer`]): reconstruye contenidos por
+/// bloques y lee los guardados enteros en `whole\`, sin escribir nada.
+#[derive(Debug)]
+pub struct Lectura(Almacen);
+
+impl Lectura {
+    /// Los parámetros del almacén (tamaños de bloque y nivel de zstd).
+    pub fn parametros(&self) -> Parametros {
+        self.0.parametros()
+    }
+
+    /// Reconstruye un contenido guardado por bloques, verificando cada bloque y el total.
+    ///
+    /// # Errors
+    ///
+    /// Si no está, o algún bloque está dañado.
+    pub fn reconstruir(
+        &mut self,
+        h: &Huella,
+        salida: &mut impl Write,
+    ) -> Result<u64, ErrorAlmacen> {
+        self.0.reconstruir(h, salida)
+    }
+
+    /// El contenido entero de una versión según cómo se guardó (`chunks` o `whole`), en
+    /// memoria. Comprueba la huella también en los enteros (un enlace de `whole\` puede
+    /// haberse reescrito fuera: entonces no es esa versión).
+    ///
+    /// # Errors
+    ///
+    /// Si no está o no coincide con su huella.
+    pub fn contenido(&mut self, h: &Huella, storage: &str) -> Result<Vec<u8>, ErrorAlmacen> {
+        let mut v = Vec::new();
+        self.escribir(h, storage, &mut v)?;
+        Ok(v)
+    }
+
+    /// Como [`Lectura::contenido`], escribiendo en `salida` (para sacar una copia a disco).
+    ///
+    /// # Errors
+    ///
+    /// Si no está o no coincide con su huella.
+    pub fn escribir(
+        &mut self,
+        h: &Huella,
+        storage: &str,
+        salida: &mut impl Write,
+    ) -> Result<u64, ErrorAlmacen> {
+        match storage {
+            "chunks" => self.0.reconstruir(h, salida),
+            "whole" => {
+                let ruta = self.0.dir.join("whole").join(hex(h));
+                let mut f = File::open(&ruta).map_err(|_| ErrorAlmacen::NoExiste(*h))?;
+                let mut hasher = blake3::Hasher::new();
+                let mut buf = vec![0u8; 1 << 20];
+                let mut total = 0u64;
+                loop {
+                    let n = f.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    hasher.update(&buf[..n]);
+                    salida.write_all(&buf[..n])?;
+                    total += n as u64;
+                }
+                if hasher.finalize().as_bytes() != h {
+                    return Err(ErrorAlmacen::ContenidoDanado(*h));
+                }
+                Ok(total)
+            }
+            _ => Err(ErrorAlmacen::NoExiste(*h)),
+        }
+    }
 }
 
 /// Un almacén abierto. Un solo escritor a la vez.
@@ -566,6 +653,55 @@ impl Almacen {
         std::fs::create_dir_all(carpeta_interna.join("packs"))?;
         let apertura = alm.recortar_abiertos()?;
         Ok((alm, apertura))
+    }
+
+    /// Abre el almacén de un espacio **solo para leer**, a la vez que el escritor único lo
+    /// tiene abierto (set F de la fase 1: abrir, guardar y comparar versiones con la app en
+    /// marcha). Abre la base en modo lectura, sin migrarla, y no repara nada (eso lo hace el
+    /// escritor con [`Almacen::abrir_espacio`]) y solo lee lo confirmado: un bloque cuyo paquete aún no
+    /// tiene esos bytes confirmados en el índice se rechaza, como siempre.
+    ///
+    /// # Errors
+    ///
+    /// Si no existe la base o sus parámetros no están (base de la v1 sin abrir nunca).
+    pub fn para_leer(carpeta_interna: &Path) -> Result<Lectura, ErrorAlmacen> {
+        let archivo = carpeta_interna.join("space.sqlite");
+        if !archivo.is_file() {
+            return Err(ErrorAlmacen::Io(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no existe {}", archivo.display()),
+            )));
+        }
+        let db = db::open_lectura(&archivo, DbKind::Space)?;
+        let (min, med, max, paq, z): (i64, i64, i64, i64, i64) = db
+            .query_row(
+                "SELECT chunk_min, chunk_avg, chunk_max, pack_size, zstd_level FROM space",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|e| ErrorAlmacen::Parametros(format!("sin parámetros del almacén: {e}")))?;
+        let usize_de = |x: i64| {
+            usize::try_from(x)
+                .map_err(|_| ErrorAlmacen::Parametros(format!("valor imposible en space: {x}")))
+        };
+        let param = Parametros {
+            minimo: usize_de(min)?,
+            medio: usize_de(med)?,
+            maximo: usize_de(max)?,
+            tam_paquete: a_u64(paq, "space.pack_size")?,
+            nivel_zstd: i32::try_from(z)
+                .map_err(|_| ErrorAlmacen::Parametros(format!("zstd_level {z}")))?,
+        };
+        param.validar()?;
+        Ok(Lectura(Almacen {
+            dir: carpeta_interna.to_path_buf(),
+            db,
+            param,
+            abierto: None,
+            lectores: HashMap::new(),
+            descompresor: zstd::bulk::Decompressor::new()?,
+            compresor: zstd::bulk::Compressor::new(param.nivel_zstd)?,
+        }))
     }
 
     /// La conexión con `space.sqlite`: la del escritor único (`core::cola`), que guarda en

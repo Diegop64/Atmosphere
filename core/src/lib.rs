@@ -15,6 +15,7 @@ pub mod cbor;
 pub mod cola;
 pub mod comprobar;
 pub mod db;
+pub mod diferencias;
 pub mod equipo;
 pub mod espacio;
 pub mod identidad;

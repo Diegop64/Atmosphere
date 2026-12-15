@@ -25,7 +25,7 @@ La fase 0 probó cada pieza por separado. La fase 1 las junta en la app que una 
 | Indexación fase B en riesgo (34 MB/s necesarios; 24-35 MB/s medidos en frío) | TT-0.05, TT-0.11 | C |
 | Espacio de los archivos y coste de gestión siempre a la vista | `D-70` | C, R |
 | Pausas de varios segundos al confirmar lotes; probar `synchronous=NORMAL` | TT-0.11 (medido en el set E: no hay pausas; se queda `FULL`, `D-78`) | E |
-| Versiones de documentos: archivo entero o bloques. Decisión del usuario | TT-0.05, hallazgo 0 | F |
+| Versiones de documentos: archivo entero o bloques. Decisión del usuario | TT-0.05, hallazgo 0 (medido en el set F con LibreOffice: se quedan enteros, `D-79`) | F |
 | Sustitución en dos renombrados con el diario de intenciones | `D-69`, TT-0.03 | G, L |
 | Diario USN como atajo opcional | TT-0.04 | H |
 | Limpieza de temporales y sellado de paquetes al arrancar | TT-0.03, TT-0.05 | L |
@@ -207,7 +207,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-15: `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e,1f` (`pruebas-2026-12-15_230808`), 250 de 250, con la batería `fase1_set_f` (12 pasos); el usuario comprobó el historial y la comparación de un `.txt` y de un `.docx`. Documentos: se siguen guardando enteros, medido con LibreOffice (`D-79`) |
 | **Historias** | [HU-1.14](../historias/F1/HU-1.14.md) Ver el historial de un archivo (M) · [HU-1.15](../historias/F1/HU-1.15.md) Ver las diferencias entre dos versiones de texto (M) · [HU-1.16](../historias/F1/HU-1.16.md) Historial de documentos y otros binarios (S) — 5 puntos |
 | **Necesita de vosotros** | Documentos de Office guardados por Office de verdad, si los hay |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.3, 6.8 · `INTERFAZ.md`, solo las fichas V-03 |
@@ -221,7 +222,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. El visor muestra bien diferencias en UTF-8, UTF-16 y con finales de línea mezclados; un documento con más de 10 versiones conserva el contenido de las 10 últimas.
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e,1f` en verde: la batería `app\tests\fase1_set_f.rs` (`D-74`), con 13 versiones de un texto y sus cifras, las filas exactas de una comparación, UTF-16 y finales mezclados, un texto de más de 5 MB, un `.docx` con 13 versiones (se conservan 10), las copias de «Abrir» y «Guardar una copia…» y el cierre y la reapertura de la app.
+5. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 

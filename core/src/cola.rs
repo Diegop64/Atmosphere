@@ -110,6 +110,10 @@ enum Peticion {
     Sincronia {
         normal: bool,
     },
+    Cifras {
+        cifras: Vec<(i64, u64, u64)>,
+        respuesta: Sender<Result<(), String>>,
+    },
 }
 
 /// Lo que hizo un grupo de cambios de origen `disco` (set E, `D-78`).
@@ -125,6 +129,8 @@ pub struct ResumenDisco {
     pub ausentes: u64,
     /// Versiones anteriores que se perdieron al escribir encima de su enlace duro.
     pub no_conservadas: u64,
+    /// Versiones de documentos que dejaron de conservarse por pasar del límite (`D-59`).
+    pub purgadas: u64,
     /// Bytes nuevos en los paquetes.
     pub bytes_en_paquetes: u64,
     /// Revisión creada, si cambió algo de lo que se comparte.
@@ -197,6 +203,10 @@ impl Cola {
                             let _ = respuesta.send(r);
                         }
                         Peticion::Sincronia { normal } => escritor.sincronia_normal = normal,
+                        Peticion::Cifras { cifras, respuesta } => {
+                            let r = escritor.anotar_cifras(&cifras).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
                     }
                 }
             })?;
@@ -290,6 +300,27 @@ impl Cola {
             .as_ref()
             .ok_or("la cola está cerrada")?
             .send(Peticion::Disco { cambios, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Guarda las líneas añadidas y quitadas de unas versiones de texto (`version_id`, más,
+    /// menos), calculadas fuera de la cola al abrir el historial (ARQ 6.3, ESC-23). No es una
+    /// revisión: es un dato derivado que se podría volver a calcular.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn anotar_cifras(&self, cifras: Vec<(i64, u64, u64)>) -> Result<(), String> {
+        if cifras.is_empty() {
+            return Ok(());
+        }
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Cifras { cifras, respuesta })
             .map_err(|_| "el escritor del espacio no responde".to_string())?;
         rx.recv()
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
@@ -921,6 +952,24 @@ impl Escritor {
         Ok(nuevos)
     }
 
+    fn anotar_cifras(&mut self, cifras: &[(i64, u64, u64)]) -> rusqlite::Result<()> {
+        let t = self.alm.conexion().transaction()?;
+        {
+            let mut st = t.prepare_cached(
+                "UPDATE versions SET lines_added = ?2, lines_removed = ?3
+                  WHERE version_id = ?1 AND category = 'texto'",
+            )?;
+            for (v, mas, menos) in cifras {
+                st.execute(params![
+                    v,
+                    i64::try_from(*mas).unwrap_or(i64::MAX),
+                    i64::try_from(*menos).unwrap_or(i64::MAX)
+                ])?;
+            }
+        }
+        t.commit()
+    }
+
     #[allow(clippy::too_many_lines)]
     fn aplicar_disco(&mut self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, ErrorAlmacen> {
         let mut r = ResumenDisco::default();
@@ -1216,6 +1265,69 @@ impl Escritor {
                     r.no_conservadas += 1;
                 }
                 r.versiones += 1;
+                if n.categoria == "binario" {
+                    // D-59: de cada documento, las N últimas versiones con contenido.
+                    let quedan: i64 =
+                        t.query_row("SELECT binary_versions_kept FROM space", [], |f| f.get(0))?;
+                    if quedan > 0 {
+                        let mut st = t.prepare_cached(
+                            "SELECT version_id, content_hash, version_no FROM versions
+                              WHERE file_id = ?1 AND category = 'binario' AND storage <> 'none'
+                              ORDER BY version_no DESC LIMIT -1 OFFSET ?2",
+                        )?;
+                        let viejas: Vec<(i64, Vec<u8>, i64)> = st
+                            .query_map(params![&n.file_id[..], quedan], |f| {
+                                Ok((f.get(0)?, f.get(1)?, f.get(2)?))
+                            })?
+                            .collect::<rusqlite::Result<_>>()?;
+                        drop(st);
+                        for (vid, huella, no) in viejas {
+                            t.execute(
+                                "UPDATE versions SET storage = 'none' WHERE version_id = ?1",
+                                params![vid],
+                            )?;
+                            let otras: i64 = t.query_row(
+                                "SELECT count(*) FROM versions
+                                  WHERE content_hash = ?1 AND storage <> 'none'",
+                                params![&huella[..]],
+                                |f| f.get(0),
+                            )?;
+                            if otras == 0 {
+                                let antes: Option<String> = t
+                                    .query_row(
+                                        "SELECT storage FROM contents WHERE content_hash = ?1",
+                                        params![&huella[..]],
+                                        |f| f.get(0),
+                                    )
+                                    .optional()?;
+                                t.execute(
+                                    "DELETE FROM contents WHERE content_hash = ?1",
+                                    params![&huella[..]],
+                                )?;
+                                if antes.as_deref() == Some("whole") {
+                                    if let Ok(h) = <[u8; 32]>::try_from(huella.as_slice()) {
+                                        borrar_whole.push(h);
+                                    }
+                                }
+                            }
+                            r.purgadas += 1;
+                            registro::anotar(
+                                t,
+                                &space_id,
+                                &registro::Nueva {
+                                    fecha: ahora,
+                                    device_no,
+                                    equipo: &equipo,
+                                    accion: "purgar",
+                                    file_id: Some(&n.file_id),
+                                    ruta: Some(&format!("{} (v{no})", n.ruta)),
+                                    resultado: "aplicada",
+                                    seq: if hay_revision { Some(seq) } else { None },
+                                },
+                            )?;
+                        }
+                    }
+                }
                 if hay_revision {
                     registro::anotar(
                         t,

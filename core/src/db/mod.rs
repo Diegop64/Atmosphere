@@ -98,6 +98,24 @@ pub fn open(path: &Path, kind: DbKind) -> Result<Connection, DbError> {
     Ok(conn)
 }
 
+/// Abre una base que ya existe **solo para leer y sin migrarla** (set F de la fase 1: leer
+/// el historial a la vez que el escritor del espacio, o desde una herramienta con la app
+/// abierta). Migrar es cosa del escritor; una base más antigua se lee tal cual (las
+/// columnas nuevas no se usan al leer) y una más nueva da [`DbError::TooNew`].
+pub fn open_lectura(path: &Path, kind: DbKind) -> Result<Connection, DbError> {
+    let conn = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let supported = kind.latest_version();
+    let found = schema_version(&conn)?;
+    if found > supported {
+        return Err(DbError::TooNew { found, supported });
+    }
+    Ok(conn)
+}
+
 /// Crea una base de datos en memoria con el esquema más reciente. Para pruebas.
 pub fn open_in_memory(kind: DbKind) -> Result<Connection, DbError> {
     let mut conn = Connection::open_in_memory()?;

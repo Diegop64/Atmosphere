@@ -17,9 +17,9 @@ pub mod navegacion;
 
 use atmosphere_core::equipo::Ventana;
 use nucleo::{
-    Ajustes, AnalisisVista, AntivirusVista, Aviso, CambioVista, Candidatura, DetalleVista,
-    InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo, PreviaVista, ReglasVista, Resultado,
-    Vista,
+    Ajustes, AnalisisVista, AntivirusVista, Aviso, CambioVista, Candidatura, ComparacionVista,
+    DetalleVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
+    PreviaVista, ReglasVista, Resultado, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -278,6 +278,78 @@ async fn detalle(app: AppHandle, espacio: String, id: String) -> Resultado<Detal
     en_segundo_plano(app, move |n| n.detalle(&espacio, &id)).await?
 }
 
+// ── Historial y diferencias (set F) ─────────────────────────────────────────────────────
+
+/// V-03.a: el historial de un archivo (HU-1.14, HU-1.16).
+#[tauri::command]
+async fn historial(app: AppHandle, espacio: String, id: String) -> Resultado<HistorialVista> {
+    en_segundo_plano(app, move |n| n.historial(&espacio, &id)).await?
+}
+
+/// V-03.b: dos versiones comparadas (HU-1.15).
+#[tauri::command]
+async fn comparar(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    izquierda: i64,
+    derecha: i64,
+) -> Resultado<ComparacionVista> {
+    en_segundo_plano(app, move |n| n.comparar(&espacio, &id, izquierda, derecha)).await?
+}
+
+/// V-03-E06 «Abrir esta versión»: una copia temporal de solo lectura, abierta con su
+/// programa por el Explorador de la carpeta de Windows (como al hacer doble clic). La
+/// ventana no recibe la ruta (ARQ 9.8).
+#[tauri::command]
+async fn abrir_version(app: AppHandle, espacio: String, id: String, version: i64) -> Resultado<()> {
+    use atmosphere_platform::sistema::{programa_de_windows, EXPLORADOR};
+    let copia =
+        en_segundo_plano(app, move |n| n.copia_de_version(&espacio, &id, version)).await??;
+    let explorador = programa_de_windows(EXPLORADOR)
+        .ok_or_else(|| "No se encuentra el Explorador de Windows.".to_string())?;
+    std::process::Command::new(explorador)
+        .arg(&copia)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("No se pudo abrir la copia: {e}"))
+}
+
+/// V-03-E06 «Guardar una copia…»: el diálogo de guardar de Windows, abierto **desde aquí**
+/// (la ruta elegida no pasa por la ventana), con el nombre «informe (v3).md». `false` si se
+/// cierra el diálogo sin elegir.
+#[tauri::command]
+async fn guardar_version(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    version: i64,
+) -> Resultado<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Nucleo>();
+        let nombre = n.nombre_para_guardar(&espacio, &id, version)?;
+        let mut dialogo = app
+            .dialog()
+            .file()
+            .set_title("Guardar una copia de esta versión")
+            .set_file_name(&nombre);
+        if let Some(v) = app.get_webview_window("main") {
+            dialogo = dialogo.set_parent(&v);
+        }
+        let Some(destino) = dialogo.blocking_save_file() else {
+            return Ok(false);
+        };
+        let destino = destino
+            .into_path()
+            .map_err(|e| format!("No se puede guardar ahí: {e}"))?;
+        n.guardar_version(&espacio, &id, version, &destino)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("La tarea se interrumpió: {e}"))?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -389,6 +461,10 @@ pub fn run() {
             pausar,
             reanudar,
             detalle,
+            historial,
+            comparar,
+            abrir_version,
+            guardar_version,
             salir
         ])
         .run(tauri::generate_context!())

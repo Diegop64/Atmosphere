@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Estado** | v1.5 (`space.sqlite` en el esquema 3, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
-| **Fecha** | 2026-12-14 |
-| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql) |
-| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, y `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
+| **Estado** | v1.6 (`space.sqlite` en el esquema 4, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Fecha** | 2026-12-15 |
+| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql) |
+| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, y `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra). Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
 
 Este documento manda sobre los datos. Si la arquitectura y este documento discrepan en un nombre de tabla o de campo, vale este.
 
@@ -105,6 +105,7 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
 11. **Preparar el historial** (indexación, fase B; set C de la fase 1) no es una operación y no sube `seq`: completa la versión que creó el alta. En la misma transacción que el índice del almacén, rellena `content_hash`, `size`, `category`, `storage` y `mime` de la versión y pasa `disk_state` a `ok` (o a `en_uso` / `ausente`). `mime` guarda el tipo detectado por el contenido (`texto`, `pdf`, `office`, `jpeg`…) y, si la extensión decía otra cosa, `sospechoso:<tipo>`. Un documento con `storage = 'whole'` es un enlace duro en `whole\<huella>` y su fila de `contents` lleva `storage = 'whole'` (`D-58`, `D-76`). Un archivo con regla «sin historial» guarda su huella con `storage = 'none'`.
 12. **Lo ignorado por una regla** (`entries.excluded = 1`, set D de la fase 1, `D-77`) no es un borrado: `deleted` sigue a 0 y no va a la papelera. Al ignorar algo que ya estaba (`D-54`), se pone `excluded = 1` en la entrada y en **todo lo que tiene dentro** (a diferencia de mover o borrar, regla 3), en una sola operación que sube `seq`: la entrada más alta cierra y abre su fila de `entry_revs` con `deleted = 1` y lleva una entrada «retirar» en `log`; las de dentro no tocan `entry_revs` ni `log`. Al quitar la regla, lo mismo al revés, con «restaurar». Lo ignorado al crear la carpeta entra solo como su entrada más alta, con `excluded = 1`, `entry_revs.deleted = 1` y `disk_state = 'ok'`, sin su contenido; si después vuelve, su contenido se lee entonces y se da de alta con «crear». Los recuentos, la lista (salvo «Mostrar elementos ignorados») y la preparación del historial saltan `excluded = 1`.
 13. **Lo que cambia en el disco** (set E de la fase 1, `D-78`). Un grupo de hasta 500 rutas revisadas es **una revisión** (`seq` + 1, una fila en `applied_ops`) y una transacción, solo si cambia algo que se comparte. Un archivo leído con **la misma huella** que su versión actual no crea versión: solo se actualiza `disk_state` (tamaño, fecha, `fs_id`). Con otra huella, una versión de origen `disco` (`version_no` + 1), `entry_revs` cierra y abre su fila con el nuevo `version_id` y el registro lleva una entrada `nueva_version`. Lo nuevo entra como en el alta (versión 1 en `indexando`), con una entrada `crear` por cada entrada nueva más alta. Lo que ya no está en el disco solo cambia `disk_state.status` a `ausente` (no es un borrado: borrar es del set K). Un documento con `storage = 'whole'` reescrito **en el mismo archivo** pierde su contenido (compartía el enlace duro): su versión pasa a `storage = 'none'`, se quita su fila de `contents` y su archivo de `whole\` (lo único de `versions` que puede cambiar, además de completar la versión al prepararla).
+14. **Historial de los documentos y cifras de líneas** (set F de la fase 1, `D-59`, `D-79`). De cada archivo de categoría `binario` se conservan con contenido las últimas `space.binary_versions_kept` versiones (10; 0 = todas). Cuando una versión nueva lo supera, en la misma transacción, la más antigua con contenido pasa a `storage = 'none'`, se quitan su fila de `contents` (si ninguna otra versión la usa) y su archivo de `whole\`, y el registro lleva una entrada `purgar` con «ruta (vN)». `lines_added` y `lines_removed` de una versión de texto se rellenan después, al abrir el historial, sin subir `seq` (dato derivado que se podría volver a calcular). Con la regla 13, son lo único de `versions` que cambia después de crear y preparar la versión. Leer el historial abre la base en modo lectura y sin migrarla (`db::open_lectura`).
 
 ### 3.4 Esquema
 
@@ -433,6 +434,14 @@ Archivo: [esquema/migraciones/space-3.sql](esquema/migraciones/space-3.sql). Lo 
 |---|---|
 | `entries.excluded` (0/1, por defecto 0) | Lo ignorado por una regla «excluir» sale de la lista sin ser un borrado y vuelve al quitar la regla (`D-34`, `D-54`, `D-77`; regla 12 de 3.3) |
 | Índice parcial `entries_excluded` sobre `entries (parent_id) WHERE excluded = 1` | «Mostrar elementos ignorados» y quitar una regla, sin recorrer la tabla |
+
+### 3.7 Migración 4 (esquema v1.6)
+
+Archivo: [esquema/migraciones/space-4.sql](esquema/migraciones/space-4.sql). Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `space.binary_versions_kept` (entero ≥ 0, por defecto 10; 0 = sin límite) | Cuántas versiones de cada documento conservan su contenido (`D-59`, `D-79`; regla 14 de 3.3). Cambiarlo desde la ventana llega con el set G |
 
 ## 4. `device.sqlite`
 
@@ -887,6 +896,8 @@ SELECT (SELECT COALESCE(SUM(stored_len), 0) FROM chunks)
 | Crear carpeta | +1 | +1 | — | — | +1 |
 | Nueva versión | 1 modificada | cierra 1, abre 1 | +1 | Solo los bloques que cambian | +1 |
 | Cambios en el disco (un grupo de hasta 500, regla 13) | las que cambian | cierra 1, abre 1 por versión nueva | +1 por archivo con otra huella; 0 si es igual | Los bloques de los textos; enlace en `whole\` de los documentos | +1 por versión (`nueva_version`) y por entrada nueva más alta (`crear`) |
+| Documento que pasa de `binary_versions_kept` (dentro de la anterior, regla 14) | — | — | la más antigua con contenido pasa a `storage = 'none'` | Se quita su archivo de `whole\` | +1 (`purgar`) |
+| Abrir el historial (cifras de líneas, regla 14) | — | — | `lines_added`, `lines_removed` de las que falten | — | — |
 | Renombrar o mover (archivo o carpeta entera) | 1 modificada | cierra 1, abre 1 | — | — | +1 |
 | Borrar (archivo o carpeta entera) | 1 marcada | cierra 1, abre 1 | — | Un asset se mueve a archivos enteros | +1 |
 | Restaurar de la papelera | 1 modificada | cierra 1, abre 1 | — | — | +1 |
@@ -941,3 +952,4 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 1.3 | 2026-12-10 | Set A de la fase 1: migración 3 de `device.sqlite` (sección 4.5): la clave de administración se crea al emparejar (`D-71`); comprobaciones de tamaño en `identity`. Ajustes `asistente_paso` y `ventana`. |
 | 1.4 | 2026-12-13 | Set D de la fase 1: migración 3 de `space.sqlite` (sección 3.6), `entries.excluded` para lo ignorado por una regla (`D-77`). Reglas 11 y 12 de 3.3 (preparar el historial, del set C, y lo ignorado). Fila de cambiar las reglas en la sección 7. |
 | 1.5 | 2026-12-14 | Set E de la fase 1: regla 13 de 3.3 (lo que cambia en el disco, `D-78`) y su fila en la sección 7. Sin cambios en el esquema. |
+| 1.6 | 2026-12-15 | Set F de la fase 1: migración 4 de `space.sqlite` (sección 3.7), `space.binary_versions_kept` (`D-59`, `D-79`). Regla 14 de 3.3 (documentos que pasan del límite, cifras de líneas, leer sin migrar) y sus filas en la sección 7. |

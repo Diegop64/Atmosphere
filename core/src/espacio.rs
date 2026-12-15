@@ -296,6 +296,47 @@ impl Ocupacion {
     }
 }
 
+/// Una versión de un archivo, para el historial (V-03.a, HU-1.14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionHistorial {
+    /// Id interno.
+    pub version_id: i64,
+    /// Número dentro del archivo (v1, v2…).
+    pub numero: i64,
+    /// Cuándo se guardó (milisegundos desde 1970).
+    pub fecha_ms: i64,
+    /// Tamaño.
+    pub tamano: u64,
+    /// `interfaz`, `disco`, `miembro` o `restauracion`.
+    pub origen: String,
+    /// De qué versión se restauró, si fue una restauración.
+    pub restaurada_de: Option<i64>,
+    /// `texto`, `binario` o `asset`.
+    pub categoria: String,
+    /// `chunks`, `whole` o `none`.
+    pub guardado: String,
+    /// Huella (`None` mientras se prepara).
+    pub huella: Option<[u8; 32]>,
+    /// Si su contenido se puede abrir (guardado y en el almacén).
+    pub conservada: bool,
+    /// Líneas añadidas y quitadas respecto a la anterior (texto), si ya se calcularon.
+    pub lineas: Option<(u64, u64)>,
+    /// Si es la actual.
+    pub actual: bool,
+}
+
+/// Un hecho del historial que no es una versión (V-03-E03): ignorado o devuelto por una regla,
+/// documentos que dejan de conservarse… (los renombrados y movimientos llegan con el set J).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventoHistorial {
+    /// Cuándo.
+    pub fecha_ms: i64,
+    /// Acción del registro (`retirar`, `restaurar`, `purgar`…).
+    pub accion: String,
+    /// Lo que dice el registro (la ruta en ese momento).
+    pub detalle: Option<String>,
+}
+
 /// Detalles de un archivo o carpeta (V-02).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detalle {
@@ -432,6 +473,16 @@ impl Lector {
     /// una base vacía al leer.
     pub fn abrir(carpeta_interna: &Path) -> Result<Self, ErrorEspacio> {
         let conn = db::open(&archivo_existente(carpeta_interna)?, DbKind::Space)?;
+        Ok(Self {
+            conn,
+            carpeta: carpeta_interna.to_path_buf(),
+        })
+    }
+
+    /// Como [`Lector::abrir`], pero en modo lectura y **sin migrar** la base (para
+    /// herramientas que leen con la app abierta, como `examples/documentos.rs`).
+    pub fn solo_lectura(carpeta_interna: &Path) -> Result<Self, ErrorEspacio> {
+        let conn = db::open_lectura(&archivo_existente(carpeta_interna)?, DbKind::Space)?;
         Ok(Self {
             conn,
             carpeta: carpeta_interna.to_path_buf(),
@@ -697,6 +748,79 @@ impl Lector {
             lista_y_registro: base,
             temporales: tamano_de_carpeta(&self.carpeta.join("staging")),
         })
+    }
+
+    /// Las versiones de un archivo, de la más reciente a la más antigua (V-03.a, HU-1.14).
+    pub fn versiones(&self, file_id: &[u8; 16]) -> Result<Vec<VersionHistorial>, ErrorEspacio> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT v.version_id, v.version_no, v.created_at, v.size, v.origin,
+                    (SELECT r.version_no FROM versions r WHERE r.version_id = v.restored_from_version_id),
+                    v.category, v.storage, v.content_hash,
+                    c.content_hash IS NOT NULL, v.lines_added, v.lines_removed,
+                    v.version_id = e.current_version_id
+               FROM versions v
+               JOIN entries e ON e.file_id = v.file_id
+               LEFT JOIN contents c ON c.content_hash = v.content_hash
+              WHERE v.file_id = ?1
+              ORDER BY v.version_no DESC",
+        )?;
+        let v = st
+            .query_map(params![&file_id[..]], |r| {
+                let guardado: String = r.get(7)?;
+                let huella: Option<Vec<u8>> = r.get(8)?;
+                let en_contents: bool = r.get(9)?;
+                let mas: Option<i64> = r.get(10)?;
+                let menos: Option<i64> = r.get(11)?;
+                Ok(VersionHistorial {
+                    version_id: r.get(0)?,
+                    numero: r.get(1)?,
+                    fecha_ms: r.get(2)?,
+                    tamano: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+                    origen: r.get(4)?,
+                    restaurada_de: r.get(5)?,
+                    categoria: r.get(6)?,
+                    conservada: guardado != "none" && en_contents,
+                    guardado,
+                    huella: huella.and_then(|h| h.try_into().ok()),
+                    lineas: match (mas, menos) {
+                        (Some(a), Some(b)) => {
+                            Some((u64::try_from(a).unwrap_or(0), u64::try_from(b).unwrap_or(0)))
+                        }
+                        _ => None,
+                    },
+                    actual: r.get(12)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    /// Los hechos del registro de un archivo que no son versiones (V-03-E03).
+    pub fn eventos(&self, file_id: &[u8; 16]) -> Result<Vec<EventoHistorial>, ErrorEspacio> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT ts, action, target FROM log
+              WHERE file_id = ?1 AND action IN ('retirar', 'restaurar', 'purgar', 'mover', 'borrar')
+              ORDER BY id DESC",
+        )?;
+        let v = st
+            .query_map(params![&file_id[..]], |r| {
+                Ok(EventoHistorial {
+                    fecha_ms: r.get(0)?,
+                    accion: r.get(1)?,
+                    detalle: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    /// El umbral de texto del espacio (`space.text_threshold`, 5 MB): por encima no se
+    /// comparan líneas (`D-76`).
+    pub fn umbral_texto(&self) -> Result<u64, ErrorEspacio> {
+        let t: i64 = self
+            .conn
+            .query_row("SELECT text_threshold FROM space", [], |f| f.get(0))?;
+        Ok(u64::try_from(t).unwrap_or(0))
     }
 
     /// Detalles de un archivo o carpeta, con lo que ocupa su historial (V-02-E05, E10;

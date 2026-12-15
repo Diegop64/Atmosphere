@@ -334,6 +334,49 @@ pub fn usuario_actual() -> io::Result<String> {
     so::usuario_actual()
 }
 
+/// Un permiso de una lista de acceso en SDDL: `(A;OICI;FA;;;S-1-5-21-…)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermisoSddl {
+    /// Tipo (`A`, permitir; `D`, denegar).
+    pub tipo: String,
+    /// Herencia (`OICI`: lo heredan archivos y carpetas de dentro).
+    pub herencia: String,
+    /// Derechos (`FA`: control total).
+    pub derechos: String,
+    /// A quién: un SID o un alias de SDDL (`SY`, `LA`…).
+    pub titular: String,
+}
+
+/// Los permisos de la lista de acceso de un SDDL como el de [`permisos`]
+/// (`D:PAI(A;OICI;FA;;;S-1-5-21-…)(A;OICI;FA;;;SY)`), en orden.
+pub fn permisos_sddl(sddl: &str) -> Vec<PermisoSddl> {
+    let dacl = sddl.split_once("D:").map_or("", |(_, d)| d);
+    // Lo que sigue a la lista de acceso (`S:` de auditoría) no cuenta.
+    let dacl = dacl.split_once("S:").map_or(dacl, |(d, _)| d);
+    dacl.split('(')
+        .skip(1)
+        .filter_map(|ace| {
+            let campos: Vec<&str> = ace.trim_end_matches(')').split(';').collect();
+            (campos.len() >= 6).then(|| PermisoSddl {
+                tipo: campos[0].to_string(),
+                herencia: campos[1].to_string(),
+                derechos: campos[2].to_string(),
+                titular: campos[5].to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Si el titular de un permiso SDDL es la cuenta `sid`. Windows escribe algunas cuentas con
+/// su alias en lugar del SID: la de Administrador integrada del equipo (RID 500, con la que
+/// corren los ejecutores de GitHub Actions) sale como `LA` y la de Invitado (RID 501), como
+/// `LG`.
+pub fn es_titular(titular: &str, sid: &str) -> bool {
+    titular == sid
+        || (titular == "LA" && sid.starts_with("S-1-5-21-") && sid.ends_with("-500"))
+        || (titular == "LG" && sid.starts_with("S-1-5-21-") && sid.ends_with("-501"))
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)] // D-56: llamadas a Windows, cada bloque justificado con `SEGURIDAD:`
 mod so {
@@ -873,5 +916,30 @@ mod tests {
             PathBuf::from(r"\\nas\datos\x")
         );
         assert_eq!(sin_prefijo(Path::new("/home/a")), PathBuf::from("/home/a"));
+    }
+
+    #[test]
+    fn permisos_sddl_con_sid_y_con_alias() {
+        let yo = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+        let p = permisos_sddl(&format!("D:PAI(A;OICI;FA;;;{yo})(A;OICI;FA;;;SY)"));
+        assert_eq!(p.len(), 2);
+        assert_eq!(
+            (
+                p[0].tipo.as_str(),
+                p[0].herencia.as_str(),
+                p[0].derechos.as_str()
+            ),
+            ("A", "OICI", "FA")
+        );
+        assert!(es_titular(&p[0].titular, yo));
+        assert_eq!(p[1].titular, "SY");
+        // En GitHub Actions: la cuenta de Administrador integrada sale como `LA`.
+        let admin = "S-1-5-21-1111111111-2222222222-3333333333-500";
+        let p = permisos_sddl("D:PAI(A;OICI;FA;;;LA)(A;OICI;FA;;;SY)S:AI");
+        assert_eq!(p.len(), 2);
+        assert!(es_titular(&p[0].titular, admin));
+        assert!(!es_titular(&p[0].titular, yo), "LA no es cualquier usuario");
+        assert!(!es_titular("SY", yo));
+        assert!(permisos_sddl("").is_empty());
     }
 }

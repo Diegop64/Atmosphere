@@ -1,7 +1,8 @@
 // Atmosphere · ventana principal (HU-1.01), asistente del primer arranque (HU-1.02),
 // Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05),
-// el análisis al compartir (HU-1.07, HU-1.08) y las reglas de la carpeta (HU-1.09).
-// INTERFAZ 2, V-01, V-02, V-06, V-07, V-11, V-12, V-13 y V-15.
+// el análisis al compartir (HU-1.07, HU-1.08), las reglas de la carpeta (HU-1.09) y el
+// historial y las diferencias (HU-1.14, HU-1.15, HU-1.16).
+// INTERFAZ 2, V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13 y V-15.
 //
 // ARQ 9.8: todo el texto se pone con textContent (nunca innerHTML) y la ventana solo llama a
 // comandos del núcleo, sin rutas ni acceso al disco.
@@ -119,9 +120,10 @@ function definicionMenus() {
       ["Abrir", "Intro"],
       ["Abrir para editar", "Ctrl+Intro", PROX],
       ["Mostrar en el Explorador", "Ctrl+Mayús+E"],
+      ["Historial", "Ctrl+H", archivoSeleccionado() ? () => abrirHistorial(exp.espacio, exp.seleccion) : undefined],
       SEP,
       ["Descargar una copia…", "", PROX],
-      ["Guardar una copia de esta versión…", ""],
+      ["Guardar una copia de esta versión…", "", enHistorial() && versionSel()?.conservada ? () => guardarVersion(his.sel) : undefined],
       SEP,
       ["Ajustes y estado", "Ctrl+,", () => abrirAjustes()],
       ["Cerrar ventana", "Ctrl+W", salir],
@@ -285,7 +287,14 @@ function atajos(ev) {
   }
   if (ev.key === "F5") {
     ev.preventDefault();
-    recargarLista();
+    if (ventana.vista === "historial") recargarHistorial();
+    else if (ventana.vista === "comparar") abrirComparacion(his.izq, his.der);
+    else recargarLista();
+    return;
+  }
+  if (ev.key === "F7" && ventana.vista === "comparar") {
+    ev.preventDefault();
+    irACambio(his.cambio + (ev.shiftKey ? -1 : 1));
     return;
   }
   if (ev.key === "Escape") {
@@ -295,6 +304,10 @@ function atajos(ev) {
       cabeza.focus();
     } else if (!document.getElementById("dialogo").hidden) {
       cerrarDialogo();
+    } else if (ventana.vista === "comparar") {
+      volverAlHistorial();
+    } else if (ventana.vista === "historial") {
+      volverAlExplorador();
     }
     return;
   }
@@ -308,6 +321,7 @@ function atajos(ev) {
     w: salir,
     1: abrirExplorador,
     j: () => abrirTareas(),
+    h: () => { if (archivoSeleccionado()) abrirHistorial(exp.espacio, exp.seleccion); },
   };
   const conMayus = { o: abrirCrear };
   const accion = ev.shiftKey ? conMayus[tecla] : acciones[tecla];
@@ -461,6 +475,8 @@ async function actualizarEspacios() {
     await recargarLista(true);
     pintarPanel();
   }
+  // Con el historial abierto, una versión nueva aparece arriba (V-03).
+  if (cambio && ventana.vista === "historial" && his.espacio === exp.espacio) recargarHistorial();
   const vigilando = exp.espacios.some((e) => e.vigilancia?.activa);
   if (leyendo.length || antivirus) {
     exp.sondeo = setTimeout(async () => {
@@ -484,7 +500,7 @@ async function abrirExplorador() {
   marcarLateral();
   await actualizarEspacios();
   if (exp.espacio && infoEspacio(exp.espacio)) {
-    ir(exp.espacio, exp.carpeta, false);
+    await ir(exp.espacio, exp.carpeta, false);
     return;
   }
   if (exp.espacios.length > 0) {
@@ -934,6 +950,10 @@ function teclaLista(ev) {
 /** V-02: detalles de lo seleccionado o, sin selección, resumen de la carpeta compartida. */
 let pidiendoDetalle = 0;
 async function pintarPanel() {
+  if (enHistorial()) {
+    pintarPanelVersion();
+    return;
+  }
   const p = document.getElementById("panel-contenido");
   const e = infoEspacio(exp.espacio);
   if (!e || ventana.vista !== "explorador") {
@@ -954,6 +974,8 @@ async function pintarPanel() {
   if (n !== pidiendoDetalle) return; // ya se ha seleccionado otra cosa
   const partes = [el("h2", { clase: "titulo-panel", texto: d.nombre })];
   if (!d.carpeta) {
+    partes.push(el("div", { clase: "acciones-panel" },
+      boton("Historial", () => abrirHistorial(e.id, d.id), "secundario", { title: "Ver el historial de versiones (Ctrl+H)" })));
     partes.push(el("p", { clase: "tenue", texto: `${d.tipo}${d.version_actual ? ` · Versión ${d.version_actual}` : ""} · ${d.estado}` }));
     if (d.sospechoso) partes.push(el("p", { clase: "marca-aviso", texto: "El contenido no coincide con la extensión: se trata como documento." }));
     partes.push(
@@ -1008,7 +1030,7 @@ async function pintarPanel() {
 /** D-70 en la barra de estado: la carpeta actual o, fuera de una, el total. */
 function pintarOcupacion() {
   const b = document.getElementById("estado-ocupacion");
-  const e = ventana.vista === "explorador" ? infoEspacio(exp.espacio) : null;
+  const e = ventana.vista === "explorador" || enHistorial() ? infoEspacio(exp.espacio) : null;
   const lista = e ? [e] : exp.espacios;
   if (!lista.length) {
     b.textContent = "";
@@ -1029,6 +1051,494 @@ function duracion(s) {
   if (s < 60) return `${s} s`;
   const m = Math.round(s / 60);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// ── Historial y diferencias (V-03; set F: HU-1.14, HU-1.15, HU-1.16) ───────
+// Se abre en la zona central; el panel derecho muestra la versión seleccionada. `Esc`
+// vuelve: de la comparación al historial y del historial al explorador.
+
+const his = {
+  espacio: null,
+  id: null,
+  datos: null,          // HistorialVista
+  marcadas: [],         // números marcados para comparar, como mucho dos (V-03-E05)
+  sel: null,            // versión seleccionada (panel derecho)
+  cmp: null,            // ComparacionVista (V-03.b)
+  izq: null,
+  der: null,
+  modo: "cambios",      // "cambios" o "todo" (V-03-E10)
+  cambio: 0,            // cambio actual (V-03-E09)
+  desplegados: new Set(), // bloques iguales desplegados en «Solo cambios»
+};
+
+/** Contexto alrededor de cada cambio en «Solo cambios» (V-03-E10). */
+const CONTEXTO = 3;
+
+/** El archivo seleccionado en el explorador (no carpetas), si lo hay. */
+function archivoSeleccionado() {
+  if (ventana.vista !== "explorador" || !exp.seleccion) return null;
+  const x = filasVisibles().find((v) => v.f.id === exp.seleccion);
+  return x && !x.f.carpeta && !x.f.aviso ? x.f : null;
+}
+
+function versionSel() {
+  return his.datos?.versiones.find((v) => v.numero === his.sel) || null;
+}
+
+function versionActual() {
+  return his.datos?.versiones.find((v) => v.actual) || null;
+}
+
+function enHistorial() {
+  return ventana.vista === "historial" || ventana.vista === "comparar";
+}
+
+/** V-03.a: abre el historial de un archivo (Ctrl+H, el panel o el menú Archivo). */
+async function abrirHistorial(espacio, id) {
+  if (!espacio || !id) return;
+  ventana.vista = "historial";
+  his.espacio = espacio;
+  his.id = id;
+  his.marcadas = [];
+  his.cmp = null;
+  his.sel = null;
+  marcarLateral();
+  pintarMenus();
+  document.getElementById("central").replaceChildren(el("p", { clase: "tenue cargando relleno", texto: "Cargando el historial" }));
+  await recargarHistorial();
+}
+
+/** Vuelve a pedir el historial (al abrirlo o si cambia el archivo en el disco). */
+async function recargarHistorial() {
+  let d;
+  try {
+    d = await invocar("historial", { espacio: his.espacio, id: his.id });
+  } catch (e) {
+    if (ventana.vista === "historial") errorHistorial(String(e));
+    return;
+  }
+  if (!enHistorial()) return;
+  his.datos = d;
+  const numeros = d.versiones.map((v) => v.numero);
+  his.marcadas = his.marcadas.filter((n) => numeros.includes(n));
+  if (!numeros.includes(his.sel)) his.sel = versionActual()?.numero ?? numeros[0] ?? null;
+  document.getElementById("estado-elementos").textContent = cuantos(d.versiones.length, "versión", "versiones");
+  if (ventana.vista === "historial") pintarHistorial();
+  pintarPanelVersion();
+  pintarMenus();
+}
+
+function errorHistorial(texto) {
+  document.getElementById("central").replaceChildren(
+    el("div", { clase: "vacio-central" },
+      el("h1", { texto: "No se puede mostrar el historial" }),
+      el("p", { clase: "tenue", texto }),
+      boton("Volver al explorador", volverAlExplorador, "secundario")));
+}
+
+/** Cierra el historial y vuelve a la carpeta, con el archivo seleccionado. */
+async function volverAlExplorador() {
+  const sel = his.id;
+  his.datos = null;
+  his.cmp = null;
+  await abrirExplorador();
+  if (sel && filasVisibles().some((x) => x.f.id === sel)) seleccionar(sel);
+}
+
+function cabeceraHistorial(titulo, ...botones) {
+  return el("div", { clase: "his-cabecera" },
+    el("h1", { texto: titulo }),
+    el("div", { clase: "his-botones" }, ...botones,
+      el("button", { type: "button", clase: "cerrar", texto: "✕", title: "Cerrar (Esc)", attrs: { "aria-label": "Cerrar" }, on: { click: volverAlExplorador } })));
+}
+
+/** Los botones de V-03-E06; se deshabilitan en versiones sin contenido. */
+function accionesHistorial() {
+  const v = versionSel();
+  const actual = versionActual();
+  const conservada = !!v?.conservada;
+  const dos = his.marcadas.length === 2;
+  return el("div", { clase: "his-acciones" },
+    boton("Comparar seleccionadas", () => compararMarcadas(), "secundario", { disabled: !dos, title: dos ? "" : "Marca dos versiones" }),
+    boton("Comparar con la actual", () => abrirComparacion(v.numero, actual.numero), "secundario",
+      { disabled: !conservada || !actual || v.actual || !actual.conservada }),
+    boton("Restaurar esta versión", null, "secundario", { disabled: true, title: "Llega en el set G de la fase 1" }),
+    boton("Abrir esta versión", () => abrirVersion(v.numero), "secundario", { disabled: !conservada }),
+    boton("Guardar una copia…", () => guardarVersion(v.numero), "secundario", { disabled: !conservada }));
+}
+
+/** Las versiones y los hechos del registro, intercalados por fecha (V-03-E02, E03). */
+function filasHistorial(d) {
+  const filas = [
+    ...d.versiones.map((v) => ({ fecha: v.fecha_ms, v })),
+    ...d.eventos.map((e) => ({ fecha: e.fecha_ms, e })),
+  ];
+  // La más reciente arriba; a igual fecha, la versión antes que el hecho.
+  return filas.sort((a, b) => b.fecha - a.fecha || (a.v ? -1 : 1));
+}
+
+function pintarHistorial() {
+  const d = his.datos;
+  const partes = [
+    cabeceraHistorial(`Historial de ${d.nombre}`),
+    el("p", { clase: "tenue his-sub", texto: `${d.tipo} · ${d.ruta} · ${d.proteccion}` }),
+    accionesHistorial(),
+  ];
+  if (d.sin_historial) partes.push(el("p", { clase: "his-nota", texto: d.sin_historial }));
+  else if (d.versiones.length === 1) {
+    partes.push(el("p", { clase: "his-nota tenue", texto: "Este archivo solo tiene una versión. Las siguientes aparecerán aquí cuando cambie." }));
+  }
+  const cabecera = el("div", { clase: "his-fila cabecera", attrs: { role: "row" } },
+    el("span", { clase: "celda" }), el("span", { clase: "celda", texto: "Nº" }), el("span", { clase: "celda", texto: "Fecha" }),
+    el("span", { clase: "celda", texto: "Origen" }), el("span", { clase: "celda derecha", texto: "Cambios" }),
+    el("span", { clase: "celda derecha", texto: "Tamaño" }));
+  const lista = el("div", {
+    clase: "lista his-lista",
+    attrs: { role: "grid", tabindex: "0", "aria-label": "Versiones" },
+    on: { keydown: teclaHistorial },
+  });
+  for (const x of filasHistorial(d)) lista.append(x.v ? filaVersion(x.v) : filaEvento(x.e));
+  partes.push(el("div", { clase: "tabla his-tabla" }, cabecera, lista));
+  document.getElementById("central").replaceChildren(el("div", { clase: "historial" }, ...partes));
+  lista.focus();
+  lista.querySelector(".seleccionada")?.scrollIntoView({ block: "nearest" });
+}
+
+function filaVersion(v) {
+  const marcada = his.marcadas.includes(v.numero);
+  const casilla = v.conservada
+    ? el("input", {
+      type: "checkbox",
+      attrs: { "aria-label": `Marcar la v${v.numero} para comparar`, tabindex: "-1" },
+      on: { click: (ev) => { ev.stopPropagation(); marcar(v.numero); } },
+    })
+    : el("span");
+  if (v.conservada) {
+    casilla.checked = marcada;
+    casilla.disabled = !marcada && his.marcadas.length >= 2;
+  }
+  const cambios = !v.conservada ? "No conservado"
+    : v.texto && v.mas !== null && v.mas !== undefined ? `+${v.mas} −${v.menos}` : "";
+  const fila = el("div", {
+    clase: `his-fila${v.numero === his.sel ? " seleccionada" : ""}${v.conservada ? "" : " no-conservada"}`,
+    attrs: { role: "row", "aria-selected": String(v.numero === his.sel) },
+    on: {
+      click: () => seleccionarVersion(v.numero),
+      dblclick: () => abrirPredeterminada(v),
+    },
+  },
+  el("span", { clase: "celda" }, casilla),
+  el("span", { clase: "celda numero", texto: `v${v.numero}` }),
+  el("span", { clase: "celda", texto: fecha(v.fecha_ms) }),
+  el("span", { clase: "celda", texto: v.origen }),
+  el("span", { clase: `celda derecha${v.conservada ? " cifras" : ""}`, texto: cambios, title: v.conservada ? "" : "Contenido no conservado" }),
+  el("span", { clase: "celda derecha" }, tamano(v.tamano), v.actual ? el("span", { clase: "etiqueta actual", texto: "Actual" }) : null));
+  fila.dataset.numero = String(v.numero);
+  return fila;
+}
+
+function filaEvento(e) {
+  return el("div", { clase: "his-fila evento", attrs: { role: "row" } },
+    el("span", { clase: "celda" }), el("span", { clase: "celda tenue", texto: "──" }),
+    el("span", { clase: "celda", texto: fecha(e.fecha_ms) }),
+    el("span", { clase: "celda evento-texto", texto: e.texto, title: e.texto }));
+}
+
+function seleccionarVersion(n) {
+  his.sel = n;
+  for (const f of document.querySelectorAll(".his-lista .his-fila[data-numero]")) {
+    const si = f.dataset.numero === String(n);
+    f.classList.toggle("seleccionada", si);
+    f.setAttribute("aria-selected", String(si));
+    if (si) f.scrollIntoView({ block: "nearest" });
+  }
+  const viejas = document.querySelector(".his-acciones");
+  if (viejas) viejas.replaceWith(accionesHistorial());
+  pintarPanelVersion();
+  pintarMenus();
+}
+
+function marcar(n) {
+  const i = his.marcadas.indexOf(n);
+  if (i >= 0) his.marcadas.splice(i, 1);
+  else if (his.marcadas.length < 2) his.marcadas.push(n);
+  his.sel = n;
+  pintarHistorial();
+  pintarPanelVersion();
+}
+
+/** Doble clic o Intro: compara con la actual (texto) o abre la versión (documentos). */
+function abrirPredeterminada(v) {
+  if (!v.conservada) return;
+  const actual = versionActual();
+  if (v.texto && actual && !v.actual && actual.conservada) abrirComparacion(v.numero, actual.numero);
+  else abrirVersion(v.numero);
+}
+
+function teclaHistorial(ev) {
+  const vs = his.datos.versiones.slice().sort((a, b) => b.numero - a.numero);
+  const i = vs.findIndex((v) => v.numero === his.sel);
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    ev.preventDefault();
+    const j = Math.max(0, Math.min(vs.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
+    if (vs[j]) seleccionarVersion(vs[j].numero);
+  } else if (ev.key === " " && vs[i]?.conservada) {
+    ev.preventDefault();
+    marcar(vs[i].numero);
+  } else if (ev.key === "Enter" && vs[i]) {
+    abrirPredeterminada(vs[i]);
+  }
+}
+
+function compararMarcadas() {
+  if (his.marcadas.length !== 2) return;
+  const [a, b] = his.marcadas.slice().sort((x, y) => x - y);
+  abrirComparacion(a, b);
+}
+
+/** Panel derecho: la versión seleccionada (V-03; V-03-E07 si no se conserva). */
+function pintarPanelVersion() {
+  const p = document.getElementById("panel-contenido");
+  const v = versionSel();
+  if (!enHistorial() || !his.datos) return;
+  if (!v) {
+    p.replaceChildren(el("p", { texto: "Ninguna versión seleccionada." }));
+    return;
+  }
+  const partes = [
+    el("h2", { clase: "titulo-panel" }, `${his.datos.nombre} · v${v.numero}`, v.actual ? el("span", { clase: "etiqueta actual", texto: "Actual" }) : null),
+    linea("Fecha", fecha(v.fecha_ms)),
+    linea("Origen", v.origen),
+    linea("Tamaño", tamano(v.tamano)),
+  ];
+  if (v.texto && v.mas !== null && v.mas !== undefined) partes.push(linea("Cambios", `+${v.mas} −${v.menos} líneas`));
+  partes.push(linea("Huella", v.huella || "—"));
+  if (!v.conservada) {
+    partes.push(el("p", { clase: "marca-aviso", texto: "Contenido no conservado" }),
+      el("p", { clase: "tenue", texto: v.perdida === "purgada"
+        ? `De cada documento se conservan las ${his.datos.conserva} últimas versiones. Queda constancia de su tamaño, su fecha y su huella.`
+        : "Este contenido se sobrescribió fuera de Atmosphere y no se guardó. Queda constancia de su tamaño, su fecha y su huella." }));
+  } else {
+    partes.push(el("div", { clase: "acciones-panel" },
+      boton("Abrir esta versión", () => abrirVersion(v.numero), "secundario"),
+      boton("Guardar una copia…", () => guardarVersion(v.numero), "secundario")));
+  }
+  p.replaceChildren(...partes);
+}
+
+async function abrirVersion(n) {
+  try {
+    await invocar("abrir_version", { espacio: his.espacio, id: his.id, version: n });
+    document.getElementById("estado-tarea").textContent = `Abierta una copia de solo lectura de la v${n}.`;
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+async function guardarVersion(n) {
+  try {
+    if (await invocar("guardar_version", { espacio: his.espacio, id: his.id, version: n })) {
+      document.getElementById("estado-tarea").textContent = `Copia de la v${n} guardada.`;
+    }
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+// ── V-03.b: diferencias ─────────────────────────────────────────────────────
+
+async function abrirComparacion(izq, der) {
+  ventana.vista = "comparar";
+  his.izq = izq;
+  his.der = der;
+  his.cambio = 0;
+  his.desplegados = new Set();
+  his.cmp = null;
+  pintarMenus();
+  const n = ++pidiendoComparacion;
+  document.getElementById("central").replaceChildren(
+    el("div", { clase: "historial" },
+      cabeceraHistorial(`${his.datos.nombre}: v${izq} ⇄ v${der}`),
+      el("p", { clase: "tenue cargando", texto: "Comparando" })));
+  let c;
+  try {
+    c = await invocar("comparar", { espacio: his.espacio, id: his.id, izquierda: izq, derecha: der });
+  } catch (e) {
+    if (n === pidiendoComparacion && ventana.vista === "comparar") {
+      document.getElementById("central").replaceChildren(
+        el("div", { clase: "historial" },
+          cabeceraHistorial(`${his.datos.nombre}: v${izq} ⇄ v${der}`, boton("Volver al historial", volverAlHistorial, "secundario")),
+          el("p", { clase: "mensaje-error", texto: String(e) })));
+    }
+    return;
+  }
+  if (n !== pidiendoComparacion || ventana.vista !== "comparar") return;
+  his.cmp = c;
+  pintarComparacion();
+}
+let pidiendoComparacion = 0;
+
+function volverAlHistorial() {
+  ventana.vista = "historial";
+  his.cmp = null;
+  pintarHistorial();
+  pintarPanelVersion();
+  pintarMenus();
+}
+
+/** V-03-E08: un selector con todas las versiones que se conservan. */
+function selectorVersion(etiqueta, valor, cambiar) {
+  const s = el("select", { attrs: { "aria-label": etiqueta }, on: { change: () => cambiar(Number(s.value)) } });
+  for (const v of his.datos.versiones.filter((x) => x.conservada)) {
+    const o = el("option", { texto: `v${v.numero} ${fecha(v.fecha_ms)}${v.actual ? " (actual)" : ""}` });
+    o.value = String(v.numero);
+    o.selected = v.numero === valor;
+    s.append(o);
+  }
+  return el("label", { clase: "selector-version" }, el("span", { texto: etiqueta }), s);
+}
+
+function pintarComparacion() {
+  const c = his.cmp;
+  const partes = [
+    cabeceraHistorial(`${c.nombre}: v${c.izquierda.numero} ⇄ v${c.derecha.numero}`,
+      boton("Volver al historial", volverAlHistorial, "secundario")),
+    el("div", { clase: "his-selectores" },
+      selectorVersion("Izquierda", c.izquierda.numero, (n) => abrirComparacion(n, his.der)),
+      selectorVersion("Derecha", c.derecha.numero, (n) => abrirComparacion(his.izq, n))),
+  ];
+  if (c.modo === "datos") partes.push(...comparacionDeDatos(c));
+  else partes.push(...comparacionDeTexto(c));
+  const pie = el("div", { clase: "his-pie" });
+  if (c.modo === "texto") {
+    pie.append(el("span", { texto: `Izquierda: ${c.izquierda.codificacion}, ${c.izquierda.finales} · Derecha: ${c.derecha.codificacion}, ${c.derecha.finales}` }));
+  }
+  if (!c.izquierda.actual) {
+    pie.append(boton("Restaurar la versión de la izquierda", null, "secundario", { disabled: true, title: "Llega en el set G de la fase 1" }));
+  }
+  partes.push(pie);
+  document.getElementById("central").replaceChildren(el("div", { clase: "historial comparacion" }, ...partes));
+  if (c.modo === "texto" && c.cambios.length) irACambio(his.cambio);
+}
+
+/** V-03-E13: tabla de datos de las dos versiones. */
+function comparacionDeDatos(c) {
+  const filas = [
+    ["Tamaño", tamano(c.izquierda.tamano), tamano(c.derecha.tamano)],
+    ["Fecha", fecha(c.izquierda.fecha_ms), fecha(c.derecha.fecha_ms)],
+    ["Origen", c.izquierda.origen, c.derecha.origen],
+    ["Equipo", "Este equipo", "Este equipo"],
+    ["Huella", c.izquierda.huella || "—", c.derecha.huella || "—"],
+  ];
+  const tabla = el("div", { clase: "tabla-datos", attrs: { role: "table" } },
+    el("div", { clase: "fila-datos cabecera", attrs: { role: "row" } },
+      el("span", {}), el("span", { texto: `v${c.izquierda.numero}` }), el("span", { texto: `v${c.derecha.numero}` })),
+    ...filas.map(([k, a, b]) => el("div", { clase: `fila-datos${a !== b ? " distinta" : ""}`, attrs: { role: "row" } },
+      el("span", { clase: "tenue", texto: k }), el("span", { texto: a }), el("span", { texto: b }))));
+  return [
+    el("div", { clase: "his-nota" },
+      el("p", { texto: c.motivo }),
+      boton("Abrir las dos", () => { abrirVersion(c.izquierda.numero); abrirVersion(c.derecha.numero); }, "secundario")),
+    c.identicas ? el("p", { clase: "tenue", texto: "Las dos versiones tienen el mismo contenido." }) : null,
+    tabla,
+  ].filter(Boolean);
+}
+
+function comparacionDeTexto(c) {
+  const n = c.cambios.length;
+  const nav = el("div", { clase: "his-navegacion" },
+    boton("◂ Anterior", () => irACambio(his.cambio - 1), "secundario", { disabled: n === 0, title: "Mayús+F7" }),
+    el("span", { clase: "cambio-de", texto: n === 0 ? "Sin cambios" : `Cambio ${his.cambio + 1} de ${n}` }),
+    boton("Siguiente ▸", () => irACambio(his.cambio + 1), "secundario", { disabled: n === 0, title: "F7" }),
+    el("span", { clase: "separa" }),
+    opcionModo("cambios", "Solo cambios"),
+    opcionModo("todo", "Todo el archivo"));
+  const avisos = [];
+  if (c.identicas) avisos.push(el("p", { clase: "his-nota", texto: "Las dos versiones son idénticas." }));
+  else if (c.solo_finales) avisos.push(el("p", { clase: "his-nota", texto: c.solo_finales }));
+  else avisos.push(el("p", { clase: "tenue his-resumen", texto: `+${c.anadidas} −${c.quitadas} líneas` }));
+  if (c.aproximada) avisos.push(el("p", { clase: "tenue", texto: "Hay tantos cambios que la comparación puede no ser la más corta posible." }));
+  return [nav, ...avisos, cuadroDiferencias(c)];
+}
+
+function opcionModo(valor, texto) {
+  const r = el("input", { type: "radio", attrs: { name: "modo-diferencias" }, on: { change: () => { his.modo = valor; pintarComparacion(); } } });
+  r.checked = his.modo === valor;
+  return el("label", { clase: "opcion-modo" }, r, el("span", { texto }));
+}
+
+/** Qué filas se ven: todas, o los cambios con 3 de contexto y el resto plegado. */
+function tramosVisibles(c) {
+  const total = c.filas.length;
+  if (his.modo === "todo") return [{ desde: 0, hasta: total }];
+  const ver = new Uint8Array(total);
+  c.filas.forEach((f, i) => {
+    if (f.t !== "=") for (let k = Math.max(0, i - CONTEXTO); k <= Math.min(total - 1, i + CONTEXTO); k++) ver[k] = 1;
+  });
+  const tramos = [];
+  let i = 0;
+  while (i < total) {
+    let j = i;
+    while (j < total && ver[j] === ver[i]) j++;
+    if (ver[i] || his.desplegados.has(i)) tramos.push({ desde: i, hasta: j });
+    else tramos.push({ desde: i, hasta: j, plegado: true });
+    i = j;
+  }
+  return tramos;
+}
+
+/** V-03-E11: los dos lados en una sola cuadrícula (el desplazamiento va sincronizado). */
+function cuadroDiferencias(c) {
+  const cuadro = el("div", { clase: "diferencias", attrs: { role: "table", "aria-label": "Diferencias", tabindex: "0" } });
+  for (const t of tramosVisibles(c)) {
+    if (t.plegado) {
+      const n = t.hasta - t.desde;
+      cuadro.append(el("button", {
+        type: "button",
+        clase: "plegado",
+        texto: `… ${n.toLocaleString("es-ES")} ${n === 1 ? "línea igual" : "líneas iguales"} …`,
+        on: { click: () => { his.desplegados.add(t.desde); pintarComparacion(); } },
+      }));
+      continue;
+    }
+    for (let i = t.desde; i < t.hasta; i++) cuadro.append(filaDiferencia(c.filas[i], i));
+  }
+  return cuadro;
+}
+
+const SIGNO = { "=": ["", ""], "-": ["−", ""], "+": ["", "+"], "~": ["~", "~"] };
+
+function filaDiferencia(f, i) {
+  const [si, sd] = SIGNO[f.t];
+  const lado = (l, signo, clase) => l
+    ? [el("span", { clase: "num", texto: String(l[0]) }), el("span", { clase: `signo ${clase}`, texto: signo }), textoLinea(l[1], clase)]
+    : [el("span", { clase: "num hueco" }), el("span", { clase: "signo hueco" }), el("span", { clase: "linea-dif hueco" })];
+  const fila = el("div", { clase: `fila-dif t-${({ "=": "igual", "-": "quitada", "+": "anadida", "~": "cambiada" })[f.t]}`, attrs: { role: "row" } },
+    ...lado(f.i, si, "izq"), ...lado(f.d, sd, "der"));
+  fila.dataset.fila = String(i);
+  return fila;
+}
+
+function textoLinea(trozos, clase) {
+  const s = el("span", { clase: `linea-dif ${clase}` });
+  for (const [cambiado, texto] of trozos) s.append(cambiado ? el("mark", { texto }) : texto);
+  return s;
+}
+
+/** V-03-E09: ir al cambio `i` (F7 / Mayús+F7). */
+function irACambio(i) {
+  const c = his.cmp;
+  if (!c || !c.cambios.length) return;
+  his.cambio = (i + c.cambios.length) % c.cambios.length;
+  const indice = c.cambios[his.cambio];
+  for (const f of document.querySelectorAll(".fila-dif.actual")) f.classList.remove("actual");
+  const fila = document.querySelector(`.fila-dif[data-fila="${indice}"]`);
+  if (fila) {
+    fila.classList.add("actual");
+    fila.scrollIntoView({ block: "center" });
+  }
+  const texto = document.querySelector(".cambio-de");
+  if (texto) texto.textContent = `Cambio ${his.cambio + 1} de ${c.cambios.length}`;
 }
 
 // ── Tareas y transferencias (V-12, fase 1: tareas locales) ─────────────────

@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 22 %** · `███████░░░░░░░░░░░░░░░░░░░░░░░` · 51 de 236 puntos · 26 de 125 historias · actualizado el 2026-12-15
+**Avance global: 24 %** · `███████░░░░░░░░░░░░░░░░░░░░░░░` · 56 de 236 puntos · 29 de 125 historias · actualizado el 2026-12-15
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>26 %"]:::curso
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>31 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -30,7 +30,7 @@ flowchart LR
         S1C["✅ C · Indexar y ver los detalles"]:::hecho
         S1D["✅ D · Análisis al compartir y reglas"]:::hecho
         S1E["✅ E · Versionar lo que cambia en disco"]:::hecho
-        S1F["⏳ F · Historial y diferencias"]:::pend
+        S1F["✅ F · Historial y diferencias"]:::hecho
         S1G["⏳ G · Restaurar y lo que ocupa el historial"]:::pend
         S1H["⏳ H · Cambios hechos fuera de la app"]:::pend
         S1I["⏳ I · Registro de actividad"]:::pend
@@ -56,7 +56,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | 🔄 en curso | `████░░░░░░░░░░░` 26 % | 13 / 54 |
+| **1** · Motor local (Windows) | 🔄 en curso | `█████░░░░░░░░░░` 31 % | 16 / 54 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -74,7 +74,7 @@ flowchart LR
 | **C** · Indexar y ver los detalles | ✅ hecho |  | — |
 | **D** · Análisis al compartir y reglas | ✅ hecho |  | — |
 | **E** · Versionar lo que cambia en disco | ✅ hecho |  | — |
-| **F** · Historial y diferencias | ⏳ pendiente |  | Documentos de Office guardados por Office de verdad, si los hay |
+| **F** · Historial y diferencias | ✅ hecho |  | — |
 | **G** · Restaurar y lo que ocupa el historial | ⏳ pendiente |  | Un archivo abierto en Word (o en un programa que no permita borrarlo) |
 | **H** · Cambios hechos fuera de la app | ⏳ pendiente |  | Un programa que guarde cada pocos segundos (o el generador de las baterías) |
 | **I** · Registro de actividad | ⏳ pendiente |  | Nada |

@@ -712,10 +712,21 @@ fn fase1_set_b_carpetas_compartidas() {
     if cfg!(windows) {
         let yo = carpetas::usuario_actual().unwrap();
         assert!(permisos.starts_with("D:P"), "no debe heredar de arriba");
-        assert_eq!(permisos.matches("(A;").count(), 2);
-        assert!(permisos.contains(&yo) && permisos.contains(";;;SY)"));
-        let pi = carpetas::permisos(&interna).unwrap();
-        assert!(pi.contains(&yo) && pi.matches("(A;").count() == 2, "{pi}");
+        // Por su SID o por el alias que Windows da a algunas cuentas (`LA`, la de
+        // Administrador integrada).
+        for sddl in [permisos.clone(), carpetas::permisos(&interna).unwrap()] {
+            let p = carpetas::permisos_sddl(&sddl);
+            assert_eq!(p.len(), 2, "solo dos permisos: {sddl}");
+            assert!(
+                p.iter().all(|x| x.tipo == "A" && x.derechos == "FA"),
+                "{sddl}"
+            );
+            assert!(
+                p.iter().any(|x| carpetas::es_titular(&x.titular, &yo)),
+                "{sddl}"
+            );
+            assert!(p.iter().any(|x| x.titular == "SY"), "{sddl}");
+        }
         r.ok("solo este usuario y el sistema, también en lo de dentro");
     } else {
         assert_eq!(permisos, "700");
