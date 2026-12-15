@@ -1,6 +1,7 @@
 // Atmosphere · ventana principal (HU-1.01), asistente del primer arranque (HU-1.02),
-// Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05).
-// INTERFAZ 2, V-01, V-02, V-06, V-11, V-13 y V-15.
+// Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05),
+// el análisis al compartir (HU-1.07, HU-1.08) y las reglas de la carpeta (HU-1.09).
+// INTERFAZ 2, V-01, V-02, V-06, V-07, V-11, V-12, V-13 y V-15.
 //
 // ARQ 9.8: todo el texto se pone con textContent (nunca innerHTML) y la ventana solo llama a
 // comandos del núcleo, sin rutas ni acceso al disco.
@@ -144,7 +145,7 @@ function definicionMenus() {
       SEP,
       ["Columnas…", ""],
       ["Ordenar por ▸", ""],
-      ["Mostrar elementos ignorados", ""],
+      [`${marca(exp.ignorados)}Mostrar elementos ignorados`, "", alternarIgnorados],
       SEP,
       ["Ver como estaba…", "Ctrl+Mayús+H"],
       SEP,
@@ -152,7 +153,9 @@ function definicionMenus() {
       ["Tamaño del texto ▸", ""],
     ]],
     ["Carpeta", [
-      ["Ajustes de la carpeta compartida…", ""],
+      ["Ajustes de la carpeta compartida…", "", () => (exp.espacio
+        ? abrirAjustesCarpeta(exp.espacio, "reglas")
+        : mostrarFallo("Abre primero una carpeta compartida."))],
       ["Compartir con…", "", PROX],
       SEP,
       ["Ver como estaba…", ""],
@@ -391,6 +394,8 @@ const exp = {
   adelante: [],
   cargando: false,
   sondeo: null,
+  ignorados: false,    // Ver > Mostrar elementos ignorados (V-01-E19)
+  abiertas: new Map(), // carpetas desplegadas en la lista: id → { filas, total }
 };
 
 function infoEspacio(id) {
@@ -428,19 +433,36 @@ async function actualizarEspacios() {
   }));
   document.getElementById("vacio-espacios").hidden = exp.espacios.length > 0;
   const leyendo = exp.espacios.filter((e) => ["leyendo", "preparando", "en_pausa"].includes(e.estado));
+  const antivirus = exp.espacios.some((e) => e.antivirus?.estado === "analizando");
   const t = leyendo[0];
   document.getElementById("estado-tarea").textContent = !t ? ""
     : t.estado === "leyendo" ? `Leyendo «${t.nombre}»… ${t.leidos.toLocaleString("es-ES")} elementos`
     : t.estado === "en_pausa" ? `Preparando «${t.nombre}»: en pausa`
     : `Preparando «${t.nombre}»: ${porcentaje(t.preparar)} %`;
-  const activas = exp.espacios.filter((e) => ["leyendo", "preparando"].includes(e.estado)).length;
+  const activas = exp.espacios.filter((e) => ["leyendo", "preparando"].includes(e.estado)).length
+    + exp.espacios.filter((e) => e.antivirus?.estado === "analizando").length
+    + exp.espacios.filter((e) => e.vigilancia?.pendientes > 0).length;
   document.getElementById("indicador-tareas").textContent = `Tareas ${activas}`;
   pintarOcupacion();
   if (ventana.vista === "tareas") pintarTareas();
+  // En Reglas, al terminar de leer la carpeta se desbloquean.
+  if (ventana.vista === "carpeta" && ajc.datos?.bloqueadas && !ajc.edicion
+    && infoEspacio(ajc.espacio)?.estado !== "leyendo") abrirAjustesCarpeta(ajc.espacio);
   // Mientras se lee alguna carpeta, se vuelve a preguntar cada segundo y la lista abierta
   // se va llenando (V-01, estado «Leyendo la carpeta»).
   clearTimeout(exp.sondeo);
-  if (leyendo.length) {
+  // Cambios en el disco (set E): si la carpeta abierta ha guardado algo desde la última vez,
+  // la lista y el panel se actualizan.
+  const abierta = infoEspacio(exp.espacio);
+  const marca = abierta?.vigilancia ? `${abierta.vigilancia.grupos}` : "";
+  const cambio = exp.marcaVigilancia !== undefined && marca !== exp.marcaVigilancia;
+  exp.marcaVigilancia = marca;
+  if (cambio && ventana.vista === "explorador" && !leyendo.length) {
+    await recargarLista(true);
+    pintarPanel();
+  }
+  const vigilando = exp.espacios.some((e) => e.vigilancia?.activa);
+  if (leyendo.length || antivirus) {
     exp.sondeo = setTimeout(async () => {
       await actualizarEspacios();
       if (ventana.vista === "explorador" && exp.espacio) {
@@ -448,8 +470,11 @@ async function actualizarEspacios() {
         if (!exp.seleccion) pintarPanel();
       }
     }, 1000);
-  } else if (ventana.vista === "explorador" && exp.espacio && exp.vista && infoEspacio(exp.espacio)) {
-    pintarFranjaCarpeta();
+  } else {
+    if (ventana.vista === "explorador" && exp.espacio && exp.vista && infoEspacio(exp.espacio)) {
+      pintarFranjaCarpeta();
+    }
+    if (vigilando) exp.sondeo = setTimeout(actualizarEspacios, 2000);
   }
 }
 
@@ -499,6 +524,7 @@ async function ir(espacio, carpeta, historial = true) {
   exp.seleccion = null;
   exp.filas = [];
   exp.vista = null;
+  exp.abiertas = new Map();
   await cargarPagina(0);
   actualizarEspacios();
 }
@@ -535,6 +561,7 @@ async function cargarPagina(desde) {
       descendente: exp.desc,
       desde,
       cuantos: POR_PAGINA,
+      ignorados: exp.ignorados,
     });
     exp.vista = v;
     exp.filas = desde === 0 ? v.filas : exp.filas.concat(v.filas);
@@ -558,9 +585,11 @@ async function recargarLista(quieto = false) {
   try {
     const v = await invocar("listar", {
       espacio: exp.espacio, carpeta: exp.carpeta, orden: exp.orden, descendente: exp.desc, desde: 0, cuantos,
+      ignorados: exp.ignorados,
     });
     exp.vista = v;
     exp.filas = v.filas;
+    await recargarAbiertas();
     pintarLista();
     if (quieto) {
       const l = document.querySelector(".lista");
@@ -573,6 +602,12 @@ async function recargarLista(quieto = false) {
   }
 }
 
+function alternarIgnorados() {
+  exp.ignorados = !exp.ignorados;
+  pintarMenus();
+  if (ventana.vista === "explorador" && exp.espacio) recargarLista(true);
+}
+
 function ordenarPor(col) {
   if (exp.orden === col) exp.desc = !exp.desc;
   else {
@@ -580,7 +615,7 @@ function ordenarPor(col) {
     exp.desc = col === "fecha" || col === "tamano";
   }
   exp.filas = [];
-  cargarPagina(0);
+  recargarLista();
 }
 
 /** Fecha como en el Explorador: «hoy 10:30», «ayer 18:02» o «12/11/2026 9:15». */
@@ -669,22 +704,7 @@ function pintarLista() {
         : "Esta carpeta está vacía. Arrastra archivos aquí o usa Añadir.",
     }));
   }
-  for (const f of exp.filas) {
-    const fila = el("div", {
-      clase: `fila ${f.carpeta ? "es-carpeta" : ""} ${f.id === exp.seleccion ? "seleccionada" : ""}`,
-      attrs: { role: "row", "data-id": f.id, "aria-selected": String(f.id === exp.seleccion) },
-      on: {
-        click: () => seleccionar(f.id),
-        dblclick: () => abrirFila(f),
-      },
-    },
-      el("span", { clase: "celda col-nombre" }, el("span", { clase: "icono-tipo", texto: f.carpeta ? "▸" : "·" }), el("span", { texto: f.nombre })),
-      el("span", { clase: "celda col-estado", texto: f.estado }),
-      el("span", { clase: "celda col-fecha", texto: fecha(f.fecha_ms) }),
-      el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }),
-      el("span", { clase: "celda col-versiones", texto: f.versiones ? String(f.versiones) : "—" }));
-    cuerpo.append(fila);
-  }
+  for (const { f, nivel } of filasVisibles()) cuerpo.append(filaDeLista(f, nivel));
   if (exp.filas.length < v.total) {
     cuerpo.append(el("p", { clase: "mas tenue", texto: `Cargando… (${exp.filas.length.toLocaleString("es-ES")} de ${v.total.toLocaleString("es-ES")})` }));
   }
@@ -701,6 +721,158 @@ function pintarLista() {
       el("div", { clase: "tabla", attrs: { role: "table", "aria-label": "Contenido de la carpeta" } }, cabecera, cuerpo)));
   pintarFranjaCarpeta();
   pintarPanel();
+}
+
+/** Las filas en el orden en que se ven: cada carpeta desplegada, seguida de lo que tiene
+ *  dentro (con su nivel), como en el árbol del Explorador. */
+function filasVisibles() {
+  const v = [];
+  const anadir = (filas, nivel) => {
+    for (const f of filas) {
+      v.push({ f, nivel });
+      const a = exp.abiertas.get(f.id);
+      if (a) {
+        anadir(a.filas, nivel + 1);
+        if (a.cargando) v.push({ f: { id: `cargando-${f.id}`, aviso: "Cargando…" }, nivel: nivel + 1 });
+        else if (a.filas.length === 0) v.push({ f: { id: `vacia-${f.id}`, aviso: "Vacía" }, nivel: nivel + 1 });
+        else if (a.filas.length < a.total) {
+          v.push({ f: { id: `mas-${f.id}`, aviso: `Mostrar más (${a.filas.length.toLocaleString("es-ES")} de ${a.total.toLocaleString("es-ES")})`, mas: f.id }, nivel: nivel + 1 });
+        }
+      }
+    }
+  };
+  anadir(exp.filas, 0);
+  return v;
+}
+
+/** Se puede desplegar: carpetas, salvo las ignoradas (su contenido no se ha leído). */
+function desplegable(f) {
+  return f.carpeta && !f.ignorado;
+}
+
+function filaDeLista(f, nivel) {
+  const sangria = `nivel-${Math.min(nivel, 12)}`;
+  if (f.aviso) {
+    return el("div", { clase: `fila fila-aviso ${sangria}`, attrs: { role: "row" } },
+      el("span", { clase: "celda col-nombre" },
+        el("span", { clase: "flecha" }),
+        f.mas
+          ? el("button", { type: "button", clase: "boton-texto", texto: f.aviso, on: { click: (ev) => { ev.stopPropagation(); masDentro(f.mas); } } })
+          : el("span", { clase: "tenue", texto: f.aviso })));
+  }
+  const estado = f.ignorado ? (f.regla ? `Ignorado (regla ${f.regla})` : "Ignorado") : f.estado;
+  const abierta = exp.abiertas.has(f.id);
+  const flecha = desplegable(f)
+    ? el("button", {
+      type: "button",
+      clase: "flecha",
+      texto: abierta ? "▾" : "▸",
+      title: abierta ? "Plegar" : "Desplegar",
+      attrs: { "aria-label": `${abierta ? "Plegar" : "Desplegar"} ${f.nombre}`, tabindex: "-1" },
+      on: {
+        click: (ev) => { ev.stopPropagation(); seleccionar(f.id); alternarCarpeta(f); },
+        dblclick: (ev) => ev.stopPropagation(),
+      },
+    })
+    : el("span", { clase: "flecha", texto: f.carpeta ? "" : "·" });
+  return el("div", {
+    clase: `fila ${sangria} ${f.carpeta ? "es-carpeta" : ""} ${f.ignorado ? "ignorada" : ""} ${f.id === exp.seleccion ? "seleccionada" : ""}`,
+    attrs: {
+      role: "row",
+      "data-id": f.id,
+      "aria-selected": String(f.id === exp.seleccion),
+      "aria-level": String(nivel + 1),
+      ...(desplegable(f) ? { "aria-expanded": String(abierta) } : {}),
+    },
+    on: {
+      click: () => seleccionar(f.id),
+      dblclick: () => abrirFila(f),
+    },
+  },
+    el("span", { clase: "celda col-nombre" }, flecha, el("span", { clase: "nombre-fila", texto: f.nombre })),
+    el("span", { clase: "celda col-estado", texto: estado, title: estado }),
+    el("span", { clase: "celda col-fecha", texto: fecha(f.fecha_ms) }),
+    el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }),
+    el("span", { clase: "celda col-versiones", texto: f.versiones ? String(f.versiones) : "—" }));
+}
+
+/** Pinta la lista conservando dónde estaba el desplazamiento. */
+function repintarLista() {
+  const scroll = document.querySelector(".lista")?.scrollTop || 0;
+  pintarLista();
+  const l = document.querySelector(".lista");
+  if (l) {
+    l.scrollTop = scroll;
+    l.focus({ preventScroll: true });
+  }
+}
+
+async function listarDentro(id, desde, cuantos) {
+  return invocar("listar", {
+    espacio: exp.espacio, carpeta: id, orden: exp.orden, descendente: exp.desc, desde, cuantos,
+    ignorados: exp.ignorados,
+  });
+}
+
+/** Desplegar o plegar una carpeta en la lista (la flecha, o → y ← con el teclado). */
+async function alternarCarpeta(f, abrir) {
+  if (!desplegable(f)) return;
+  const abierta = exp.abiertas.has(f.id);
+  if (abrir === undefined) abrir = !abierta;
+  if (!abrir) {
+    if (!abierta) return;
+    // Al plegar se pliega también lo de dentro.
+    const plegar = (id) => {
+      const a = exp.abiertas.get(id);
+      if (!a) return;
+      exp.abiertas.delete(id);
+      for (const h of a.filas) plegar(h.id);
+    };
+    plegar(f.id);
+    repintarLista();
+    return;
+  }
+  if (abierta) return;
+  const espacio = exp.espacio;
+  exp.abiertas.set(f.id, { filas: [], total: 0, cargando: true });
+  repintarLista();
+  try {
+    const v = await listarDentro(f.id, 0, POR_PAGINA);
+    if (exp.espacio !== espacio || !exp.abiertas.has(f.id)) return;
+    exp.abiertas.set(f.id, { filas: v.filas, total: v.total, cargando: false });
+  } catch (e) {
+    exp.abiertas.delete(f.id);
+    mostrarFallo(String(e));
+  }
+  repintarLista();
+}
+
+async function masDentro(id) {
+  const a = exp.abiertas.get(id);
+  if (!a || a.cargando) return;
+  try {
+    const v = await listarDentro(id, a.filas.length, POR_PAGINA);
+    a.filas = a.filas.concat(v.filas);
+    a.total = v.total;
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  repintarLista();
+}
+
+/** Vuelve a pedir lo de dentro de cada carpeta desplegada (al actualizar u ordenar). Las
+ *  que ya no existen se pliegan. */
+async function recargarAbiertas() {
+  for (const [id, a] of [...exp.abiertas]) {
+    if (a.cargando) continue;
+    try {
+      const v = await listarDentro(id, 0, Math.max(POR_PAGINA, a.filas.length));
+      a.filas = v.filas;
+      a.total = v.total;
+    } catch {
+      exp.abiertas.delete(id);
+    }
+  }
 }
 
 function pintarError(texto) {
@@ -724,18 +896,35 @@ function seleccionar(id) {
 }
 
 function abrirFila(f) {
-  if (f.carpeta) ir(exp.espacio, f.id);
+  if (f.carpeta && !f.ignorado) ir(exp.espacio, f.id);
   // Abrir un archivo con su programa llega con las acciones sobre archivos (set F).
 }
 
 function teclaLista(ev) {
-  const i = exp.filas.findIndex((f) => f.id === exp.seleccion);
+  const visibles = filasVisibles().filter((x) => !x.f.aviso);
+  const i = visibles.findIndex((x) => x.f.id === exp.seleccion);
+  const actual = visibles[i];
   if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
     ev.preventDefault();
-    const j = Math.max(0, Math.min(exp.filas.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
-    if (exp.filas[j]) seleccionar(exp.filas[j].id);
-  } else if (ev.key === "Enter" && i >= 0) {
-    abrirFila(exp.filas[i]);
+    const j = Math.max(0, Math.min(visibles.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
+    if (visibles[j]) seleccionar(visibles[j].f.id);
+  } else if (ev.key === "ArrowRight" && actual) {
+    // Como en el Explorador: → despliega; si ya está desplegada, baja a lo primero de dentro.
+    ev.preventDefault();
+    if (!desplegable(actual.f)) return;
+    if (!exp.abiertas.has(actual.f.id)) alternarCarpeta(actual.f, true);
+    else if (visibles[i + 1] && visibles[i + 1].nivel > actual.nivel) seleccionar(visibles[i + 1].f.id);
+  } else if (ev.key === "ArrowLeft" && actual) {
+    // ← pliega; si ya está plegada (o es un archivo), sube a la carpeta que la contiene.
+    ev.preventDefault();
+    if (exp.abiertas.has(actual.f.id)) alternarCarpeta(actual.f, false);
+    else {
+      for (let k = i - 1; k >= 0; k--) {
+        if (visibles[k].nivel < actual.nivel) { seleccionar(visibles[k].f.id); break; }
+      }
+    }
+  } else if (ev.key === "Enter" && actual) {
+    abrirFila(actual.f);
   } else if (ev.key === "Backspace") {
     ev.preventDefault();
     subir();
@@ -803,6 +992,14 @@ async function pintarPanel() {
       linea("· Lista y registro", tamano(o.lista_y_registro)),
       linea("· Temporales", tamano(o.temporales)));
     if (e.por_preparar) partes.push(el("p", { clase: "tenue", texto: `${e.por_preparar.toLocaleString("es-ES")} archivos sin historial preparado todavía.` }));
+    if (e.antivirus) partes.push(el("h3", { texto: "Antivirus de Windows" }), ...lineaAntivirus(e.antivirus));
+    if (e.vigilancia) {
+      const vg = e.vigilancia;
+      partes.push(el("h3", { texto: "Cambios en el disco" }),
+        el("p", { clase: vg.activa ? "" : "tenue", texto: vg.activa ? "Vigilando: cada cambio guardado desde otro programa crea una versión." : "Sin vigilar." }),
+        el("p", { clase: "tenue", texto: `Desde que se abrió la app: ${cuantos(vg.versiones, "versión", "versiones")}, ${cuantos(vg.nuevos, "elemento nuevo", "elementos nuevos")}.` }));
+      if (vg.error) partes.push(el("p", { clase: "mensaje-error", texto: vg.error }));
+    }
     if (e.omitidos.length) partes.push(el("h3", { texto: "No se ha leído" }), ...e.omitidos.map((x) => el("p", { clase: "tenue", texto: x })));
   }
   p.replaceChildren(...partes);
@@ -858,6 +1055,18 @@ function listaDeTareas() {
       v.push({ e, tipo: "Preparando el historial", grupo });
     }
     if (e.error) v.push({ e, tipo: "Leyendo la carpeta", grupo: "con_error" });
+    const vg = e.vigilancia;
+    if (vg && (vg.pendientes > 0 || vg.error)) {
+      v.push({ e, tipo: "Cambios en el disco", grupo: vg.error && !vg.pendientes ? "con_error" : "en_curso" });
+    }
+    const av = e.antivirus;
+    if (av && av.estado !== "no_aplica") {
+      v.push({
+        e,
+        tipo: "Análisis del antivirus",
+        grupo: av.estado === "analizando" ? "en_curso" : av.estado === "no_analizado" ? "con_error" : "terminadas",
+      });
+    }
   }
   return v;
 }
@@ -876,7 +1085,14 @@ function pintarTareas() {
     })));
   const filas = todas.filter((x) => x.grupo === tareas.filtro).map(({ e, tipo }) => {
     const partes = [el("div", { clase: "tarea-titulo", texto: `${tipo} · ${e.nombre} (este equipo)` })];
-    if (tipo === "Leyendo la carpeta" && e.estado === "leyendo") {
+    if (tipo === "Análisis del antivirus") {
+      partes.push(...lineaAntivirus(e.antivirus));
+    } else if (tipo === "Cambios en el disco") {
+      const vg = e.vigilancia;
+      if (vg.pendientes) partes.push(el("p", { texto: `${cuantos(vg.pendientes, "cambio", "cambios")} por guardar (se espera a que cada archivo lleve 2 s sin cambiar).` }));
+      partes.push(el("p", { clase: "tenue", texto: `Desde que se abrió: ${cuantos(vg.versiones, "versión guardada", "versiones guardadas")}, ${cuantos(vg.sin_cambios, "guardado sin cambios", "guardados sin cambios")}, ${cuantos(vg.nuevos, "elemento nuevo", "elementos nuevos")}.` }));
+      if (vg.error) partes.push(el("p", { clase: "mensaje-error", texto: vg.error }));
+    } else if (tipo === "Leyendo la carpeta" && e.estado === "leyendo") {
       partes.push(el("div", { clase: "tenue", texto: `${e.leidos.toLocaleString("es-ES")} elementos leídos` }));
     } else if (tareas.filtro === "con_error") {
       partes.push(el("div", { clase: "mensaje-error", texto: `Con error: ${e.error}` }));
@@ -907,6 +1123,239 @@ function pintarTareas() {
       el("h1", { texto: "Tareas y transferencias" }),
       filtros,
       ...(filas.length ? filas : [el("p", { clase: "tenue", texto: "Nada por aquí." })])));
+}
+
+// ── Ajustes de la carpeta compartida (V-07; reglas, HU-1.09) ─────────────────
+
+const ajc = {
+  espacio: null,
+  pestana: "reglas",
+  datos: null,        // ReglasVista
+  edicion: null,      // { tipo: "anadir" | "editar" | "quitar" | "plantilla", i, patron, politica }
+  previa: null,       // PreviaVista o { error }
+  pidiendo: 0,
+  espera: null,
+  mensaje: null,      // { bien, texto }
+};
+
+async function abrirAjustesCarpeta(espacio, pestana) {
+  ventana.vista = "carpeta";
+  marcarLateral();
+  pintarPanel();
+  if (ajc.espacio !== espacio) {
+    ajc.edicion = null;
+    ajc.mensaje = null;
+  }
+  ajc.espacio = espacio;
+  if (pestana) ajc.pestana = pestana;
+  const e = infoEspacio(espacio);
+  document.getElementById("ruta").textContent = `Ajustes de «${e ? e.nombre : ""}»`;
+  pintarNavegacion();
+  if (ajc.pestana === "reglas") {
+    try {
+      ajc.datos = await invocar("reglas", { espacio });
+    } catch (err) {
+      ajc.datos = null;
+      ajc.mensaje = { bien: false, texto: String(err) };
+    }
+  }
+  pintarAjustesCarpeta();
+}
+
+function pintarAjustesCarpeta() {
+  if (ventana.vista !== "carpeta") return;
+  const e = infoEspacio(ajc.espacio);
+  const pestanas = [["general", "General"], ["reglas", "Reglas"], ["versiones", "Versiones y protección", "fase"], ["equipos", "Equipos con acceso", "prox"]];
+  const barra = el("div", { clase: "pestanas pestanas-ajustes", attrs: { role: "tablist" } },
+    ...pestanas.map(([id, t, f]) => el("button", {
+      type: "button",
+      texto: f === "prox" ? `${t} (próximamente)` : t,
+      disabled: Boolean(f),
+      title: f === "fase" ? "Llega en un set posterior de la fase 1" : f === "prox" ? "Llega en una fase posterior" : "",
+      attrs: { role: "tab", "aria-selected": String(ajc.pestana === id) },
+      on: { click: () => abrirAjustesCarpeta(ajc.espacio, id) },
+    })));
+  const c = el("section", { clase: "ajustes-contenido" });
+  if (!e) {
+    c.append(el("p", { clase: "mensaje-error", texto: "Esa carpeta compartida ya no está." }));
+  } else if (ajc.pestana === "general") {
+    const o = e.ocupacion;
+    c.append(
+      el("h2", { texto: "General" }),
+      linea("Nombre", e.nombre),
+      linea("Ubicación", e.ruta),
+      linea("Dentro", `${cuantos(e.archivos, "archivo", "archivos")} y ${cuantos(e.carpetas, "carpeta", "carpetas")}`),
+      el("h2", { texto: "Espacio ocupado" }),
+      linea("Archivos", tamano(o.archivos)),
+      linea("Gestión", tamano(o.gestion)));
+    if (e.antivirus && e.antivirus.estado !== "no_aplica") {
+      c.append(el("h2", { texto: "Antivirus de Windows (al crearla)" }), ...lineaAntivirus(e.antivirus));
+    }
+  } else {
+    pintarReglas(c);
+  }
+  document.getElementById("central").replaceChildren(el("div", { clase: "ajustes-carpeta" }, barra, c));
+}
+
+/** Las reglas que quedarían con la edición en curso, como `[patrón, política]`. */
+function reglasPropuestas() {
+  const actuales = ajc.datos.reglas.map((r) => [r.patron, r.politica]);
+  const ed = ajc.edicion;
+  if (!ed) return actuales;
+  if (ed.tipo === "anadir") return [...actuales, [ed.patron.trim(), ed.politica]];
+  if (ed.tipo === "editar") return actuales.map((r, i) => (i === ed.i ? [ed.patron.trim(), ed.politica] : r));
+  if (ed.tipo === "quitar") return actuales.filter((_, i) => i !== ed.i);
+  // Plantilla: las que falten, al final.
+  const tiene = (p) => actuales.some(([x]) => x.toLowerCase() === p.toLowerCase());
+  return [...actuales, ...ajc.datos.plantilla.filter(([p]) => !tiene(p))];
+}
+
+function editarRegla(ed) {
+  ajc.edicion = ed;
+  ajc.previa = null;
+  ajc.mensaje = null;
+  pintarAjustesCarpeta();
+  pedirPrevia();
+}
+
+/** V-07-E08: la vista previa, un poco después de dejar de escribir. */
+function pedirPrevia() {
+  clearTimeout(ajc.espera);
+  ajc.espera = setTimeout(async () => {
+    if (!ajc.edicion) return;
+    const n = ++ajc.pidiendo;
+    let r;
+    try {
+      r = await invocar("vista_previa_reglas", { espacio: ajc.espacio, reglas: reglasPropuestas() });
+    } catch (err) {
+      r = { error: String(err) };
+    }
+    if (n !== ajc.pidiendo || !ajc.edicion) return;
+    ajc.previa = r;
+    pintarPrevia();
+  }, 250);
+}
+
+function textoPrevia(p) {
+  const partes = [];
+  if (p.salen) partes.push(`dejarían de compartirse ${cuantos(p.salen, "elemento", "elementos")}`);
+  if (p.vuelven) partes.push(`volverían ${cuantos(p.vuelven, "elemento", "elementos")}`);
+  if (p.cambian_historial) partes.push(`${cuantos(p.cambian_historial, "archivo cambia", "archivos cambian")} de historial`);
+  return partes.length ? `Afectaría a ${(p.salen + p.vuelven + p.cambian_historial).toLocaleString("es-ES")}: ${partes.join(", ")}.` : "No afectaría a nada de lo que hay ahora.";
+}
+
+function pintarPrevia() {
+  const caja = document.getElementById("previa-regla");
+  const guardar = document.getElementById("guardar-regla");
+  if (!caja) return;
+  const p = ajc.previa;
+  if (!p) {
+    caja.replaceChildren(el("p", { clase: "tenue", texto: "Calculando…" }));
+    if (guardar) guardar.disabled = true;
+    return;
+  }
+  if (p.error) {
+    caja.replaceChildren(el("p", { clase: "mensaje-error", texto: p.error }));
+    if (guardar) guardar.disabled = true;
+    return;
+  }
+  caja.replaceChildren(el("p", { texto: textoPrevia(p) }), ...p.ejemplos.map((x) => el("div", { clase: "tenue ejemplo-regla", texto: x })));
+  if (guardar) guardar.disabled = Boolean(ajc.datos.bloqueadas);
+}
+
+async function guardarReglas(b) {
+  b.disabled = true;
+  b.classList.add("cargando");
+  try {
+    const r = await invocar("cambiar_reglas", { espacio: ajc.espacio, reglas: reglasPropuestas() });
+    const partes = [];
+    if (r.afectados) partes.push(`${cuantos(r.afectados, "elemento afectado", "elementos afectados")}`);
+    if (r.salen) partes.push(`${cuantos(r.salen, "deja", "dejan")} de compartirse con lo que contenga${r.salen === 1 ? "" : "n"} (el historial se conserva)`);
+    if (r.vuelven) partes.push(`${cuantos(r.vuelven, "vuelve", "vuelven")} a la lista`);
+    if (r.por_leer) partes.push(`se ${r.por_leer === 1 ? "lee 1 carpeta" : `leen ${r.por_leer} carpetas`} que no estaba${r.por_leer === 1 ? "" : "n"} en la lista`);
+    ajc.mensaje = { bien: true, texto: `Reglas guardadas${partes.length ? `: ${partes.join("; ")}` : ""}.` };
+    ajc.edicion = null;
+    await actualizarEspacios();
+    await abrirAjustesCarpeta(ajc.espacio, "reglas");
+  } catch (err) {
+    ajc.mensaje = { bien: false, texto: String(err) };
+    b.disabled = false;
+    b.classList.remove("cargando");
+    pintarAjustesCarpeta();
+  }
+}
+
+function pintarReglas(c) {
+  const d = ajc.datos;
+  c.append(el("h2", { texto: "Reglas" }),
+    el("p", { clase: "tenue", texto: "Qué hacer con cada archivo. Por defecto, se guardan sus versiones. Manda la primera regla que encaja con el elemento o con una carpeta que lo contiene." }));
+  if (ajc.mensaje) c.append(el("p", { clase: ajc.mensaje.bien ? "mensaje-bien" : "mensaje-error", texto: ajc.mensaje.texto, attrs: { "aria-live": "polite" } }));
+  if (!d) return;
+  if (d.bloqueadas) c.append(el("p", { clase: "marca-aviso", texto: d.bloqueadas }));
+  const ed = ajc.edicion;
+  const ocupado = Boolean(ed) || Boolean(d.bloqueadas);
+  if (!d.reglas.length) {
+    c.append(el("p", { clase: "tenue", texto: "No hay reglas: se guardan las versiones de todo." }));
+  } else {
+    const tabla = el("div", { clase: "tabla-reglas", attrs: { role: "table", "aria-label": "Reglas" } },
+      el("div", { clase: "fila-regla cabecera", attrs: { role: "row" } },
+        el("span", { texto: "Patrón" }), el("span", { texto: "Qué hacer" }), el("span", { texto: "Afecta a" }), el("span")));
+    d.reglas.forEach((r, i) => {
+      tabla.append(el("div", { clase: `fila-regla ${ed && ed.i === i ? "editando" : ""}`, attrs: { role: "row" } },
+        el("span", { clase: "patron", texto: r.patron, title: r.origen === "plantilla" ? "De la plantilla de código" : "" }),
+        el("span", { texto: r.texto }),
+        el("span", { clase: "tenue", texto: cuantos(r.afecta, "elemento", "elementos") }),
+        el("span", { clase: "acciones-regla" },
+          boton("Editar", () => editarRegla({ tipo: "editar", i, patron: r.patron, politica: r.politica }), "boton-texto", { disabled: ocupado }),
+          boton("Quitar", () => editarRegla({ tipo: "quitar", i }), "boton-texto", { disabled: ocupado }))));
+    });
+    c.append(tabla);
+  }
+  if (ed) {
+    const caja = el("div", { clase: "edicion-regla" });
+    if (ed.tipo === "anadir" || ed.tipo === "editar") {
+      const entrada = el("input", { type: "text", attrs: { id: "patron-regla", autocomplete: "off", placeholder: "carpeta/, *.log, docs/borradores/" } });
+      entrada.value = ed.patron;
+      entrada.addEventListener("input", () => { ed.patron = entrada.value; ajc.previa = null; pintarPrevia(); pedirPrevia(); });
+      const sel = el("select", { attrs: { id: "politica-regla" } },
+        ...Object.entries(TEXTO_POLITICA).map(([v, t]) => {
+          const o = el("option", { texto: t, attrs: { value: v } });
+          if (v === ed.politica) o.selected = true;
+          return o;
+        }));
+      sel.addEventListener("change", () => { ed.politica = sel.value; ajc.previa = null; pintarPrevia(); pedirPrevia(); });
+      caja.append(
+        el("h3", { texto: ed.tipo === "anadir" ? "Añadir regla" : "Editar regla" }),
+        el("div", { clase: "campos-regla" },
+          el("label", { attrs: { for: "patron-regla" }, texto: "Patrón" }), entrada,
+          el("label", { attrs: { for: "politica-regla" }, texto: "Qué hacer" }), sel),
+        el("p", { clase: "tenue", texto: "Ejemplos: «node_modules/» (una carpeta con ese nombre, esté donde esté), «*.log», «/borradores/» (solo en la raíz). Sin distinguir mayúsculas." }));
+    } else if (ed.tipo === "quitar") {
+      caja.append(el("h3", { texto: `Quitar la regla «${d.reglas[ed.i].patron}»` }));
+    } else {
+      const tiene = (p) => d.reglas.some((r) => r.patron.toLowerCase() === p.toLowerCase());
+      const faltan = d.plantilla.filter(([p]) => !tiene(p));
+      caja.append(el("h3", { texto: "Aplicar plantilla de código" }),
+        faltan.length
+          ? el("p", { texto: `Se añadirán: ${faltan.map(([p, pol]) => `${p} (${TEXTO_POLITICA[pol]})`).join(", ")}.` })
+          : el("p", { clase: "tenue", texto: "La carpeta ya tiene todas las reglas de la plantilla." }));
+    }
+    const guardar = boton("Guardar", (ev) => guardarReglas(ev.currentTarget), "primario", { disabled: true });
+    guardar.id = "guardar-regla";
+    caja.append(el("div", { attrs: { id: "previa-regla", "aria-live": "polite" } }),
+      el("div", { clase: "botones-regla" },
+        boton("Cancelar", () => { ajc.edicion = null; pintarAjustesCarpeta(); }),
+        guardar));
+    c.append(caja);
+  } else {
+    c.append(el("div", { clase: "botones-regla izquierda" },
+      boton("+ Añadir regla", () => editarRegla({ tipo: "anadir", patron: "", politica: "excluir" }), "secundario", { disabled: ocupado }),
+      boton("Aplicar plantilla de código", () => editarRegla({ tipo: "plantilla" }), "secundario", { disabled: ocupado })));
+  }
+  c.append(el("details", { clase: "siempre-ignorados" },
+    el("summary", { texto: "Siempre ignorados (temporales y archivos del sistema)" }),
+    el("p", { clase: "tenue", texto: d.siempre.join(", ") })));
+  if (ed) setTimeout(() => { pintarPrevia(); document.getElementById("patron-regla")?.focus(); }, 0);
 }
 
 /** V-13 Ajustes y estado (HU-1.03). */
@@ -1340,10 +1789,20 @@ function terminarAsistente() {
 // ── Crear carpeta compartida (V-06, HU-1.04) ───────────────────────────────
 // La carpeta la elige el selector de Windows desde el núcleo; aquí solo se ve su texto.
 
-const crear = { paso: 0, candidatura: null, nombre: "" };
+const crear = {
+  paso: 0,
+  candidatura: null,
+  nombre: "",
+  analisis: null,      // AnalisisVista (V-06.b)
+  sondeo: null,
+  noIgnorar: new Set(), // sensibles que el usuario ha desmarcado (por patrón)
+  generadas: true,     // V-06-E06: ignorar carpetas generadas
+  git: true,           // V-06-E06: .git/ sin historial
+};
 const PASOS_CREAR = ["Elegir carpeta", "Análisis", "Nombre", "Resumen"];
 
 function pantallaCrear(n, contenido, botones) {
+  const nuevo = crear.paso !== n || document.getElementById("crear-contenido").childElementCount === 0;
   crear.paso = n;
   document.getElementById("crear-paso").textContent = `Añadir carpeta compartida · Paso ${n + 1} de 4`;
   document.getElementById("crear-titulo").textContent = PASOS_CREAR[n];
@@ -1352,19 +1811,26 @@ function pantallaCrear(n, contenido, botones) {
     boton("Cancelar", cancelarCrear),
     n > 0 ? boton("Atrás", () => [crearElegir, crearAnalisis, crearNombre][n - 1]()) : null,
     ...botones].filter(Boolean));
+  // El foco, solo al llegar al paso (el análisis se repinta mientras avanza).
   const primero = document.querySelector("#crear-contenido input:not(:disabled), #crear-botones .primario:not(:disabled)");
-  if (primero) primero.focus();
+  if (primero && nuevo) primero.focus();
 }
 
 function abrirCrear() {
+  crear.paso = -1;
   crear.candidatura = null;
   crear.nombre = "";
+  crear.analisis = null;
+  crear.noIgnorar = new Set();
+  crear.generadas = true;
+  crear.git = true;
   document.getElementById("crear").hidden = false;
   crearElegir();
 }
 
 async function cancelarCrear() {
   document.getElementById("crear").hidden = true;
+  clearTimeout(crear.sondeo);
   try {
     await invocar("cancelar_carpeta");
   } catch (e) {
@@ -1404,6 +1870,8 @@ async function elegirCarpeta() {
     if (c) {
       crear.candidatura = c;
       crear.nombre = c.nombre_propuesto;
+      crear.analisis = null;
+      crear.noIgnorar = new Set();
     }
     crearElegir();
   } catch (e) {
@@ -1411,14 +1879,176 @@ async function elegirCarpeta() {
   }
 }
 
-/** V-06.b: el análisis del contenido llega en el set D. */
-function crearAnalisis() {
-  pantallaCrear(1, [
-    el("p", { clase: "ruta-elegida", texto: crear.candidatura.ruta }),
-    fila("·", "tenue", "El análisis del contenido llega en el set D de la fase 1.",
-      "Inventario, archivos que no conviene compartir, proyectos de código, enlaces, nombres problemáticos y antivirus de Windows."),
-  ], [boton("Siguiente", () => crearNombre(), "primario")]);
+/** V-06-E10 y el panel: el antivirus en una o dos líneas. */
+function lineaAntivirus(av) {
+  const v = [];
+  if (av.estado === "analizando") v.push(el("p", { clase: "tenue", texto: "Analizando con Microsoft Defender…" }));
+  else if (av.estado === "sin_detecciones") v.push(el("p", { clase: "marca-bien", texto: `Sin amenazas${av.segundos ? ` (${duracion(Math.round(av.segundos))})` : ""}.` }));
+  else if (av.estado === "detecciones") {
+    v.push(el("p", { clase: "marca-aviso", texto: av.texto }));
+    for (const d of av.detecciones) {
+      v.push(el("p", { clase: "tenue", texto: `${d.amenaza}${d.archivos.length ? `: ${d.archivos.join(", ")}` : ""}` }));
+    }
+    v.push(boton("Abrir Seguridad de Windows", async () => {
+      try { await invocar("abrir_seguridad_windows"); } catch (e) { mostrarFallo(String(e)); }
+    }));
+  } else if (av.estado === "no_analizado") v.push(el("p", { clase: "marca-aviso", texto: av.texto }));
+  return v;
 }
+
+/** Las reglas que se crearán con lo marcado en V-06.b, como `[patrón, política]`. */
+function reglasAceptadas() {
+  const a = crear.analisis;
+  if (!a || !a.terminado) return [];
+  const v = [];
+  const hay = (p) => v.some(([x]) => x.toLowerCase() === p.toLowerCase());
+  const proyecto = a.codigo.length > 0 || a.plantilla.length > 0;
+  if (proyecto) {
+    for (const [p, pol] of a.reglas_plantilla) {
+      if ((pol === "excluir" && crear.generadas) || (pol === "sin_historial" && crear.git)) v.push([p, pol]);
+    }
+  }
+  for (const x of a.sensibles) {
+    if (!crear.noIgnorar.has(x.patron) && !hay(x.patron)) v.push([x.patron, "excluir"]);
+  }
+  return v;
+}
+
+/** Una línea del análisis: marca, título y lo que haya debajo (V-06-E03). */
+function lineaAnalisis(estado, titulo, ...debajo) {
+  const marca = { bien: ["✓", "marca-bien"], aviso: ["(!)", "marca-aviso"], curso: ["⧗", "tenue"], nada: ["·", "tenue"] }[estado];
+  return el("div", { clase: "comprobacion" },
+    el("span", { clase: marca[1], texto: marca[0] }),
+    el("div", { clase: "analisis-linea" }, el("div", { texto: titulo }), ...debajo.filter(Boolean)));
+}
+
+function casilla(texto, marcada, cambio) {
+  const c = el("input", { type: "checkbox", on: { change: (ev) => cambio(ev.target.checked) } });
+  c.checked = marcada;
+  return el("label", { clase: "casilla" }, c, el("span", { texto }));
+}
+
+function cuantos(n, uno, varios) {
+  return `${n.toLocaleString("es-ES")} ${n === 1 ? uno : varios}`;
+}
+
+/** V-06.b: el análisis (HU-1.07, HU-1.08). Recorre en segundo plano y se pinta cada medio
+ *  segundo; Siguiente se habilita al terminar el recorrido aunque Defender siga. */
+async function crearAnalisis() {
+  clearTimeout(crear.sondeo);
+  try {
+    await invocar("analizar_carpeta");
+    crear.analisis = await invocar("analisis");
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  pintarAnalisis();
+}
+
+function sondearAnalisis() {
+  clearTimeout(crear.sondeo);
+  crear.sondeo = setTimeout(async () => {
+    if (crear.paso !== 1 || document.getElementById("crear").hidden) return;
+    let a;
+    try {
+      a = await invocar("analisis");
+    } catch (e) {
+      mostrarFallo(String(e));
+      return;
+    }
+    const igual = JSON.stringify(a) === JSON.stringify(crear.analisis);
+    crear.analisis = a;
+    if (igual) sondearAnalisis();
+    else pintarAnalisis();
+  }, 500);
+}
+
+function pintarAnalisis() {
+  const a = crear.analisis;
+  if (!a) return;
+  const desplazado = document.getElementById("crear-contenido").scrollTop;
+  const c = [el("p", { clase: "ruta-elegida", texto: a.ruta })];
+  if (!a.terminado) {
+    c.push(lineaAnalisis("curso", `Analizando el contenido… ${cuantos(a.leidos, "elemento", "elementos")}`));
+  } else if (a.error) {
+    c.push(lineaAnalisis("aviso", a.error));
+  } else {
+    // E04 Inventario
+    if (a.archivos === 0 && a.carpetas === 0) {
+      c.push(lineaAnalisis("bien", "La carpeta está vacía."));
+    } else {
+      const ext = a.extensiones.map(([e, n]) => `${e} (${n.toLocaleString("es-ES")})`).join(", ");
+      c.push(lineaAnalisis("bien", `Contenido: ${cuantos(a.archivos, "archivo", "archivos")} · ${cuantos(a.carpetas, "carpeta", "carpetas")} · ${tamano(a.bytes)}`,
+        ext ? el("div", { clase: "tenue", texto: `Más frecuentes: ${ext}` }) : null,
+        a.grandes ? el("div", { clase: "tenue", texto: `${cuantos(a.grandes, "archivo", "archivos")} de más de 50 MB: los cambios hechos fuera de Atmosphere no se pueden deshacer.` }) : null));
+    }
+    // E06 Plantilla de código
+    if (a.codigo.length || a.plantilla.length) {
+      const generadas = a.plantilla.filter((p) => p.politica === "excluir");
+      const git = a.plantilla.find((p) => p.politica === "sin_historial");
+      const total = generadas.reduce((s, p) => s + p.elementos, 0);
+      c.push(lineaAnalisis("aviso", "Parece un proyecto de código",
+        a.codigo.length ? el("div", { clase: "tenue", texto: `Por ${a.codigo.join(", ")}.` }) : null,
+        casilla(generadas.length
+          ? `Ignorar carpetas generadas: ${generadas.map((p) => p.patron).join(", ")} (${cuantos(total, "elemento", "elementos")})`
+          : "Ignorar carpetas generadas (node_modules/, target/, build/, dist/…) cuando aparezcan",
+        crear.generadas, (v) => { crear.generadas = v; }),
+        casilla(`Guardar .git/ sin historial${git ? ` (${cuantos(git.elementos, "elemento", "elementos")})` : ""}`, crear.git, (v) => { crear.git = v; })));
+    }
+    // E05 Sensibles
+    if (a.sensibles.length) {
+      c.push(lineaAnalisis("aviso", `Archivos que no se suelen compartir (${a.sensibles.length})`,
+        ...a.sensibles.map((x) => casilla(`Ignorar  ${x.ruta}  (${x.tipo})`, !crear.noIgnorar.has(x.patron), (v) => {
+          if (v) crear.noIgnorar.delete(x.patron); else crear.noIgnorar.add(x.patron);
+        }))));
+    } else {
+      c.push(lineaAnalisis("bien", "Archivos que no se suelen compartir: ninguno"));
+    }
+    // E07 Enlaces y especiales
+    const especiales = [];
+    if (a.total_enlaces) especiales.push(cuantos(a.total_enlaces, "enlace o acceso", "enlaces o accesos"));
+    if (a.solo_en_la_nube) especiales.push(cuantos(a.solo_en_la_nube, "archivo de la nube no descargado", "archivos de la nube no descargados"));
+    if (especiales.length) {
+      c.push(lineaAnalisis("aviso", `Se ignorarán: ${especiales.join(", ")}`,
+        ...a.enlaces.slice(0, 20).map((x) => el("div", { clase: "tenue",
+          texto: `${x.ruta}${x.destino ? ` → ${x.destino}` : ""}${x.fuera ? " (apunta fuera de la carpeta)" : ""}` })),
+        a.enlaces.length > 20 ? el("div", { clase: "tenue", texto: `y ${(a.total_enlaces - 20).toLocaleString("es-ES")} más` }) : null));
+    } else {
+      c.push(lineaAnalisis("bien", "Enlaces y accesos directos: ninguno"));
+    }
+    if (a.temporales) c.push(lineaAnalisis("nada", `${cuantos(a.temporales, "temporal o archivo del sistema", "temporales o archivos del sistema")} que nunca se comparten`));
+    // E08 Nombres problemáticos (corregirlos llega en el set J)
+    if (a.total_nombres) {
+      c.push(lineaAnalisis("aviso", `Nombres que darán problemas en otros equipos (${a.total_nombres.toLocaleString("es-ES")})`,
+        ...a.nombres.slice(0, 20).map((x) => el("div", { clase: "tenue", texto: `«${x.ruta}»: ${x.motivo} → «${x.propuesta}»` })),
+        a.total_nombres > 20 ? el("div", { clase: "tenue", texto: `y ${(a.total_nombres - 20).toLocaleString("es-ES")} más` }) : null,
+        el("div", { clase: "tenue", texto: "Se comparten con su nombre; corregirlos desde Atmosphere llegará más adelante." })));
+    } else {
+      c.push(lineaAnalisis("bien", "Nombres: todos valen en otros equipos"));
+    }
+    if (a.sin_leer.length) {
+      c.push(lineaAnalisis("aviso", `No se ha podido leer (${a.sin_leer.length})`,
+        ...a.sin_leer.slice(0, 10).map(([r, m]) => el("div", { clase: "tenue", texto: `${r}: ${m}` }))));
+    }
+  }
+  // E09 Ubicación
+  c.push(a.nube
+    ? lineaAnalisis("aviso", `Esta carpeta también la sincroniza ${a.nube}. Puede funcionar, pero los dos programas verán los cambios del otro.`)
+    : lineaAnalisis("bien", "Ubicación: no está dentro de OneDrive, iCloud ni Dropbox"));
+  // E10 Antivirus (no en macOS)
+  if (a.antivirus.estado !== "no_aplica") {
+    const av = a.antivirus;
+    const est = av.estado === "analizando" ? "curso" : av.estado === "sin_detecciones" ? "bien" : "aviso";
+    c.push(lineaAnalisis(est, "Antivirus de Windows", ...lineaAntivirus(av),
+      av.estado === "analizando" && a.terminado ? el("div", { clase: "tenue", texto: "Puedes seguir: el análisis continúa y verás el resultado en Tareas." }) : null));
+  }
+  pantallaCrear(1, c, [boton("Siguiente", () => { clearTimeout(crear.sondeo); crearNombre(); }, "primario", { disabled: !a.terminado || Boolean(a.error) })]);
+  document.getElementById("crear-contenido").scrollTop = desplazado;
+  if (!a.terminado || a.antivirus.estado === "analizando") sondearAnalisis();
+}
+
+const TEXTO_POLITICA = { versionar: "Guardar versiones", sin_historial: "Sin historial", excluir: "Ignorar" };
 
 /** V-06.c: nombre visible (V-06-E11). */
 function crearNombre() {
@@ -1453,11 +2083,12 @@ function crearResumen() {
   const sep = c.disco.endsWith(":") ? "\\" : "/";
   const interna = `${c.disco}${c.disco.endsWith(sep) ? "" : sep}.atmosphere`;
   const error = el("p", { clase: "mensaje-error", attrs: { "aria-live": "polite" } });
+  const reglas = reglasAceptadas();
   const crearBoton = boton("Crear carpeta compartida", async () => {
     crearBoton.disabled = true;
     crearBoton.classList.add("cargando");
     try {
-      const e = await invocar("crear_carpeta_compartida", { nombre: crear.nombre });
+      const e = await invocar("crear_carpeta_compartida", { nombre: crear.nombre, reglas });
       document.getElementById("crear").hidden = true;
       exp.atras = [];
       exp.adelante = [];
@@ -1472,6 +2103,11 @@ function crearResumen() {
   pantallaCrear(3, [
     linea("Carpeta", c.ruta),
     linea("Nombre", crear.nombre),
+    crear.analisis && crear.analisis.terminado
+      ? linea("Contenido", `${cuantos(crear.analisis.archivos, "archivo", "archivos")}, ${tamano(crear.analisis.bytes)} (antes de las reglas)`)
+      : null,
+    linea("Reglas", reglas.length ? "" : "Ninguna: se guardan las versiones de todo."),
+    ...reglas.map(([p, pol]) => el("div", { clase: "regla-resumen tenue", texto: `${p} · ${TEXTO_POLITICA[pol]}` })),
     el("p", { texto: `Los archivos se quedan donde están. Atmosphere guardará su historial en ${interna}.` }),
     el("p", { clase: "tenue", texto: "Primero leerá la carpeta entera; podrás explorarla mientras tanto." }),
     error,

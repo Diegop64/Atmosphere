@@ -18,12 +18,18 @@ use atmosphere_platform::claves::identidad::{self as clave_identidad, IdentidadD
 use atmosphere_platform::volumen::{self, Cifrado, EstadoVolumen};
 use serde::Serialize;
 
+mod analisis;
 mod espacios;
+mod vigilancia;
 
+pub use analisis::{
+    AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
+};
 pub use espacios::{
     Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo, Vista,
     MAX_PAGINA, POR_LOTE,
 };
+pub use vigilancia::InfoVigilancia;
 
 /// Resultado de una operación, con el error como texto para mostrarlo.
 pub type Resultado<T> = Result<T, String>;

@@ -24,7 +24,7 @@ La fase 0 probó cada pieza por separado. La fase 1 las junta en la app que una 
 | Almacén real con los parámetros en `space.sqlite` (esquema 2) y los hallazgos 2 a 5 | TT-0.05, set I | C |
 | Indexación fase B en riesgo (34 MB/s necesarios; 24-35 MB/s medidos en frío) | TT-0.05, TT-0.11 | C |
 | Espacio de los archivos y coste de gestión siempre a la vista | `D-70` | C, R |
-| Pausas de varios segundos al confirmar lotes; probar `synchronous=NORMAL` | TT-0.11 (decidido medir) | E |
+| Pausas de varios segundos al confirmar lotes; probar `synchronous=NORMAL` | TT-0.11 (medido en el set E: no hay pausas; se queda `FULL`, `D-78`) | E |
 | Versiones de documentos: archivo entero o bloques. Decisión del usuario | TT-0.05, hallazgo 0 | F |
 | Sustitución en dos renombrados con el diario de intenciones | `D-69`, TT-0.03 | G, L |
 | Diario USN como atajo opcional | TT-0.04 | H |
@@ -135,8 +135,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | en curso |
-| **Avance** | Código hecho el 2026-12-11 (historias en revisión); falta comprobarlo en el PC |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-11: `.\pruebas -Completas 1a,1a2,1b,1c`, 216 de 216, con la batería `fase1_set_c` (11 pasos, ninguno saltado: 50 000 archivos / 21,57 GB preparados en 68 s) en el PC. Pendiente opcional: medir en frío con `tt011` |
 | **Historias** | [HU-1.06](../historias/F1/HU-1.06.md) Indexar el contenido en segundo plano (L) · [HU-1.10](../historias/F1/HU-1.10.md) Panel de detalles (M) — 5 puntos |
 | **Necesita de vosotros** | Opcional: una carpeta grande real (10-20 GB) para la indexación |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.1.1, 6.3, 6.5 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-12, V-15 |
@@ -159,7 +159,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-14: `.\pruebas -Completas 1a,1a2,1b,1c,1d`, 226 de 226, con la batería `fase1_set_d` (16 pasos, ninguno saltado; Defender detectó el EICAR) en el PC. La casilla de HU-1.09 «sin historial no acumula versiones al modificarlo» pasa al set E |
 | **Historias** | [HU-1.07](../historias/F1/HU-1.07.md) Análisis al compartir: inventario y avisos (M) · [HU-1.08](../historias/F1/HU-1.08.md) Análisis al compartir: antivirus del sistema (S) · [HU-1.09](../historias/F1/HU-1.09.md) Reglas de la carpeta compartida y plantilla para carpetas de código (M) — 5 puntos |
 | **Necesita de vosotros** | Microsoft Defender activo (TT-0.09) |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.11 · `INTERFAZ.md`, solo las fichas V-06, V-07 |
@@ -173,7 +174,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. Compartir una carpeta con una clave `.ssh` y un enlace que apunta fuera avisa de los dos y muestra el resultado de Defender; con `node_modules` se ofrece la plantilla.
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Completas 1a,1a2,1b,1c,1d` en verde: la batería `app\tests\fase1_set_d.rs` (`D-74`) con un proyecto de código de verdad, Defender y el archivo EICAR (si la protección en tiempo real lo quita al escribirlo, ese paso sale como saltado y lo dice). Las de los sets anteriores, que sigan en verde.
+5. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 
@@ -181,7 +183,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-15: `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e` (`pruebas-2026-12-14_213956`), 235 de 235, con la batería `fase1_set_e` (13 pasos) y la vigilancia de Windows; el usuario comprobó el Bloc de notas y Word. `synchronous` se queda en `FULL` (en el PC, `NORMAL` no mejoraba nada) |
 | **Historias** | [HU-1.12](../historias/F1/HU-1.12.md) Guardar una versión al modificar un archivo desde otro programa (L) · [HU-1.13](../historias/F1/HU-1.13.md) No crear versiones sin cambios (S) — 4 puntos |
 | **Necesita de vosotros** | Programas reales para editar (Bloc de notas, un editor de código, Word si hay) |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.4, 6.4.1, 6.5 · `INTERFAZ.md`, solo las fichas V-01, V-03 |
@@ -195,7 +198,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. Diez guardados desde el editor crean diez versiones con su huella; guardar sin cambios no crea versión; ninguna operación de la interfaz espera más de 1 s mientras se aplican lotes.
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e` en verde: la batería `app\tests\fase1_set_e.rs` (`D-74`) con la vigilancia de Windows de verdad, 5.000 cambios medidos con `FULL` y con `NORMAL`, y el cierre y la reapertura de la app.
+5. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 

@@ -36,7 +36,7 @@ use crate::cola::Cola;
 use crate::nombres::Categoria;
 
 /// Un archivo por preparar.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pendiente {
     /// Identificador del archivo.
     pub file_id: [u8; 16],
@@ -48,6 +48,8 @@ pub struct Pendiente {
     pub nombre: String,
     /// Tamaño que vio el alta.
     pub tamano: u64,
+    /// Una regla «sin historial» lo cubre: solo la huella, sin copia ni enlace (`D-34`).
+    pub sin_historial: bool,
 }
 
 /// Cómo queda guardado el contenido.
@@ -185,7 +187,8 @@ pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendie
         let (id, padre, nombre) = f?;
         nombres.insert(id, (padre, nombre));
     }
-    let ruta_de = |id: [u8; 16]| -> Option<PathBuf> {
+    let reglas = crate::espacio::reglas_de(conn).unwrap_or_default();
+    let ruta_de = |id: [u8; 16]| -> Option<(PathBuf, String)> {
         let mut partes = Vec::new();
         let mut actual = id;
         for _ in 0..4096 {
@@ -200,7 +203,8 @@ pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendie
                     for p in partes.iter().rev() {
                         r.push(p);
                     }
-                    return Some(r);
+                    let rel: Vec<&str> = partes.iter().rev().copied().collect();
+                    return Some((r, rel.join("/")));
                 }
             }
         }
@@ -209,7 +213,7 @@ pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendie
     let mut st = conn.prepare(
         "SELECT e.file_id, e.name, v.version_id, v.size
            FROM disk_state d
-           JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0
+           JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0 AND e.excluded = 0
            JOIN versions v ON v.version_id = e.current_version_id
           WHERE d.status = 'indexando'",
     )?;
@@ -224,12 +228,15 @@ pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendie
         })?
         .filter_map(|f| {
             f.ok().and_then(|(file_id, nombre, version_id, tamano)| {
+                let (ruta, rel) = ruta_de(file_id)?;
                 Some(Pendiente {
                     file_id,
                     version_id,
-                    ruta: ruta_de(file_id)?,
+                    ruta,
                     nombre,
                     tamano: u64::try_from(tamano).unwrap_or(0),
+                    sin_historial: crate::reglas::politica(&reglas, &rel, false).0
+                        == crate::reglas::Politica::SinHistorial,
                 })
             })
         })
@@ -261,7 +268,8 @@ pub fn procesar(
     let completo = (cabeza.len() as u64) < CABEZA as u64 || tam_antes == cabeza.len() as u64;
     let deteccion = categoria::detectar(&p.nombre, &cabeza, completo);
     let lector = io::Cursor::new(cabeza).chain(&mut f);
-    let copiar = deteccion.categoria == Categoria::Texto && tam_antes <= umbral_grande;
+    let copiar =
+        !p.sin_historial && deteccion.categoria == Categoria::Texto && tam_antes <= umbral_grande;
     let (huella, tamano, guardar) = if copiar {
         match almacen::preparar(lector, param, compresor) {
             Ok(pr) => (pr.huella, pr.tamano, Guardar::Bloques(pr)),
@@ -284,7 +292,7 @@ pub fn procesar(
                 Err(e) => return error_de_lectura(id, &e),
             }
         }
-        let guardar = if deteccion.categoria == Categoria::Binario {
+        let guardar = if deteccion.categoria == Categoria::Binario && !p.sin_historial {
             Guardar::Enlace(p.ruta.clone())
         } else {
             Guardar::Nada
@@ -374,7 +382,7 @@ pub fn indexar(
 }
 
 /// Parámetros del almacén y umbral de archivo grande del espacio.
-fn parametros(conn: &Connection) -> rusqlite::Result<(Parametros, u64)> {
+pub(crate) fn parametros(conn: &Connection) -> rusqlite::Result<(Parametros, u64)> {
     conn.query_row(
         "SELECT chunk_min, chunk_avg, chunk_max, pack_size, zstd_level, large_file_threshold
            FROM space",

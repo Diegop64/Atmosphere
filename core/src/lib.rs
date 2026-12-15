@@ -21,4 +21,6 @@ pub mod identidad;
 pub mod indexar;
 pub mod nombres;
 pub mod pruebas;
+pub mod reconciliar;
 pub mod registro;
+pub mod reglas;

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Estado** | v1.3 (esquema 2; `device.sqlite` en el 3) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
-| **Fecha** | 2026-12-10 |
-| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [device-3.sql](esquema/migraciones/device-3.sql) |
-| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
+| **Estado** | v1.5 (`space.sqlite` en el esquema 3, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Fecha** | 2026-12-14 |
+| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql) |
+| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, y `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
 
 Este documento manda sobre los datos. Si la arquitectura y este documento discrepan en un nombre de tabla o de campo, vale este.
 
@@ -102,7 +102,9 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
 8. **Los parámetros del almacén** (`chunk_*`, `pack_size`, `zstd_level`) se ponen al crear el espacio; en una base migrada desde la v1 se copian una vez de `parametros.txt`, que después deja de usarse. El esquema impide cambiarlos (SEC-31).
 9. **El cuerpo de cada entrada de `log`** usa el identificador completo del equipo (32 bytes), no `device_no`, para que la cadena sea la misma en cualquier copia (PROTOCOLO 5.3.1). `action` y `result` son de la lista cerrada de PROTOCOLO 5.3.1 (RP-36), entre ellos `cambio_de_epoca`.
 10. **Una propuesta retirada** por su autor se guarda en `applied_ops` con resultado `rechazada` y detalle `retirada`, para que no se aplique si reaparece (RP-19).
-11. **Preparar el historial** (indexación, fase B; set C de la fase 1) no es una operación y no sube `seq`: completa la versión que creó el alta. En la misma transacción que el índice del almacén, rellena `content_hash`, `size`, `category`, `storage` y `mime` de la versión y pasa `disk_state` a `ok` (o a `en_uso` / `ausente`). `mime` guarda el tipo detectado por el contenido (`texto`, `pdf`, `office`, `jpeg`…) y, si la extensión decía otra cosa, `sospechoso:<tipo>`. Un documento con `storage = 'whole'` es un enlace duro en `whole\<huella>` y su fila de `contents` lleva `storage = 'whole'` (`D-58`, `D-76`).
+11. **Preparar el historial** (indexación, fase B; set C de la fase 1) no es una operación y no sube `seq`: completa la versión que creó el alta. En la misma transacción que el índice del almacén, rellena `content_hash`, `size`, `category`, `storage` y `mime` de la versión y pasa `disk_state` a `ok` (o a `en_uso` / `ausente`). `mime` guarda el tipo detectado por el contenido (`texto`, `pdf`, `office`, `jpeg`…) y, si la extensión decía otra cosa, `sospechoso:<tipo>`. Un documento con `storage = 'whole'` es un enlace duro en `whole\<huella>` y su fila de `contents` lleva `storage = 'whole'` (`D-58`, `D-76`). Un archivo con regla «sin historial» guarda su huella con `storage = 'none'`.
+12. **Lo ignorado por una regla** (`entries.excluded = 1`, set D de la fase 1, `D-77`) no es un borrado: `deleted` sigue a 0 y no va a la papelera. Al ignorar algo que ya estaba (`D-54`), se pone `excluded = 1` en la entrada y en **todo lo que tiene dentro** (a diferencia de mover o borrar, regla 3), en una sola operación que sube `seq`: la entrada más alta cierra y abre su fila de `entry_revs` con `deleted = 1` y lleva una entrada «retirar» en `log`; las de dentro no tocan `entry_revs` ni `log`. Al quitar la regla, lo mismo al revés, con «restaurar». Lo ignorado al crear la carpeta entra solo como su entrada más alta, con `excluded = 1`, `entry_revs.deleted = 1` y `disk_state = 'ok'`, sin su contenido; si después vuelve, su contenido se lee entonces y se da de alta con «crear». Los recuentos, la lista (salvo «Mostrar elementos ignorados») y la preparación del historial saltan `excluded = 1`.
+13. **Lo que cambia en el disco** (set E de la fase 1, `D-78`). Un grupo de hasta 500 rutas revisadas es **una revisión** (`seq` + 1, una fila en `applied_ops`) y una transacción, solo si cambia algo que se comparte. Un archivo leído con **la misma huella** que su versión actual no crea versión: solo se actualiza `disk_state` (tamaño, fecha, `fs_id`). Con otra huella, una versión de origen `disco` (`version_no` + 1), `entry_revs` cierra y abre su fila con el nuevo `version_id` y el registro lleva una entrada `nueva_version`. Lo nuevo entra como en el alta (versión 1 en `indexando`), con una entrada `crear` por cada entrada nueva más alta. Lo que ya no está en el disco solo cambia `disk_state.status` a `ausente` (no es un borrado: borrar es del set K). Un documento con `storage = 'whole'` reescrito **en el mismo archivo** pierde su contenido (compartía el enlace duro): su versión pasa a `storage = 'none'`, se quita su fila de `contents` y su archivo de `whole\` (lo único de `versions` que puede cambiar, además de completar la versión al prepararla).
 
 ### 3.4 Esquema
 
@@ -422,6 +424,15 @@ Archivo: [esquema/migraciones/space-2.sql](esquema/migraciones/space-2.sql). Lo 
 | `approvals.reason` admite `revision` | Revisión de cambios del miembro (`D-66`) |
 | `receipts.kind`: `resultado`, `sincronizado`, `descargado`, `exportado` | Los mismos tipos en las dos bases (P-9) |
 | Índice `entry_revs_seq` sobre `entry_revs (seq_from)` | "Qué cambió entre dos revisiones" sin recorrer toda la historia (TT-0.11) |
+
+### 3.6 Migración 3 (esquema v1.4)
+
+Archivo: [esquema/migraciones/space-3.sql](esquema/migraciones/space-3.sql). Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `entries.excluded` (0/1, por defecto 0) | Lo ignorado por una regla «excluir» sale de la lista sin ser un borrado y vuelve al quitar la regla (`D-34`, `D-54`, `D-77`; regla 12 de 3.3) |
+| Índice parcial `entries_excluded` sobre `entries (parent_id) WHERE excluded = 1` | «Mostrar elementos ignorados» y quitar una regla, sin recorrer la tabla |
 
 ## 4. `device.sqlite`
 
@@ -875,12 +886,14 @@ SELECT (SELECT COALESCE(SUM(stored_len), 0) FROM chunks)
 | Crear archivo | +1 | +1 | +1 | Bloques nuevos (si se versiona) | +1 |
 | Crear carpeta | +1 | +1 | — | — | +1 |
 | Nueva versión | 1 modificada | cierra 1, abre 1 | +1 | Solo los bloques que cambian | +1 |
+| Cambios en el disco (un grupo de hasta 500, regla 13) | las que cambian | cierra 1, abre 1 por versión nueva | +1 por archivo con otra huella; 0 si es igual | Los bloques de los textos; enlace en `whole\` de los documentos | +1 por versión (`nueva_version`) y por entrada nueva más alta (`crear`) |
 | Renombrar o mover (archivo o carpeta entera) | 1 modificada | cierra 1, abre 1 | — | — | +1 |
 | Borrar (archivo o carpeta entera) | 1 marcada | cierra 1, abre 1 | — | Un asset se mueve a archivos enteros | +1 |
 | Restaurar de la papelera | 1 modificada | cierra 1, abre 1 | — | — | +1 |
 | Volver a una versión anterior | 1 modificada | cierra 1, abre 1 | +1 (apunta a la restaurada) | Nada: los bloques ya existen | +1 |
 | Guardar sin cambios | — | — | — | — | — |
 | Propuesta rechazada o en conflicto | — | — | — | — | +1, y fila en `applied_ops` |
+| Cambiar las reglas: ignorar lo que estaba (o quitar la regla) | `excluded` en la entrada y todo lo de dentro | cierra 1, abre 1 por cada entrada más alta | — | — | +1 por cada entrada más alta («retirar» o «restaurar») |
 
 En todas las que cambian algo: `space.seq` sube en uno y `children_seq` de la carpeta padre se actualiza.
 
@@ -926,3 +939,5 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 1.1 | 2026-11-15 | Al escribir los tests (TT-0.12) aparecieron dos consultas que recorrían la tabla entera: se añade el índice parcial `entries_trash` para la papelera y se corrige la consulta de contenido ya existente. Nueva sección 10. |
 | 1.2 | 2026-11-28 | Set I (TT-0.13): esquema 2 por migración (secciones 3.5, 4.4 y 5), con lo que pide el protocolo (P-9 de `PROTOCOLO.md`: `D-65`, `D-66`, P-2, P-3, P-8, P-19, RP-24), los parámetros del almacén dentro de `space.sqlite` y el índice `entry_revs_seq`. Las migraciones desactivan y comprueban las claves foráneas (sección 10). |
 | 1.3 | 2026-12-10 | Set A de la fase 1: migración 3 de `device.sqlite` (sección 4.5): la clave de administración se crea al emparejar (`D-71`); comprobaciones de tamaño en `identity`. Ajustes `asistente_paso` y `ventana`. |
+| 1.4 | 2026-12-13 | Set D de la fase 1: migración 3 de `space.sqlite` (sección 3.6), `entries.excluded` para lo ignorado por una regla (`D-77`). Reglas 11 y 12 de 3.3 (preparar el historial, del set C, y lo ignorado). Fila de cambiar las reglas en la sección 7. |
+| 1.5 | 2026-12-14 | Set E de la fase 1: regla 13 de 3.3 (lo que cambia en el disco, `D-78`) y su fila en la sección 7. Sin cambios en el esquema. |

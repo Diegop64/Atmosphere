@@ -36,6 +36,7 @@ fn recorrer(raiz: &Path, rel: &str, out: &mut Vec<ElementoDisco>) {
             tamano: if md.is_dir() { 0 } else { md.len() },
             mtime_ns: 1,
             fs_id: None,
+            excluida: false,
         });
         if md.is_dir() {
             recorrer(raiz, &ruta, out);
@@ -106,6 +107,7 @@ fn preparar(nombre: &str) -> Espacio {
         volumen_id: "v",
         raiz_fs_id: None,
         equipo: &EQUIPO,
+        reglas: &[],
     })
     .unwrap();
     // Umbral de archivo grande de prueba: 200 KB (el de verdad es 50 MB).

@@ -106,10 +106,14 @@ pub struct Recorrido {
     pub bytes: u64,
     /// Enlaces, uniones y otros puntos de reanclaje que no se siguieron.
     pub enlaces: u64,
+    /// Las rutas de los primeros enlaces (hasta [`MAX_ENLACES_LISTADOS`]), para el análisis.
+    pub lista_enlaces: Vec<String>,
     /// Archivos que están solo en la nube y no se leyeron.
     pub solo_en_la_nube: u64,
     /// Archivos temporales y del sistema (exclusiones fijas).
     pub excluidos: u64,
+    /// Ignorados por las reglas (entregados como `excluida`, sin su contenido).
+    pub ignorados: u64,
     /// Carpetas que no se pudieron leer, con el error (se sigue con las demás).
     pub sin_leer: Vec<(String, String)>,
     /// Si se paró porque quien recibe los lotes lo pidió.
@@ -139,11 +143,25 @@ pub fn recorrer(
     por_lote: usize,
     entregar: &mut dyn FnMut(Vec<ElementoDisco>) -> bool,
 ) -> io::Result<Recorrido> {
+    recorrer_con(raiz, "", por_lote, &|_, _| false, entregar)
+}
+
+/// Como [`recorrer`], empezando en la subcarpeta `desde` (relativa a `raiz`, con `/`; `""`
+/// es la raíz) y con las reglas: lo que `ignorar(ruta, es_carpeta)` diga se entrega marcado
+/// como `excluida` y, si es carpeta, sin entrar en ella (set D, `D-34`). Las rutas siguen
+/// siendo relativas a `raiz`.
+pub fn recorrer_con(
+    raiz: &Path,
+    desde: &str,
+    por_lote: usize,
+    ignorar: &dyn Fn(&str, bool) -> bool,
+    entregar: &mut dyn FnMut(Vec<ElementoDisco>) -> bool,
+) -> io::Result<Recorrido> {
     let por_lote = por_lote.max(1);
     let mut r = Recorrido::default();
     let mut lote = Vec::with_capacity(por_lote);
     // Cada carpeta pendiente con lo que dijo de ella la lista de su madre (la raíz, sin).
-    let mut pendientes: Vec<(String, Option<Entrada>)> = vec![(String::new(), None)];
+    let mut pendientes: Vec<(String, Option<Entrada>)> = vec![(desde.to_string(), None)];
     while let Some((rel, vista)) = pendientes.pop() {
         let ruta = if rel.is_empty() {
             raiz.to_path_buf()
@@ -152,7 +170,7 @@ pub fn recorrer(
         };
         let leida = so::leer_carpeta(&ruta);
         if let Err(e) = &leida {
-            if rel.is_empty() {
+            if rel == desde {
                 return Err(io::Error::new(e.kind(), e.to_string()));
             }
             r.sin_leer.push((rel.clone(), e.to_string()));
@@ -169,6 +187,7 @@ pub fn recorrer(
                 tamano: 0,
                 mtime_ns: propia.unwrap_or(v.mtime_ns),
                 fs_id: v.fs_id,
+                excluida: false,
             });
             if lote.len() >= por_lote && !entregar(std::mem::take(&mut lote)) {
                 r.cancelado = true;
@@ -182,6 +201,13 @@ pub fn recorrer(
         for e in entradas {
             if e.enlace {
                 r.enlaces += 1;
+                if r.lista_enlaces.len() < MAX_ENLACES_LISTADOS {
+                    r.lista_enlaces.push(if rel.is_empty() {
+                        e.nombre.clone()
+                    } else {
+                        format!("{rel}/{}", e.nombre)
+                    });
+                }
                 continue;
             }
             if excluido_fijo(&e.nombre) {
@@ -197,6 +223,22 @@ pub fn recorrer(
             } else {
                 format!("{rel}/{}", e.nombre)
             };
+            if ignorar(&hija, e.carpeta) {
+                r.ignorados += 1;
+                lote.push(ElementoDisco {
+                    ruta: hija,
+                    carpeta: e.carpeta,
+                    tamano: if e.carpeta { 0 } else { e.tamano },
+                    mtime_ns: e.mtime_ns,
+                    fs_id: e.fs_id,
+                    excluida: true,
+                });
+                if lote.len() >= por_lote && !entregar(std::mem::take(&mut lote)) {
+                    r.cancelado = true;
+                    return Ok(r);
+                }
+                continue;
+            }
             if e.carpeta {
                 subcarpetas.push((hija, Some(e)));
                 continue;
@@ -209,6 +251,7 @@ pub fn recorrer(
                 tamano: e.tamano,
                 mtime_ns: e.mtime_ns,
                 fs_id: e.fs_id,
+                excluida: false,
             });
             if lote.len() >= por_lote && !entregar(std::mem::take(&mut lote)) {
                 r.cancelado = true;
@@ -223,6 +266,27 @@ pub fn recorrer(
         r.cancelado = true;
     }
     Ok(r)
+}
+
+/// Cuántos enlaces se listan con su ruta en [`Recorrido::lista_enlaces`].
+pub const MAX_ENLACES_LISTADOS: usize = 200;
+
+/// Adónde apunta un enlace y si queda fuera de `raiz` (`None` si no se puede leer).
+pub fn destino_de_enlace(raiz: &Path, rel: &str) -> Option<(PathBuf, bool)> {
+    let ruta = raiz.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let destino = std::fs::read_link(&ruta).ok()?;
+    let absoluto = if destino.is_absolute() {
+        destino.clone()
+    } else {
+        ruta.parent().unwrap_or(raiz).join(&destino)
+    };
+    let raiz_c = canonica(raiz).unwrap_or_else(|_| raiz.to_path_buf());
+    let fuera = match canonica(&absoluto) {
+        Ok(c) => !c.starts_with(&raiz_c),
+        // Roto: se mira la ruta escrita, sin resolver.
+        Err(_) => !absoluto.starts_with(raiz),
+    };
+    Some((destino, fuera))
 }
 
 /// Nombre de la carpeta interna en cada volumen.
@@ -478,7 +542,11 @@ mod so {
                         tamano: u64::try_from(info.EndOfFile).unwrap_or(0),
                         mtime_ns: (info.LastWriteTime - EPOCA_WINDOWS).saturating_mul(100),
                         fs_id: u64::try_from(info.FileId).ok(),
-                        enlace: a & FILE_ATTRIBUTE_REPARSE_POINT != 0,
+                        // Con el atributo de reanclaje, `EaSize` lleva la etiqueta. Los
+                        // marcadores de la nube (OneDrive y otros, 0x9000_x01A) son archivos y
+                        // carpetas normales; lo demás (enlaces, uniones…) no se sigue.
+                        enlace: a & FILE_ATTRIBUTE_REPARSE_POINT != 0
+                            && info.EaSize & 0xFFFF_0FFF != 0x9000_001A,
                         solo_nube: a
                             & (FILE_ATTRIBUTE_OFFLINE
                                 | FILE_ATTRIBUTE_RECALL_ON_OPEN

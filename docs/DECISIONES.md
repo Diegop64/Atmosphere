@@ -1129,6 +1129,61 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-77 — Análisis al compartir, antivirus y reglas: cómo se hacen · Decidido (set D de la fase 1, 2026-12-13)
+
+**Problema.** Al montar HU-1.07, HU-1.08 y HU-1.09 había que decidir dónde se guarda que algo está ignorado, qué se hace con los nombres que darán problemas, si «Siguiente» espera al antivirus y qué entra en el catálogo de lo que se ignora al crear.
+
+**Opciones y elegido.** El usuario eligió las recomendadas (2026-12-11):
+
+1. **Migración 3 de `space.sqlite`:** columna `entries.excluded` (0/1) e índice `entries_excluded`. Se marca la entrada que casa con una regla «excluir» **y todo lo que tiene dentro**, para que los recuentos, la lista y la preparación del historial lo salten sin recorrer el árbol. Para los miembros es una retirada solo de la entrada más alta (`entry_revs` con `deleted = 1` y una entrada «retirar» en el registro), y al quitar la regla, una «restaurar» (`D-54`).
+2. **Nombres que darán problemas en otros equipos: solo se muestran** en el análisis, con el motivo y un nombre propuesto. Corregirlos desde la app llega con HU-1.24 (set J).
+3. **«Siguiente» no espera al antivirus.** Defender (`MpCmdRun.exe`, solo informar) sigue en segundo plano; su resultado se queda con la carpeta compartida creada y se ve en el panel y en Tareas. La actividad lo registrará en el set I. Si se cancela el asistente o se cierra la app, se para.
+4. **Lo ignorado al crear entra solo como su carpeta (o archivo) más alto**, con `excluded = 1`, sin leer su contenido. Si después se quita la regla, se lee entonces y se prepara su historial.
+
+Además, decidido al hacerlo:
+
+- **Patrones** parecidos a `.gitignore`, sin distinguir mayúsculas: un nombre o `*.log` casa en cualquier nivel; con `/` al final, solo carpetas; con `/` dentro o al principio, la ruta desde la raíz; `*`, `?` y `**`. Manda **la primera regla que casa** con el elemento o con una carpeta que lo contiene. Un patrón vacío, con `..` o repetido se rechaza.
+- **La plantilla de código** es la de ARQ 6.5 (`node_modules/`, `target/`, `build/`, `dist/`, `.venv/`, `__pycache__/` → excluir; `.git/` → sin historial). Se ofrece cuando hay `.git`, `package.json`, `Cargo.toml`, `pyproject.toml` y similares. Aceptada, se guardan **todas** sus reglas, también las de carpetas que aún no existen. Las «exclusiones sugeridas» de ARQ 6.5 (`*.pst`, `*.vhdx`…) no se ofrecen todavía.
+- **Archivos sensibles:** carpetas `.ssh` y `.gnupg`; claves (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`); credenciales (`.env`, `.env.*`, `credentials*`); archivos de contraseñas (`*.kdbx`…) y carteras. Cada uno propone una regla «excluir» por su ruta (`/claves/servidor.pem`), marcada por defecto.
+- **Ubicación en la nube:** se avisa si alguna carpeta de la ruta se llama como las que crean OneDrive («OneDrive», «OneDrive - …»), Dropbox o iCloud.
+- **Archivos de OneDrive y otros servicios de la nube:** un archivo descargado que el servicio marca con su etiqueta de reanclaje (`0x9000_x01A`) es un archivo normal y se lee. Hasta ahora el recorrido lo tomaba por un enlace y lo saltaba. Los que están solo en la nube se siguen sin leer y se cuentan aparte (ARQ 6.5).
+- **«Sin historial»** guarda la huella del archivo, pero no su contenido (`storage = none`). Que no acumule versiones al modificarlo se comprobará cuando la app detecte los cambios hechos en disco (set E).
+- **«Afecta a»** cuenta lo que hay en el catálogo. Lo ignorado al crear cuenta como un solo elemento, porque su contenido no se ha leído.
+- **Cambiar las reglas** no se puede mientras la carpeta se está leyendo. Con la preparación del historial en marcha, sí: si llegan archivos nuevos, da otra vuelta.
+
+**Lo que cuesta.** Una columna más en `entries`, que hay que poner a 1 en todo un subárbol al ignorarlo (una sola transacción). El análisis recorre la carpeta entera una vez antes de crearla, y después el alta la vuelve a recorrer. Defender puede tardar minutos en una carpeta grande, y su resultado solo dura lo que la sesión hasta el set I.
+
+**Revisar si** recorrer dos veces tarda demasiado con carpetas muy grandes (se podría reutilizar el inventario del análisis), o si hace falta guardar el resultado del antivirus antes del set I.
+
+---
+
+### D-78 — Versionar lo que cambia en el disco: cómo se hace · Decidido (set E de la fase 1, 2026-12-14)
+
+**Problema.** HU-1.12 y HU-1.13 piden que cada guardado desde otro programa sea una versión y que guardar sin cambios no lo sea. Borrar y renombrar desde el Explorador son de los sets J y K, la pantalla del historial del F y lo que cambia con la app cerrada del H. Había que decidir qué se hace mientras tanto con lo nuevo, lo borrado y lo renombrado; cómo se comprueba que una versión anterior se puede abrir; y si al abrir la app se mira lo que cambió con ella cerrada.
+
+**Opciones y elegido.** El usuario eligió las recomendadas (2026-12-14):
+
+1. **Lo nuevo entra** (como en el alta, y después se prepara su historial). **Lo borrado o renombrado se queda en la lista** con el estado «No está en el disco» (`disk_state.status = 'ausente'`), sin papelera ni revisión, hasta los sets J y K.
+2. **Abrir una versión anterior:** en este set lo comprueba la batería, que reconstruye cada versión desde el almacén y la compara con lo escrito. Abrirla desde la ventana llega con el historial del set F.
+3. **Lectura completa al abrir la app**, la misma que cuando Windows pierde avisos: se recorre la carpeta con las reglas y se compara con la lista (tamaño, fecha e identificador). El diario USN y la cifra de 10 s con 100.000 archivos quedan para el set H (HU-1.21).
+
+Además, decidido al hacerlo:
+
+- **Vigilancia:** un hilo por carpeta compartida, armado **antes** del alta y de la lectura al abrir (TT-0.04). Avisos de `ReadDirectoryChangesW` (1 MB de búfer) → rutas sin duplicados → **2 s sin avisos** → grupos de **hasta 500** → una revisión y una transacción (ARQ 6.4.1). Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo se juntan. Fuera de Windows (hasta que el Mac tenga FSEvents), una lectura completa cada 3 s.
+- **Comparar primero sin leer:** tamaño, fecha e identificador. Solo si cambian se calcula la huella; con la misma, no hay versión (HU-1.13).
+- **Guardado «seguro»** (Word, muchos editores): se mira la ruta cuando lleva 2 s quieta, así que es el mismo archivo con una versión más, aunque cambie su identificador. Los temporales (`~$*`, `*.tmp`) no entran.
+- **Documento reescrito en el mismo archivo:** su versión anterior compartía el contenido con su enlace en `whole\` (set C), así que se ha perdido. Pasa a «contenido no conservado» (`storage = none`) y se quita el enlace, en vez de fingir que sigue guardada. Un guardado con archivo nuevo (Word) la conserva.
+- **«Sin historial»:** versión con su huella y sin contenido. Cierra la casilla pendiente de HU-1.09.
+- **Registro:** una entrada `nueva_version` por versión y una `crear` por cada entrada nueva más alta.
+- **Un cambio que no se deja leer** (en uso, o cambiando mientras se lee) se reintenta cada 2 s, hasta 30 veces. El estado «en uso» o «no deja de cambiar» en la ventana es de HU-1.25.
+- **`synchronous` para los cambios de origen disco: se queda `FULL`** (usuario, 2026-12-15). Medido en el PC con 5.000 cambios a la vez (`pruebas-2026-12-14_213956`): con `FULL`, interfaz p95 39 ms y máximo 114 ms, todo guardado en 4,6 s; con `NORMAL`, p95 57 ms y máximo 344 ms, en 5,0 s. No aparecieron las pausas de varios segundos de TT-0.11, y `NORMAL` puede perder los últimos grupos si se va la luz. El escritor conserva la opción (`Cola::sincronia_disco_normal`), apagada.
+
+**Lo que cuesta.** Un hilo por carpeta compartida y una lectura completa al abrir la app (en el set H se medirá con 100.000 archivos). Las versiones de documentos reescritos en su sitio se pierden; es la limitación conocida de los enlaces duros (D-58).
+
+**Revisar si** la lectura completa al abrir tarda demasiado con carpetas grandes (set H: diario USN), o si `NORMAL` pasa a ser el modo por defecto.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1209,3 +1264,5 @@ Además, decidido al hacerlo:
 | D-74 | Tests de integración por set: completos, sin atajos y que cuentan lo que hacen | Decidido (usuario) | 12 |
 | D-75 | Crear una carpeta compartida: una revisión, selector desde el núcleo, sin carpetas del sistema | Decidido (usuario, set B de la fase 1) | 12 |
 | D-76 | Preparar el historial: textos grandes, binarios sin firma, varios hilos y lo que ocupa | Decidido (set C de la fase 1) | 12 |
+| D-77 | Análisis al compartir, antivirus y reglas: cómo se hacen | Decidido (set D de la fase 1) | 12 |
+| D-78 | Versionar lo que cambia en el disco: cómo se hace | Decidido (set E de la fase 1) | 12 |

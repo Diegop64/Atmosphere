@@ -1,18 +1,18 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-12-11 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-15 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 16 %
+## Avance global: 22 %
 
-`██████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 37 de 236 puntos · 19 de 125 historias
+`█████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 51 de 236 puntos · 26 de 125 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 54 | 6 | 11/97 | `██░░░░░░░░░░░░░░░░░░` 11 % |
+| 1 · Motor local (Windows) | 54 | 13 | 25/97 | `█████░░░░░░░░░░░░░░░` 26 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -26,8 +26,8 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
 | E1.1 Esqueleto de la app | 10 | 4 | `████░░░░░░` 39 % |
-| E1.2 Crear y explorar una carpeta compartida | 10 | 2 | `██░░░░░░░░` 22 % |
-| E1.3 Versiones | 10 | 0 | `░░░░░░░░░░` 0 % |
+| E1.2 Crear y explorar una carpeta compartida | 10 | 7 | `████████░░` 78 % |
+| E1.3 Versiones | 10 | 2 | `██░░░░░░░░` 22 % |
 | E1.4 Organizar | 5 | 0 | `░░░░░░░░░░` 0 % |
 | E1.5 Borrar y recuperar | 3 | 0 | `░░░░░░░░░░` 0 % |
 | E1.6 Fotos y archivos pesados | 4 | 0 | `░░░░░░░░░░` 0 % |
@@ -51,10 +51,7 @@ Ninguna.
 
 ## En revisión
 
-| Historia | Título | Tamaño | Épica |
-|---|---|---|---|
-| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | L | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | M | E1.2 Crear y explorar una carpeta compartida |
+Ninguna.
 
 ## Bloqueadas
 
@@ -64,8 +61,17 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [HU-1.07](historias/F1/HU-1.07.md) | Análisis al compartir: inventario y avisos | M | E1.2 Crear y explorar una carpeta compartida |
+| [HU-1.14](historias/F1/HU-1.14.md) | Ver el historial de un archivo | M | E1.3 Versiones |
+| [HU-1.18](historias/F1/HU-1.18.md) | El historial ocupa solo lo que cambia | M | E1.3 Versiones |
+| [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | S | E1.3 Versiones |
+| [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | M | E1.3 Versiones |
+| [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | M | E1.3 Versiones |
+| [HU-1.29](historias/F1/HU-1.29.md) | Añadir archivos a la carpeta compartida desde la app | S | E1.6 Fotos y archivos pesados |
+| [HU-1.36](historias/F1/HU-1.36.md) | Registro de actividad | M | E1.8 Actividad y protecciones |
+| [HU-1.40](historias/F1/HU-1.40.md) | Aviso de poco espacio libre | S | E1.8 Actividad y protecciones |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
+| [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | M | E1.1 Esqueleto de la app |
+| [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | S | E1.2 Crear y explorar una carpeta compartida |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
@@ -97,13 +103,13 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 3. [x] [HU-1.03](historias/F1/HU-1.03.md) Ver el estado de la app y del equipo (S)
 4. [x] [HU-1.04](historias/F1/HU-1.04.md) Crear una carpeta compartida sobre una carpeta (M)
 5. [x] [HU-1.05](historias/F1/HU-1.05.md) Explorar el contenido de una carpeta compartida (M)
-6. [ ] [HU-1.06](historias/F1/HU-1.06.md) Indexar el contenido en segundo plano (L)
-7. [ ] [HU-1.07](historias/F1/HU-1.07.md) Análisis al compartir: inventario y avisos (M)
-8. [ ] [HU-1.08](historias/F1/HU-1.08.md) Análisis al compartir: antivirus del sistema (S)
-9. [ ] [HU-1.09](historias/F1/HU-1.09.md) Reglas de la carpeta compartida y plantilla para carpetas de código (M)
-10. [ ] [HU-1.10](historias/F1/HU-1.10.md) Panel de detalles (M)
-11. [ ] [HU-1.12](historias/F1/HU-1.12.md) Guardar una versión al modificar un archivo desde otro programa (L)
-12. [ ] [HU-1.13](historias/F1/HU-1.13.md) No crear versiones sin cambios (S)
+6. [x] [HU-1.06](historias/F1/HU-1.06.md) Indexar el contenido en segundo plano (L)
+7. [x] [HU-1.07](historias/F1/HU-1.07.md) Análisis al compartir: inventario y avisos (M)
+8. [x] [HU-1.08](historias/F1/HU-1.08.md) Análisis al compartir: antivirus del sistema (S)
+9. [x] [HU-1.09](historias/F1/HU-1.09.md) Reglas de la carpeta compartida y plantilla para carpetas de código (M)
+10. [x] [HU-1.10](historias/F1/HU-1.10.md) Panel de detalles (M)
+11. [x] [HU-1.12](historias/F1/HU-1.12.md) Guardar una versión al modificar un archivo desde otro programa (L)
+12. [x] [HU-1.13](historias/F1/HU-1.13.md) No crear versiones sin cambios (S)
 13. [ ] [HU-1.14](historias/F1/HU-1.14.md) Ver el historial de un archivo (M)
 14. [ ] [HU-1.11](historias/F1/HU-1.11.md) Dejar de compartir una carpeta y reanudar (S)
 15. [ ] [HU-1.15](historias/F1/HU-1.15.md) Ver las diferencias entre dos versiones de texto (M)
@@ -226,14 +232,14 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.03](historias/F1/HU-1.03.md) | Ver el estado de la app y del equipo | 1 | S | Hecha | HU-1.02 |
 | [HU-1.04](historias/F1/HU-1.04.md) | Crear una carpeta compartida sobre una carpeta | 1 | M | Hecha | HU-1.02, TT-0.12 |
 | [HU-1.05](historias/F1/HU-1.05.md) | Explorar el contenido de una carpeta compartida | 1 | M | Hecha | HU-1.04 |
-| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | 1 | L | En revisión | HU-1.05, TT-0.05 |
-| [HU-1.07](historias/F1/HU-1.07.md) | Análisis al compartir: inventario y avisos | 1 | M | Pendiente | HU-1.04 |
-| [HU-1.08](historias/F1/HU-1.08.md) | Análisis al compartir: antivirus del sistema | 1 | S | Pendiente | HU-1.07, TT-0.09 |
-| [HU-1.09](historias/F1/HU-1.09.md) | Reglas de la carpeta compartida y plantilla para carpetas de código | 1 | M | Pendiente | HU-1.06 |
-| [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | 1 | M | En revisión | HU-1.06 |
+| [HU-1.06](historias/F1/HU-1.06.md) | Indexar el contenido en segundo plano | 1 | L | Hecha | HU-1.05, TT-0.05 |
+| [HU-1.07](historias/F1/HU-1.07.md) | Análisis al compartir: inventario y avisos | 1 | M | Hecha | HU-1.04 |
+| [HU-1.08](historias/F1/HU-1.08.md) | Análisis al compartir: antivirus del sistema | 1 | S | Hecha | HU-1.07, TT-0.09 |
+| [HU-1.09](historias/F1/HU-1.09.md) | Reglas de la carpeta compartida y plantilla para carpetas de código | 1 | M | Hecha | HU-1.06 |
+| [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | 1 | M | Hecha | HU-1.06 |
 | [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | 1 | S | Pendiente | HU-1.14 |
-| [HU-1.12](historias/F1/HU-1.12.md) | Guardar una versión al modificar un archivo desde otro programa | 1 | L | Pendiente | HU-1.06, TT-0.03, TT-0.04 |
-| [HU-1.13](historias/F1/HU-1.13.md) | No crear versiones sin cambios | 1 | S | Pendiente | HU-1.12 |
+| [HU-1.12](historias/F1/HU-1.12.md) | Guardar una versión al modificar un archivo desde otro programa | 1 | L | Hecha | HU-1.06, TT-0.03, TT-0.04 |
+| [HU-1.13](historias/F1/HU-1.13.md) | No crear versiones sin cambios | 1 | S | Hecha | HU-1.12 |
 | [HU-1.14](historias/F1/HU-1.14.md) | Ver el historial de un archivo | 1 | M | Pendiente | HU-1.12 |
 | [HU-1.15](historias/F1/HU-1.15.md) | Ver las diferencias entre dos versiones de texto | 1 | M | Pendiente | HU-1.14 |
 | [HU-1.16](historias/F1/HU-1.16.md) | Historial de documentos y otros binarios | 1 | S | Pendiente | HU-1.14 |

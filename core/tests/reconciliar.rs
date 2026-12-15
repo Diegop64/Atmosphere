@@ -1,0 +1,512 @@
+//! Convertir lo que cambia en el disco en versiones (HU-1.12, HU-1.13; set E de la fase 1),
+//! con bases, almacén y archivos de verdad. La vigilancia la pone la app: aquí se le pasan
+//! las rutas a mano, como las entregaría tras la ventana de estabilidad.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use atmosphere_core::almacen::Almacen;
+use atmosphere_core::cola::{Cola, ElementoDisco};
+use atmosphere_core::db::rusqlite::params;
+use atmosphere_core::espacio::{self, Lector, NuevoEspacio};
+use atmosphere_core::indexar::{self, Opciones, Progreso};
+use atmosphere_core::pruebas::CarpetaDePrueba;
+use atmosphere_core::reconciliar::{self, EnDisco, Observado};
+use atmosphere_core::reglas::{self, Origen, Politica, Regla};
+
+const EQUIPO: [u8; 32] = [7u8; 32];
+
+fn en_disco(ruta: &Path) -> Option<EnDisco> {
+    let m = std::fs::symlink_metadata(ruta).ok()?;
+    if m.file_type().is_symlink() {
+        return None;
+    }
+    #[cfg(unix)]
+    let fs_id = Some(std::os::unix::fs::MetadataExt::ino(&m));
+    #[cfg(not(unix))]
+    let fs_id = None;
+    Some(EnDisco {
+        carpeta: m.is_dir(),
+        tamano: if m.is_dir() { 0 } else { m.len() },
+        mtime_ns: m
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap()),
+        fs_id,
+    })
+}
+
+fn elemento(raiz: &Path, rel: &str, reglas: &[Regla]) -> Option<ElementoDisco> {
+    let d = en_disco(&raiz.join(rel))?;
+    let nombre = rel.rsplit('/').next().unwrap();
+    if atmosphere_core::nombres::excluido_fijo(nombre) {
+        return None;
+    }
+    Some(ElementoDisco {
+        ruta: rel.to_string(),
+        carpeta: d.carpeta,
+        tamano: d.tamano,
+        mtime_ns: d.mtime_ns,
+        fs_id: d.fs_id,
+        excluida: reglas::politica(reglas, rel, d.carpeta).0 == Politica::Excluir,
+    })
+}
+
+/// Recorre como `platform::carpetas::recorrer_con`: lo ignorado va marcado y sin contenido.
+fn recorrer(raiz: &Path, rel: &str, reglas: &[Regla], out: &mut Vec<ElementoDisco>) {
+    let mut hijos: Vec<_> = std::fs::read_dir(raiz.join(rel))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    hijos.sort();
+    for n in hijos {
+        let r = if rel.is_empty() {
+            n
+        } else {
+            format!("{rel}/{n}")
+        };
+        let Some(e) = elemento(raiz, &r, reglas) else {
+            continue;
+        };
+        let bajar = e.carpeta && !e.excluida;
+        out.push(e);
+        if bajar {
+            recorrer(raiz, &r, reglas, out);
+        }
+    }
+}
+
+fn escribir(raiz: &Path, ruta: &str, datos: &[u8]) {
+    let p = raiz.join(ruta);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, datos).unwrap();
+}
+
+struct Caso {
+    _dir: CarpetaDePrueba,
+    raiz: PathBuf,
+    interna: PathBuf,
+    cola: Option<Cola>,
+}
+
+impl Caso {
+    fn cola(&self) -> &Cola {
+        self.cola.as_ref().unwrap()
+    }
+
+    /// Lo que haría la app con un grupo de rutas.
+    fn aplicar(&self, rutas: &[&str]) -> reconciliar::Grupo {
+        let obs: Vec<Observado> = rutas
+            .iter()
+            .map(|r| Observado {
+                ruta: (*r).to_string(),
+                disco: en_disco(&self.raiz.join(r)),
+            })
+            .collect();
+        let reglas = Lector::abrir(&self.interna).unwrap().reglas().unwrap();
+        let raiz = self.raiz.clone();
+        let g = reconciliar::aplicar(self.cola(), &self.raiz, &obs, &mut |ruta, _| {
+            let mut v = Vec::new();
+            if let Some(e) = elemento(&raiz, ruta, &reglas) {
+                let bajar = e.carpeta && !e.excluida;
+                v.push(e);
+                if bajar {
+                    recorrer(&raiz, ruta, &reglas, &mut v);
+                }
+            }
+            v
+        })
+        .unwrap();
+        if g.hay_nuevos {
+            self.preparar();
+        }
+        g
+    }
+
+    fn preparar(&self) {
+        indexar::indexar(
+            self.cola(),
+            &self.raiz,
+            Opciones::default(),
+            &Progreso::default(),
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    }
+
+    /// Versiones de un archivo: (número, huella, storage, origen).
+    fn versiones(&self, nombre: &str) -> Vec<(i64, Option<Vec<u8>>, String, String)> {
+        let l = Lector::abrir(&self.interna).unwrap();
+        let mut st = l
+            .conexion()
+            .prepare(
+                "SELECT v.version_no, v.content_hash, v.storage, v.origin FROM versions v
+                   JOIN entries e ON e.file_id = v.file_id
+                  WHERE e.name = ?1 ORDER BY v.version_no",
+            )
+            .unwrap();
+        st.query_map(params![nombre], |f| {
+            Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    }
+
+    fn seq(&self) -> i64 {
+        Lector::abrir(&self.interna).unwrap().resumen().unwrap().seq
+    }
+
+    fn estado(&self, nombre: &str) -> String {
+        Lector::abrir(&self.interna)
+            .unwrap()
+            .conexion()
+            .query_row(
+                "SELECT d.status FROM disk_state d JOIN entries e ON e.file_id = d.file_id
+                  WHERE e.name = ?1",
+                params![nombre],
+                |f| f.get(0),
+            )
+            .unwrap()
+    }
+
+    /// Reconstruye un contenido del almacén (con la cola cerrada).
+    fn contenido(&mut self, huella: &[u8]) -> Vec<u8> {
+        self.cola.take();
+        let (mut alm, _) = Almacen::abrir_espacio(&self.interna).unwrap();
+        let mut v = Vec::new();
+        alm.reconstruir(&huella.try_into().unwrap(), &mut v)
+            .unwrap();
+        drop(alm);
+        self.cola = Some(Cola::abrir(&self.interna, EQUIPO).unwrap());
+        v
+    }
+}
+
+fn preparar(nombre: &str, reglas: &[Regla]) -> Caso {
+    let dir = CarpetaDePrueba::nueva(nombre).unwrap();
+    let raiz = dir.ruta().join("Notas");
+    escribir(&raiz, "nota.txt", b"version 1\n");
+    escribir(
+        &raiz,
+        "informe.docx",
+        &[0x50, 0x4B, 3, 4, 0, 0, 1, 2, 3, 9, 9, 9],
+    );
+    escribir(&raiz, "proyecto/.git/HEAD", b"ref: refs/heads/main\n");
+    escribir(&raiz, "proyecto/node_modules/a.js", b"x");
+    escribir(&raiz, "sub/otra.txt", b"otra\n");
+    let c = espacio::crear(&NuevoEspacio {
+        raiz: &raiz,
+        nombre: "Notas",
+        raiz_volumen: dir.ruta(),
+        volumen_id: "v",
+        raiz_fs_id: None,
+        equipo: &EQUIPO,
+        reglas,
+    })
+    .unwrap();
+    let mut el = Vec::new();
+    recorrer(&raiz, "", reglas, &mut el);
+    let cola = Cola::abrir(&c.carpeta_interna, EQUIPO).unwrap();
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok(el)).unwrap();
+    drop(tx);
+    cola.alta_inicial(rx).unwrap();
+    let caso = Caso {
+        _dir: dir,
+        raiz,
+        interna: c.carpeta_interna,
+        cola: Some(cola),
+    };
+    caso.preparar();
+    caso
+}
+
+fn plantilla() -> Vec<Regla> {
+    let mut r = reglas::plantilla();
+    r.push(Regla::nueva("*.log", Politica::Excluir, Origen::Usuario));
+    r
+}
+
+/// Las fechas de NTFS y ext4 tienen precisión de sobra, pero en algunos sistemas de archivos
+/// dos escrituras seguidas pueden tener la misma: se espera un poco entre guardados.
+fn pausa() {
+    std::thread::sleep(Duration::from_millis(20));
+}
+
+/// HU-1.12: cada guardado con cambios es una versión de origen «disco», con su contenido.
+#[test]
+fn hu112_cada_guardado_con_cambios_es_una_version() {
+    let mut c = preparar("reconciliar-guardados", &plantilla());
+    let seq0 = c.seq();
+    for i in 2..=10 {
+        pausa();
+        escribir(&c.raiz, "nota.txt", format!("version {i}\n").as_bytes());
+        let g = c.aplicar(&["nota.txt"]);
+        assert_eq!(g.resumen.versiones, 1, "guardado {i}");
+        assert_eq!(g.resumen.seq, Some(seq0 + i64::from(i) - 1));
+    }
+    let v = c.versiones("nota.txt");
+    assert_eq!(v.len(), 10);
+    assert!(v[1..].iter().all(|x| x.3 == "disco" && x.2 == "chunks"));
+    for (i, x) in v.iter().enumerate() {
+        let dentro = c.contenido(x.1.as_ref().unwrap());
+        assert_eq!(dentro, format!("version {}\n", i + 1).into_bytes());
+    }
+    assert_eq!(c.estado("nota.txt"), "ok");
+    // Lo mismo otra vez, sin tocar: nada.
+    let g = c.aplicar(&["nota.txt"]);
+    assert_eq!(g.resumen, Default::default());
+}
+
+/// HU-1.13: guardar sin cambios no crea versión; volver al contenido de antes, sí (dos).
+#[test]
+fn hu113_sin_cambios_no_hay_version() {
+    let c = preparar("reconciliar-sin-cambios", &plantilla());
+    let seq0 = c.seq();
+    // Guardar con el mismo contenido (cambia la fecha).
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"version 1\n");
+    let g = c.aplicar(&["nota.txt"]);
+    assert_eq!(
+        (g.resumen.versiones, g.resumen.sin_cambios, g.resumen.seq),
+        (0, 1, None)
+    );
+    assert_eq!(c.versiones("nota.txt").len(), 1);
+    assert_eq!(c.seq(), seq0);
+    // Copiar el archivo sobre sí mismo (otro archivo con el mismo contenido encima).
+    std::fs::copy(c.raiz.join("nota.txt"), c.raiz.join("copia.tmp")).unwrap();
+    std::fs::rename(c.raiz.join("copia.tmp"), c.raiz.join("nota.txt")).unwrap();
+    let g = c.aplicar(&["nota.txt"]);
+    assert_eq!(g.resumen.versiones, 0);
+    // Cambiar y volver a dejarlo como estaba: dos versiones, la última igual a la primera.
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"otra cosa\n");
+    c.aplicar(&["nota.txt"]);
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"version 1\n");
+    c.aplicar(&["nota.txt"]);
+    let v = c.versiones("nota.txt");
+    assert_eq!(v.len(), 3);
+    assert_eq!(v[2].1, v[0].1);
+    assert_ne!(v[1].1, v[0].1);
+    assert_eq!(c.seq(), seq0 + 2);
+}
+
+/// Guardado «seguro» como el de Word: temporal, quitar el original y renombrar. Es el mismo
+/// archivo con una versión más, y la anterior se conserva (el enlace de `whole\` apunta al
+/// archivo viejo).
+#[test]
+fn hu112_guardado_seguro_tipo_word_conserva_el_historial() {
+    let c = preparar("reconciliar-word", &plantilla());
+    let id: Vec<u8> = Lector::abrir(&c.interna)
+        .unwrap()
+        .conexion()
+        .query_row(
+            "SELECT file_id FROM entries WHERE name = 'informe.docx'",
+            [],
+            |f| f.get(0),
+        )
+        .unwrap();
+    let v1 = c.versiones("informe.docx");
+    assert_eq!(v1[0].2, "whole");
+    // Word: escribe ~WRD0000.tmp, renombra el original a ~WRL0001.tmp, el nuevo a su nombre
+    // y borra el viejo.
+    pausa();
+    let nuevo = [0x50, 0x4B, 3, 4, 0, 0, 7, 7, 7, 7, 1];
+    std::fs::write(c.raiz.join("~WRD0000.tmp"), nuevo).unwrap();
+    std::fs::rename(c.raiz.join("informe.docx"), c.raiz.join("~WRL0001.tmp")).unwrap();
+    std::fs::rename(c.raiz.join("~WRD0000.tmp"), c.raiz.join("informe.docx")).unwrap();
+    std::fs::remove_file(c.raiz.join("~WRL0001.tmp")).unwrap();
+    let g = c.aplicar(&["~WRD0000.tmp", "~WRL0001.tmp", "informe.docx"]);
+    assert_eq!(
+        (g.resumen.versiones, g.resumen.nuevos, g.resumen.ausentes),
+        (1, 0, 0)
+    );
+    let v = c.versiones("informe.docx");
+    assert_eq!(v.len(), 2);
+    assert_eq!((v[0].2.as_str(), v[1].2.as_str()), ("whole", "whole"));
+    // La versión 1 sigue en `whole\` con su contenido.
+    let viejo = c.interna.join("whole").join(atmosphere_core::almacen::hex(
+        &v[0].1.clone().unwrap().try_into().unwrap(),
+    ));
+    assert_eq!(
+        std::fs::read(viejo).unwrap(),
+        [0x50, 0x4B, 3, 4, 0, 0, 1, 2, 3, 9, 9, 9]
+    );
+    let mismo: Vec<u8> = Lector::abrir(&c.interna)
+        .unwrap()
+        .conexion()
+        .query_row(
+            "SELECT file_id FROM entries WHERE name = 'informe.docx'",
+            [],
+            |f| f.get(0),
+        )
+        .unwrap();
+    assert_eq!(mismo, id, "el mismo archivo");
+}
+
+/// Un documento que un programa reescribe en el mismo archivo se lleva la versión anterior
+/// (compartía el contenido con su enlace en `whole\`): queda como contenido no conservado.
+#[test]
+fn documento_sobrescrito_en_su_sitio_no_finge_conservar() {
+    let c = preparar("reconciliar-en-su-sitio", &plantilla());
+    pausa();
+    // Abrir y escribir encima, sin archivo nuevo.
+    std::fs::write(c.raiz.join("informe.docx"), [0x50, 0x4B, 3, 4, 1, 1, 1]).unwrap();
+    let g = c.aplicar(&["informe.docx"]);
+    assert_eq!((g.resumen.versiones, g.resumen.no_conservadas), (1, 1));
+    let v = c.versiones("informe.docx");
+    assert_eq!((v[0].2.as_str(), v[1].2.as_str()), ("none", "whole"));
+    let viejo = c.interna.join("whole").join(atmosphere_core::almacen::hex(
+        &v[0].1.clone().unwrap().try_into().unwrap(),
+    ));
+    assert!(
+        !viejo.exists(),
+        "el enlace viejo ya no dice la verdad: se quita"
+    );
+}
+
+/// «Sin historial» (HU-1.09): con cambios, una versión con su huella pero sin contenido.
+#[test]
+fn hu109_sin_historial_no_acumula_contenido() {
+    let c = preparar("reconciliar-sin-historial", &plantilla());
+    let paquetes_antes = std::fs::read_dir(c.interna.join("packs"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    for i in 0..3 {
+        pausa();
+        escribir(
+            &c.raiz,
+            "proyecto/.git/HEAD",
+            format!("ref {i}\n").as_bytes(),
+        );
+        assert_eq!(c.aplicar(&["proyecto/.git/HEAD"]).resumen.versiones, 1);
+    }
+    let v = c.versiones("HEAD");
+    assert_eq!(v.len(), 4);
+    assert!(v.iter().all(|x| x.2 == "none" && x.1.is_some()));
+    let bloques: i64 = Lector::abrir(&c.interna)
+        .unwrap()
+        .conexion()
+        .query_row(
+            "SELECT count(*) FROM contents WHERE content_hash IN
+               (SELECT content_hash FROM versions v JOIN entries e ON e.file_id = v.file_id
+                 WHERE e.name = 'HEAD')",
+            [],
+            |f| f.get(0),
+        )
+        .unwrap();
+    assert_eq!(bloques, 0);
+    let _ = paquetes_antes;
+}
+
+/// Nuevos, ignorados, desaparecidos y los que vuelven.
+#[test]
+fn nuevos_ignorados_y_ausentes() {
+    let c = preparar("reconciliar-nuevos", &plantilla());
+    let seq0 = c.seq();
+    escribir(&c.raiz, "fotos/2026/a.txt", b"a\n");
+    escribir(&c.raiz, "fotos/2026/b.txt", b"b\n");
+    escribir(&c.raiz, "registro.log", b"ignorado\n");
+    escribir(&c.raiz, "proyecto/node_modules/b.js", b"ignorado");
+    escribir(&c.raiz, "~$borrador.docx", b"temporal");
+    let g = c.aplicar(&[
+        "fotos/2026/a.txt",
+        "fotos/2026/b.txt",
+        "fotos",
+        "registro.log",
+        "proyecto/node_modules/b.js",
+        "~$borrador.docx",
+    ]);
+    assert_eq!((g.resumen.nuevos, g.resumen.seq), (4, Some(seq0 + 1)));
+    let l = Lector::abrir(&c.interna).unwrap();
+    assert_eq!(l.por_indexar().unwrap().0, 0, "ya preparados");
+    for n in ["registro.log", "b.js", "~$borrador.docx"] {
+        let hay: i64 = l
+            .conexion()
+            .query_row(
+                "SELECT count(*) FROM entries WHERE name = ?1",
+                params![n],
+                |f| f.get(0),
+            )
+            .unwrap();
+        assert_eq!(hay, 0, "{n}");
+    }
+    let accion: String = l
+        .conexion()
+        .query_row("SELECT action FROM log ORDER BY id DESC LIMIT 1", [], |f| {
+            f.get(0)
+        })
+        .unwrap();
+    assert_eq!(accion, "crear");
+    // Desaparece: «no está en el disco», sin papelera ni revisión.
+    std::fs::remove_file(c.raiz.join("sub/otra.txt")).unwrap();
+    let g = c.aplicar(&["sub/otra.txt"]);
+    assert_eq!((g.resumen.ausentes, g.resumen.seq), (1, None));
+    assert_eq!(c.estado("otra.txt"), "ausente");
+    // Otra vez: nada nuevo.
+    assert_eq!(c.aplicar(&["sub/otra.txt"]).resumen.ausentes, 0);
+    // Vuelve, igual: al día sin versión nueva.
+    escribir(&c.raiz, "sub/otra.txt", b"otra\n");
+    let g = c.aplicar(&["sub/otra.txt"]);
+    assert_eq!((g.resumen.versiones, g.resumen.sin_cambios), (0, 1));
+    assert_eq!(c.estado("otra.txt"), "ok");
+    match atmosphere_core::registro::comprobar(l.conexion(), &l.datos().unwrap().space_id).unwrap()
+    {
+        atmosphere_core::registro::Comprobacion::Correcta { .. } => {}
+        otra => panic!("{otra:?}"),
+    }
+}
+
+/// La lectura completa (al abrir la app, o si la vigilancia pierde avisos) encuentra lo que
+/// cambió sin avisos: modificados, nuevos y desaparecidos; lo ignorado no.
+#[test]
+fn lectura_completa_encuentra_lo_que_cambio() {
+    let c = preparar("reconciliar-completa", &plantilla());
+    let reglas = plantilla();
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &reglas, &mut el);
+    let l = Lector::abrir(&c.interna).unwrap();
+    assert!(reconciliar::comparar_con_disco(l.conexion(), &el)
+        .unwrap()
+        .is_empty());
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"cambiada con la app cerrada\n");
+    escribir(&c.raiz, "nueva/x.txt", b"x\n");
+    escribir(&c.raiz, "proyecto/node_modules/z.js", b"z");
+    std::fs::remove_file(c.raiz.join("sub/otra.txt")).unwrap();
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &reglas, &mut el);
+    let r = reconciliar::comparar_con_disco(l.conexion(), &el).unwrap();
+    assert_eq!(r, ["nota.txt", "nueva", "nueva/x.txt", "sub/otra.txt"]);
+    let rutas: Vec<&str> = r.iter().map(String::as_str).collect();
+    let g = c.aplicar(&rutas);
+    assert_eq!(
+        (g.resumen.versiones, g.resumen.nuevos, g.resumen.ausentes),
+        (1, 2, 1)
+    );
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &reglas, &mut el);
+    assert!(reconciliar::comparar_con_disco(l.conexion(), &el)
+        .unwrap()
+        .is_empty());
+}
+
+/// `synchronous=NORMAL` para los grupos de origen disco: mismo resultado, y la base sigue
+/// con `FULL` para lo demás.
+#[test]
+fn sincronia_normal_da_el_mismo_resultado() {
+    let c = preparar("reconciliar-normal", &plantilla());
+    c.cola().sincronia_disco_normal(true);
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"con NORMAL\n");
+    assert_eq!(c.aplicar(&["nota.txt"]).resumen.versiones, 1);
+    assert_eq!(c.versiones("nota.txt").len(), 2);
+}

@@ -11,6 +11,9 @@ pub fn clave(nombre: &str) -> String {
     nombre.to_lowercase()
 }
 
+/// Las exclusiones fijas de [`excluido_fijo`] en palabras, para enseñarlas (V-07-E09).
+pub const EXCLUIDOS_FIJOS: &[&str] = &["~$*", "*.tmp", "Thumbs.db", ".DS_Store", "desktop.ini"];
+
 /// Exclusiones fijas de ARQ 6.5: temporales y basura del sistema, que nunca entran en el
 /// catálogo. También los temporales de sustitución de la propia app (`*.atm-sust-*.tmp`,
 /// ARQ 6.4).

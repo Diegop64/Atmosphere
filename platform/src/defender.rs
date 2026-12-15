@@ -25,8 +25,10 @@
 //! devuelve `None` y el análisis informa de que Defender no está disponible.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Cómo debe actuar Defender ante una detección.
@@ -118,12 +120,24 @@ fn clave_de_version(nombre: &str) -> Vec<u64> {
 
 /// Pide a Defender que analice `carpeta` y espera a que termine.
 pub fn analizar_carpeta(carpeta: &Path, modo: Modo) -> Informe {
-    analizar_con(localizar_mpcmdrun(), carpeta, modo)
+    analizar_con(localizar_mpcmdrun(), carpeta, modo, &AtomicBool::new(false))
+}
+
+/// Como [`analizar_carpeta`], pero se puede parar: al poner `cancelar` a `true` se cierra
+/// `MpCmdRun.exe` y el resultado es «no analizado (cancelado)». Para el análisis al
+/// compartir, que va en segundo plano (HU-1.08).
+pub fn analizar_carpeta_cancelable(carpeta: &Path, modo: Modo, cancelar: &AtomicBool) -> Informe {
+    analizar_con(localizar_mpcmdrun(), carpeta, modo, cancelar)
 }
 
 /// Como [`analizar_carpeta`], pero con el programa ya localizado (o `None` si no lo hay).
 /// Separado para poder probar qué pasa cuando Defender no está disponible.
-fn analizar_con(programa: Option<PathBuf>, carpeta: &Path, modo: Modo) -> Informe {
+fn analizar_con(
+    programa: Option<PathBuf>,
+    carpeta: &Path,
+    modo: Modo,
+    cancelar: &AtomicBool,
+) -> Informe {
     let inicio = Instant::now();
     let no_analizado = |motivo: String, programa: Option<PathBuf>| Informe {
         resultado: Resultado::NoAnalizado { motivo },
@@ -157,15 +171,79 @@ fn analizar_con(programa: Option<PathBuf>, carpeta: &Path, modo: Modo) -> Inform
     if modo == Modo::SoloInformar {
         orden.arg("-DisableRemediation");
     }
-    match orden.output() {
-        Ok(out) => {
-            let mut salida = decodificar_salida(&out.stdout);
-            let err = decodificar_salida(&out.stderr);
-            if !err.trim().is_empty() {
-                salida.push_str("\n[stderr]\n");
-                salida.push_str(&err);
+    orden
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Sin ventana de consola: la app es de ventana y no debe parpadear nada.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        orden.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut hijo = match orden.spawn() {
+        Ok(h) => h,
+        Err(e) => {
+            return no_analizado(
+                format!("no se pudo lanzar MpCmdRun.exe: {e}"),
+                Some(programa),
+            )
+        }
+    };
+    // La salida se lee en otros hilos para que el programa no se quede esperando.
+    let leer = |r: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut v);
             }
-            let codigo = out.status.code();
+            v
+        })
+    };
+    let h_out = leer(
+        hijo.stdout
+            .take()
+            .map(|x| Box::new(x) as Box<dyn Read + Send>),
+    );
+    let h_err = leer(
+        hijo.stderr
+            .take()
+            .map(|x| Box::new(x) as Box<dyn Read + Send>),
+    );
+    let estado = loop {
+        match hijo.try_wait() {
+            Ok(Some(e)) => break Ok(e),
+            Ok(None) if cancelar.load(Ordering::SeqCst) => {
+                let _ = hijo.kill();
+                let _ = hijo.wait();
+                break Err("cancelado".to_string());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => break Err(format!("no se pudo esperar a MpCmdRun.exe: {e}")),
+        }
+    };
+    if let Err(motivo) = estado {
+        // Sin esperar a la salida: un proceso hijo del programa podría tenerla abierta.
+        return Informe {
+            resultado: Resultado::NoAnalizado { motivo },
+            programa: Some(programa),
+            codigo_salida: None,
+            duracion: inicio.elapsed(),
+            salida: String::new(),
+        };
+    }
+    let out = h_out.join().unwrap_or_default();
+    let err = h_err.join().unwrap_or_default();
+    let mut salida = decodificar_salida(&out);
+    let err = decodificar_salida(&err);
+    if !err.trim().is_empty() {
+        salida.push_str("\n[stderr]\n");
+        salida.push_str(&err);
+    }
+    match estado {
+        Ok(st) => {
+            let codigo = st.code();
             Informe {
                 resultado: interpretar(codigo, &salida),
                 programa: Some(programa),
@@ -174,10 +252,13 @@ fn analizar_con(programa: Option<PathBuf>, carpeta: &Path, modo: Modo) -> Inform
                 salida,
             }
         }
-        Err(e) => no_analizado(
-            format!("no se pudo lanzar MpCmdRun.exe: {e}"),
-            Some(programa),
-        ),
+        Err(motivo) => Informe {
+            resultado: Resultado::NoAnalizado { motivo },
+            programa: Some(programa),
+            codigo_salida: None,
+            duracion: inicio.elapsed(),
+            salida,
+        },
     }
 }
 
@@ -443,7 +524,7 @@ Resources               : 1 total\r\n\
         let d = atmosphere_core::pruebas::CarpetaDePrueba::nueva("defender-sin").unwrap();
         let carpeta = d.ruta();
         // Defender no instalado o sin MpCmdRun.exe (otro antivirus lo ha retirado).
-        let inf = analizar_con(None, carpeta, Modo::SoloInformar);
+        let inf = analizar_con(None, carpeta, Modo::SoloInformar, &AtomicBool::new(false));
         assert!(
             matches!(inf.resultado, Resultado::NoAnalizado { .. }),
             "{:?}",
@@ -451,11 +532,41 @@ Resources               : 1 total\r\n\
         );
         // MpCmdRun.exe localizado pero imposible de lanzar.
         let falso = carpeta.join("no-existe-atmosphere").join("MpCmdRun.exe");
-        let inf = analizar_con(Some(falso), carpeta, Modo::SoloInformar);
+        let inf = analizar_con(
+            Some(falso),
+            carpeta,
+            Modo::SoloInformar,
+            &AtomicBool::new(false),
+        );
         let Resultado::NoAnalizado { motivo } = inf.resultado else {
             panic!("se esperaba NoAnalizado: {:?}", inf.resultado);
         };
         assert!(motivo.contains("no se pudo lanzar"), "{motivo}");
+    }
+
+    /// Cancelar cierra el programa y el resultado es «no analizado», nunca «limpio».
+    #[cfg(unix)]
+    #[test]
+    fn cancelar_cierra_el_programa() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = atmosphere_core::pruebas::CarpetaDePrueba::nueva("defender-cancelar").unwrap();
+        let lento = d.ruta().join("lento.sh");
+        std::fs::write(&lento, "#!/bin/sh\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&lento, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cancelar = AtomicBool::new(false);
+        let inicio = Instant::now();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                cancelar.store(true, Ordering::SeqCst);
+            });
+            let inf = analizar_con(Some(lento.clone()), d.ruta(), Modo::SoloInformar, &cancelar);
+            let Resultado::NoAnalizado { motivo } = inf.resultado else {
+                panic!("se esperaba NoAnalizado: {:?}", inf.resultado);
+            };
+            assert_eq!(motivo, "cancelado");
+        });
+        assert!(inicio.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

@@ -43,6 +43,7 @@ fn recorrer(raiz: &Path, rel: &str, out: &mut Vec<ElementoDisco>) {
             tamano: if md.is_dir() { 0 } else { md.len() },
             mtime_ns: mtime,
             fs_id: None,
+            excluida: false,
         });
         if md.is_dir() {
             recorrer(raiz, &ruta, out);
@@ -69,6 +70,7 @@ fn crear(dir: &CarpetaDePrueba) -> (espacio::Creado, std::path::PathBuf) {
         volumen_id: "vol-prueba",
         raiz_fs_id: Some(42),
         equipo: &EQUIPO,
+        reglas: &[],
     })
     .unwrap();
     (c, raiz)
@@ -154,14 +156,14 @@ fn hu105_el_alta_inicial_es_una_sola_revision_y_el_catalogo_coincide() {
 
     // La raíz: carpetas primero (docs, vacia), luego archivos.
     let p = l
-        .listar(&c.raiz_file_id, Orden::Nombre, false, 0, 100)
+        .listar(&c.raiz_file_id, Orden::Nombre, false, 0, 100, false)
         .unwrap();
     let nombres: Vec<_> = p.elementos.iter().map(|e| e.nombre.as_str()).collect();
     assert_eq!(nombres, ["docs", "vacia", "leeme.md"]);
     let vacia = &p.elementos[1];
     assert!(vacia.carpeta);
     assert_eq!(
-        l.listar(&vacia.file_id, Orden::Nombre, false, 0, 10)
+        l.listar(&vacia.file_id, Orden::Nombre, false, 0, 10, false)
             .unwrap()
             .total,
         0
@@ -177,14 +179,14 @@ fn hu105_el_alta_inicial_es_una_sola_revision_y_el_catalogo_coincide() {
     // Bajar dos niveles y el camino de vuelta.
     let docs = &p.elementos[0];
     let p2 = l
-        .listar(&docs.file_id, Orden::Nombre, false, 0, 10)
+        .listar(&docs.file_id, Orden::Nombre, false, 0, 10, false)
         .unwrap();
     let y2026 = p2.elementos.iter().find(|e| e.nombre == "2026").unwrap();
     let camino = l.camino(&y2026.file_id).unwrap().unwrap();
     let nombres: Vec<_> = camino.iter().map(|(_, n)| n.as_str()).collect();
     assert_eq!(nombres, ["Proyectos", "docs", "2026"]);
     let p3 = l
-        .listar(&y2026.file_id, Orden::Tamano, true, 0, 10)
+        .listar(&y2026.file_id, Orden::Tamano, true, 0, 10, false)
         .unwrap();
     let nombres: Vec<_> = p3.elementos.iter().map(|e| e.nombre.as_str()).collect();
     assert_eq!(
@@ -273,6 +275,7 @@ fn inv11_nombres_que_solo_cambian_en_mayusculas() {
         tamano: 1,
         mtime_ns: 1,
         fs_id: None,
+        excluida: false,
     };
     let r = alta(&cola, vec![el("Nota.txt"), el("nota.txt")], 10).unwrap();
     assert_eq!((r.archivos, r.nombres_repetidos), (2, 1));

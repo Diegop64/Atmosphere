@@ -27,7 +27,9 @@ use crate::espacio::{self, ahora_ms, uuid7, INTENCION_ALTA};
 use crate::identidad::sha256;
 use crate::indexar::{Guardar, HechoLote, Indexado};
 use crate::nombres::{self, categoria_por_extension};
+use crate::reconciliar::CambioDisco;
 use crate::registro;
+use crate::reglas::{self, Politica, Regla};
 
 /// Un elemento leído del disco durante el alta inicial.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +45,9 @@ pub struct ElementoDisco {
     pub mtime_ns: i64,
     /// Identificador en el sistema de archivos (referencia NTFS, inodo).
     pub fs_id: Option<u64>,
+    /// Ignorado por una regla «excluir» (`D-34`): entra en la lista marcado como ignorado,
+    /// y si es carpeta, sin su contenido.
+    pub excluida: bool,
 }
 
 impl ElementoDisco {
@@ -89,6 +94,59 @@ enum Peticion {
         lote: Vec<Indexado>,
         respuesta: Sender<Result<HechoLote, String>>,
     },
+    Reglas {
+        reglas: Vec<Regla>,
+        respuesta: Sender<Result<CambioReglas, String>>,
+    },
+    Incorporar {
+        desde: String,
+        lotes: Receiver<Lote>,
+        respuesta: Sender<Result<u64, String>>,
+    },
+    Disco {
+        cambios: Vec<CambioDisco>,
+        respuesta: Sender<Result<ResumenDisco, String>>,
+    },
+    Sincronia {
+        normal: bool,
+    },
+}
+
+/// Lo que hizo un grupo de cambios de origen `disco` (set E, `D-78`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResumenDisco {
+    /// Versiones nuevas.
+    pub versiones: u64,
+    /// Archivos que se leyeron y tenían la misma huella: sin versión (HU-1.13).
+    pub sin_cambios: u64,
+    /// Entradas nuevas (con lo que tengan dentro).
+    pub nuevos: u64,
+    /// Archivos que ya no están en el disco.
+    pub ausentes: u64,
+    /// Versiones anteriores que se perdieron al escribir encima de su enlace duro.
+    pub no_conservadas: u64,
+    /// Bytes nuevos en los paquetes.
+    pub bytes_en_paquetes: u64,
+    /// Revisión creada, si cambió algo de lo que se comparte.
+    pub seq: Option<i64>,
+    /// Lo que tardó la transacción (con su confirmación en disco), en microsegundos.
+    pub us_transaccion: u64,
+}
+
+/// Lo que cambió al guardar las reglas.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CambioReglas {
+    /// Elementos que salen de la lista (los de más arriba; lo de dentro va con ellos).
+    pub retirados: u64,
+    /// Elementos que vuelven.
+    pub devueltos: u64,
+    /// Elementos afectados en total (con lo de dentro).
+    pub afectados: u64,
+    /// Carpetas que vuelven y hay que leer del disco, por si tienen contenido que no se llegó
+    /// a leer (se ignoraron al crear la carpeta): rutas relativas con `/`.
+    pub por_leer: Vec<String>,
+    /// Revisión que creó (si cambió algo en la lista).
+    pub seq: Option<i64>,
 }
 
 /// La cola de un espacio. Al soltarla, el escritor termina lo que tenga entre manos y se
@@ -120,6 +178,25 @@ impl Cola {
                             let r = escritor.indexados(lote).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
+                        Peticion::Reglas { reglas, respuesta } => {
+                            let r = escritor.cambiar_reglas(&reglas).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Incorporar {
+                            desde,
+                            lotes,
+                            respuesta,
+                        } => {
+                            let r = escritor
+                                .incorporar(&desde, &lotes)
+                                .map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Disco { cambios, respuesta } => {
+                            let r = escritor.aplicar_disco(cambios).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Sincronia { normal } => escritor.sincronia_normal = normal,
                     }
                 }
             })?;
@@ -165,6 +242,71 @@ impl Cola {
     }
 }
 
+impl Cola {
+    /// Guarda las reglas del espacio (sustituyen a las que había) y aplica lo que cambie en
+    /// la lista (`D-54`): lo que pasa a ignorarse sale sin ir a la papelera y conservando su
+    /// historial; lo que deja de ignorarse vuelve. Si cambia algo, es una operación con su
+    /// revisión, su `op_id` y su registro.
+    pub fn cambiar_reglas(&self, reglas: Vec<Regla>) -> Result<CambioReglas, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Reglas { reglas, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Añade a la lista lo que llegue por `lotes` (leído del disco bajo la carpeta `desde`,
+    /// que ya está en la lista) y no estuviera: lo de una carpeta que deja de ignorarse.
+    /// Devuelve cuántos elementos entraron.
+    pub fn incorporar(&self, desde: &str, lotes: Receiver<Lote>) -> Result<u64, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Incorporar {
+                desde: desde.to_string(),
+                lotes,
+                respuesta,
+            })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+}
+
+impl Cola {
+    /// Aplica un grupo de cambios vistos en el disco (hasta 500, ARQ 6.4.1): una revisión y
+    /// una transacción. Ver [`crate::reconciliar`].
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite y el almacén.
+    pub fn aplicar_disco(&self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Disco { cambios, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Con `true`, los grupos de cambios de origen `disco` se confirman con
+    /// `synchronous=NORMAL` (sin forzar el WAL a disco en cada transacción): si se va la luz
+    /// se pueden perder los últimos, pero la base queda bien y la siguiente lectura de la
+    /// carpeta los vuelve a ver (ARQ 6.4.1). El resto, siempre con `FULL`. Lo decide el
+    /// usuario con las medidas del set E (TT-0.11).
+    pub fn sincronia_disco_normal(&self, normal: bool) {
+        if let Some(tx) = self.tx.as_ref() {
+            let _ = tx.send(Peticion::Sincronia { normal });
+        }
+    }
+}
+
 impl Drop for Cola {
     fn drop(&mut self) {
         self.tx.take();
@@ -174,6 +316,12 @@ impl Drop for Cola {
     }
 }
 
+/// Archivo, tamaño, fecha, identificador y estado, para `disk_state`.
+type EstadoDisco = ([u8; 16], i64, i64, Option<u64>, &'static str);
+
+/// Id, padre, ruta relativa, si es carpeta y si está ignorada.
+type EntradaConRuta = ([u8; 16], [u8; 16], String, bool, bool);
+
 /// El único que escribe en `space.sqlite`.
 struct Escritor {
     /// El almacén de bloques, dueño de la única conexión que escribe en `space.sqlite`.
@@ -182,6 +330,8 @@ struct Escritor {
     raiz: [u8; 16],
     equipo: [u8; 32],
     device_no: i64,
+    /// `synchronous=NORMAL` para los cambios de origen disco ([`Cola::sincronia_disco_normal`]).
+    sincronia_normal: bool,
 }
 
 /// Un error con su explicación, para devolverlo por el mismo camino que los de SQLite.
@@ -229,6 +379,7 @@ impl Escritor {
             raiz,
             equipo,
             device_no,
+            sincronia_normal: false,
         })
     }
 
@@ -261,7 +412,7 @@ impl Escritor {
         };
         for lote in lotes {
             let lote = lote.map_err(|e| fallo(&format!("no se pudo leer la carpeta: {e}")))?;
-            self.lote_de_alta(&lote, &mut rutas, &mut r)?;
+            self.lote_de_alta(&lote, &mut rutas, &mut r, 1)?;
             r.lotes += 1;
         }
         // Cierre: una sola revisión, la 1, con su operación y su entrada en el registro.
@@ -271,7 +422,7 @@ impl Escritor {
                     coalesce(sum(e.kind = 'carpeta' AND e.parent_id IS NOT NULL), 0),
                     coalesce(sum(v.size), 0)
                FROM entries e LEFT JOIN versions v ON v.version_id = e.current_version_id
-              WHERE e.deleted = 0",
+              WHERE e.deleted = 0 AND e.excluded = 0",
             [],
             |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
         )?;
@@ -498,6 +649,643 @@ impl Escritor {
         Ok(h)
     }
 
+    /// Todas las entradas activas (sin la raíz): id, padre, ruta, si es carpeta y si está
+    /// ignorada.
+    fn entradas_con_ruta(&mut self) -> rusqlite::Result<Vec<EntradaConRuta>> {
+        let raiz = self.raiz;
+        let conn = self.alm.conexion();
+        let mut st = conn.prepare(
+            "SELECT file_id, parent_id, name, kind = 'carpeta', excluded FROM entries
+              WHERE deleted = 0 AND parent_id IS NOT NULL",
+        )?;
+        let filas = st
+            .query_map([], |f| {
+                Ok((
+                    id16(f.get(0)?)?,
+                    id16(f.get(1)?)?,
+                    f.get::<_, String>(2)?,
+                    f.get::<_, bool>(3)?,
+                    f.get::<_, bool>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let por_id: HashMap<[u8; 16], (&[u8; 16], &str)> =
+            filas.iter().map(|f| (f.0, (&f.1, f.2.as_str()))).collect();
+        let ruta_de = |id: [u8; 16]| -> String {
+            let mut partes = Vec::new();
+            let mut actual = id;
+            while actual != raiz {
+                let Some((padre, nombre)) = por_id.get(&actual) else {
+                    break;
+                };
+                partes.push(*nombre);
+                actual = **padre;
+            }
+            partes.reverse();
+            partes.join("/")
+        };
+        Ok(filas
+            .iter()
+            .map(|f| (f.0, f.1, ruta_de(f.0), f.3, f.4))
+            .collect())
+    }
+
+    /// Sustituye las reglas y aplica lo que cambie en la lista (`D-54`).
+    fn cambiar_reglas(&mut self, nuevas: &[Regla]) -> Result<CambioReglas, ErrorAlmacen> {
+        let mut vistos = std::collections::HashSet::new();
+        for r in nuevas {
+            reglas::validar_patron(&r.patron).map_err(ErrorAlmacen::Parametros)?;
+            if !vistos.insert(r.patron.to_lowercase()) {
+                return Err(ErrorAlmacen::Parametros(format!(
+                    "La regla «{}» está repetida.",
+                    r.patron
+                )));
+            }
+        }
+        let entradas = self.entradas_con_ruta()?;
+        let raiz = self.raiz;
+        // Antes y después: ignorada o no.
+        let antes: HashMap<[u8; 16], bool> = entradas.iter().map(|e| (e.0, e.4)).collect();
+        let despues: HashMap<[u8; 16], bool> = entradas
+            .iter()
+            .map(|e| {
+                (
+                    e.0,
+                    reglas::politica(nuevas, &e.2, e.3).0 == Politica::Excluir,
+                )
+            })
+            .collect();
+        let tope = |estado: &HashMap<[u8; 16], bool>, id: &[u8; 16], padre: &[u8; 16]| {
+            estado[id] && (*padre == raiz || !estado.get(padre).copied().unwrap_or(false))
+        };
+        let mut cambio = CambioReglas::default();
+        let mut retirar = Vec::new();
+        let mut devolver = Vec::new();
+        for (id, padre, ruta, carpeta, _) in &entradas {
+            if antes[id] != despues[id] {
+                cambio.afectados += 1;
+            }
+            let era = tope(&antes, id, padre);
+            let sera = tope(&despues, id, padre);
+            if sera && !era {
+                retirar.push((*id, ruta.clone()));
+            } else if era && !sera {
+                devolver.push((*id, ruta.clone(), *carpeta));
+            }
+        }
+        let seq_actual: i64 = self
+            .alm
+            .conexion()
+            .query_row("SELECT seq FROM space", [], |f| f.get(0))?;
+        let seq = seq_actual + 1;
+        let hay_cambios = cambio.afectados > 0 || !retirar.is_empty() || !devolver.is_empty();
+        let op_id = uuid7();
+        let ahora = ahora_ms();
+        let space_id = self.space_id;
+        let equipo = self.equipo;
+        let device_no = self.device_no;
+        let t = self.alm.conexion().transaction()?;
+        t.execute("DELETE FROM rules", [])?;
+        {
+            let mut ins = t.prepare(
+                "INSERT INTO rules (position, pattern, policy, source) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for (i, r) in nuevas.iter().enumerate() {
+                ins.execute(params![
+                    i64::try_from(i).unwrap_or(i64::MAX),
+                    r.patron,
+                    r.politica.columna(),
+                    r.origen.columna()
+                ])?;
+            }
+        }
+        if hay_cambios {
+            let mut marcar = t.prepare("UPDATE entries SET excluded = ?2 WHERE file_id = ?1")?;
+            for (id, ..) in &entradas {
+                if antes[id] != despues[id] {
+                    marcar.execute(params![&id[..], i64::from(despues[id])])?;
+                }
+            }
+            // En la historia y para los miembros, solo cambian las de más arriba.
+            let mut cerrar = t.prepare(
+                "UPDATE entry_revs SET seq_to = ?2 WHERE file_id = ?1 AND seq_to IS NULL",
+            )?;
+            let mut abrir = t.prepare(
+                "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
+                 SELECT file_id, ?2, parent_id, name, current_version_id, ?3 FROM entries
+                  WHERE file_id = ?1",
+            )?;
+            let mut tocar = t.prepare("UPDATE entries SET changed_seq = ?2 WHERE file_id = ?1")?;
+            let mut padre = t.prepare(
+                "UPDATE entries SET children_seq = ?2
+                  WHERE file_id = (SELECT parent_id FROM entries WHERE file_id = ?1)",
+            )?;
+            for (id, ruta, deleted) in retirar
+                .iter()
+                .map(|(i, r)| (i, r, 1))
+                .chain(devolver.iter().map(|(i, r, _)| (i, r, 0)))
+            {
+                cerrar.execute(params![&id[..], seq])?;
+                abrir.execute(params![&id[..], seq, deleted])?;
+                tocar.execute(params![&id[..], seq])?;
+                padre.execute(params![&id[..], seq])?;
+                registro::anotar(
+                    &t,
+                    &space_id,
+                    &registro::Nueva {
+                        fecha: ahora,
+                        device_no,
+                        equipo: &equipo,
+                        accion: if deleted == 1 { "retirar" } else { "restaurar" },
+                        file_id: Some(id),
+                        ruta: Some(ruta),
+                        resultado: "aplicada",
+                        seq: Some(seq),
+                    },
+                )?;
+            }
+            // Lo que vuelve y nunca se llegó a leer (ignorado al crear) queda por preparar.
+            t.execute(
+                "UPDATE disk_state SET status = 'indexando'
+                  WHERE file_id IN (SELECT e.file_id FROM entries e
+                                      JOIN versions v ON v.version_id = e.current_version_id
+                                     WHERE e.excluded = 0 AND e.deleted = 0
+                                       AND v.content_hash IS NULL)
+                    AND status = 'ok'",
+                [],
+            )?;
+            let hash = sha256(
+                &Mapa::nuevo()
+                    .con(0, Valor::Texto("atmosphere-op-local-v1".into()))
+                    .con(1, Valor::Texto("reglas".into()))
+                    .con(2, Valor::Bytes(space_id.to_vec()))
+                    .con(3, Valor::Bytes(op_id.to_vec()))
+                    .codificar(),
+            );
+            t.execute(
+                "INSERT INTO applied_ops (device_no, op_id, author_counter, proposal_hash,
+                                          result, seq, applied_at)
+                 VALUES (?1, ?2, 0, ?3, 'aplicada', ?4, ?5)",
+                params![device_no, &op_id[..], &hash[..], seq, ahora],
+            )?;
+            t.execute("UPDATE space SET seq = ?1", params![seq])?;
+            cambio.seq = Some(seq);
+        }
+        t.commit()?;
+        cambio.retirados = retirar.len() as u64;
+        cambio.devueltos = devolver.len() as u64;
+        cambio.por_leer = devolver
+            .into_iter()
+            .filter(|(_, _, carpeta)| *carpeta)
+            .map(|(_, r, _)| r)
+            .collect();
+        Ok(cambio)
+    }
+
+    /// Añade lo que llegue de una carpeta que vuelve (ver [`Cola::incorporar`]).
+    fn incorporar(&mut self, desde: &str, lotes: &Receiver<Lote>) -> Result<u64, ErrorAlmacen> {
+        let mut rutas = self.rutas_ya_dadas_de_alta()?;
+        if !rutas.contains_key(desde) {
+            return Err(ErrorAlmacen::Parametros(format!(
+                "la carpeta «{desde}» no está en la lista"
+            )));
+        }
+        let seq: i64 = self
+            .alm
+            .conexion()
+            .query_row("SELECT seq FROM space", [], |f| f.get(0))?;
+        let seq = seq + 1;
+        let antes: i64 =
+            self.alm
+                .conexion()
+                .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
+        let mut r = ResumenAlta {
+            archivos: 0,
+            carpetas: 0,
+            bytes: 0,
+            nombres_repetidos: 0,
+            seq,
+            op_id: uuid7(),
+            lotes: 0,
+        };
+        for lote in lotes {
+            let lote = lote.map_err(ErrorAlmacen::Parametros)?;
+            self.lote_de_alta(&lote, &mut rutas, &mut r, seq)?;
+        }
+        let despues: i64 =
+            self.alm
+                .conexion()
+                .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
+        let nuevos = u64::try_from(despues - antes).unwrap_or(0);
+        if nuevos > 0 {
+            let carpeta = rutas[desde];
+            let (space_id, equipo, device_no, op_id) =
+                (self.space_id, self.equipo, self.device_no, r.op_id);
+            let ahora = ahora_ms();
+            let t = self.alm.conexion().transaction()?;
+            let hash = sha256(
+                &Mapa::nuevo()
+                    .con(0, Valor::Texto("atmosphere-op-local-v1".into()))
+                    .con(1, Valor::Texto("incorporar".into()))
+                    .con(2, Valor::Bytes(space_id.to_vec()))
+                    .con(3, Valor::Bytes(op_id.to_vec()))
+                    .codificar(),
+            );
+            t.execute(
+                "INSERT INTO applied_ops (device_no, op_id, author_counter, proposal_hash,
+                                          result, seq, applied_at)
+                 VALUES (?1, ?2, 0, ?3, 'aplicada', ?4, ?5)",
+                params![device_no, &op_id[..], &hash[..], seq, ahora],
+            )?;
+            t.execute(
+                "UPDATE entries SET children_seq = ?2 WHERE file_id = ?1",
+                params![&carpeta[..], seq],
+            )?;
+            registro::anotar(
+                &t,
+                &space_id,
+                &registro::Nueva {
+                    fecha: ahora,
+                    device_no,
+                    equipo: &equipo,
+                    accion: "crear",
+                    file_id: Some(&carpeta),
+                    ruta: Some(desde),
+                    resultado: "aplicada",
+                    seq: Some(seq),
+                },
+            )?;
+            t.execute("UPDATE space SET seq = ?1", params![seq])?;
+            t.commit()?;
+        }
+        Ok(nuevos)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn aplicar_disco(&mut self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, ErrorAlmacen> {
+        let mut r = ResumenDisco::default();
+        let comparte = cambios
+            .iter()
+            .any(|c| matches!(c, CambioDisco::Version { .. } | CambioDisco::Nuevos(_)));
+        if cambios.is_empty() {
+            return Ok(r);
+        }
+        let normal = self.sincronia_normal;
+        if normal {
+            self.alm
+                .conexion()
+                .pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        let resultado = self.aplicar_disco_con(cambios, comparte, &mut r);
+        if normal {
+            self.alm
+                .conexion()
+                .pragma_update(None, "synchronous", "FULL")?;
+        }
+        resultado?;
+        Ok(r)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn aplicar_disco_con(
+        &mut self,
+        cambios: Vec<CambioDisco>,
+        comparte: bool,
+        r: &mut ResumenDisco,
+    ) -> Result<(), ErrorAlmacen> {
+        let seq_actual: i64 = self
+            .alm
+            .conexion()
+            .query_row("SELECT seq FROM space", [], |f| f.get(0))?;
+        let seq = seq_actual + 1;
+        // Primero lo nuevo (con su transacción por lote, como el alta), con la revisión de
+        // este grupo; las versiones y el cierre, después, en una sola transacción.
+        let mut creados: Vec<(String, [u8; 16])> = Vec::new();
+        let mut resto = Vec::new();
+        let mut rutas: Option<HashMap<String, [u8; 16]>> = None;
+        for c in cambios {
+            if let CambioDisco::Nuevos(lote) = c {
+                if lote.is_empty() {
+                    continue;
+                }
+                let rutas = match rutas.as_mut() {
+                    Some(x) => x,
+                    None => rutas.insert(self.rutas_ya_dadas_de_alta()?),
+                };
+                let mut ra = ResumenAlta {
+                    archivos: 0,
+                    carpetas: 0,
+                    bytes: 0,
+                    nombres_repetidos: 0,
+                    seq,
+                    op_id: uuid7(),
+                    lotes: 0,
+                };
+                let top = lote[0].clone();
+                let antes: i64 =
+                    self.alm
+                        .conexion()
+                        .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
+                self.lote_de_alta(&lote, rutas, &mut ra, seq)?;
+                let despues: i64 =
+                    self.alm
+                        .conexion()
+                        .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
+                r.nuevos += u64::try_from(despues - antes).unwrap_or(0);
+                if despues > antes {
+                    if let Some(padre) = rutas.get(top.ruta_padre()).copied() {
+                        let id: Option<Vec<u8>> = self
+                            .alm
+                            .conexion()
+                            .query_row(
+                                "SELECT file_id FROM entries
+                                  WHERE parent_id = ?1 AND name = ?2 AND deleted = 0",
+                                params![&padre[..], top.nombre()],
+                                |f| f.get(0),
+                            )
+                            .optional()?;
+                        if let Some(id) = id {
+                            creados.push((top.ruta.clone(), id16(id)?));
+                        }
+                    }
+                }
+            } else {
+                resto.push(c);
+            }
+        }
+        let whole = self.alm.dir().join("whole");
+        std::fs::create_dir_all(&whole)?;
+        struct Nueva {
+            file_id: [u8; 16],
+            ruta: String,
+            huella: [u8; 32],
+            tamano: i64,
+            mtime_ns: i64,
+            fs_id: Option<u64>,
+            categoria: &'static str,
+            mime: String,
+            storage: &'static str,
+            perdida: Option<(i64, [u8; 32])>,
+        }
+        let a_i64 = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
+        let mut nuevas: Vec<Nueva> = Vec::new();
+        let mut estados: Vec<EstadoDisco> = Vec::new();
+        // Qué contenidos ya están guardados por bloques (un documento igual a un texto ya
+        // guardado no necesita enlace).
+        let mut por_bloques: std::collections::HashSet<[u8; 32]> = std::collections::HashSet::new();
+        for c in &resto {
+            if let CambioDisco::Version {
+                hecho:
+                    Indexado::Hecho {
+                        huella,
+                        guardar: Guardar::Enlace(_),
+                        ..
+                    },
+                ..
+            } = c
+            {
+                let ya: Option<String> = self
+                    .alm
+                    .conexion()
+                    .query_row(
+                        "SELECT storage FROM contents WHERE content_hash = ?1",
+                        params![&huella[..]],
+                        |f| f.get(0),
+                    )
+                    .optional()?;
+                if ya.as_deref() == Some("chunks") {
+                    por_bloques.insert(*huella);
+                }
+            }
+        }
+        let mut l = self.alm.lote();
+        for c in resto {
+            match c {
+                CambioDisco::Version {
+                    file_id,
+                    ruta,
+                    hecho:
+                        Indexado::Hecho {
+                            huella,
+                            tamano,
+                            mtime_ns,
+                            deteccion,
+                            guardar,
+                            ..
+                        },
+                    fs_id,
+                    perdida,
+                } => {
+                    let storage = match &guardar {
+                        Guardar::Bloques(p) => {
+                            r.bytes_en_paquetes += l.guardar_preparado(p)?.bytes_nuevos;
+                            "chunks"
+                        }
+                        Guardar::Enlace(origen) => {
+                            if por_bloques.contains(&huella) {
+                                "chunks"
+                            } else {
+                                let destino = whole.join(almacen::hex(&huella));
+                                if destino.exists() || std::fs::hard_link(origen, &destino).is_ok()
+                                {
+                                    "whole"
+                                } else {
+                                    "none"
+                                }
+                            }
+                        }
+                        Guardar::Nada => "none",
+                    };
+                    nuevas.push(Nueva {
+                        file_id,
+                        ruta,
+                        huella,
+                        tamano: a_i64(tamano),
+                        mtime_ns,
+                        fs_id,
+                        categoria: deteccion.categoria.columna(),
+                        mime: if deteccion.sospechoso {
+                            format!("sospechoso:{}", deteccion.tipo)
+                        } else {
+                            deteccion.tipo.to_string()
+                        },
+                        storage,
+                        perdida,
+                    });
+                }
+                CambioDisco::Version { .. } | CambioDisco::Nuevos(_) => {}
+                CambioDisco::Estado {
+                    file_id,
+                    tamano,
+                    mtime_ns,
+                    fs_id,
+                    status,
+                } => {
+                    match status {
+                        "ausente" => r.ausentes += 1,
+                        "ok" => r.sin_cambios += 1,
+                        _ => {}
+                    }
+                    estados.push((file_id, a_i64(tamano), mtime_ns, fs_id, status));
+                }
+            }
+        }
+        let hay_revision = comparte && (!nuevas.is_empty() || !creados.is_empty());
+        let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
+        let op_id = uuid7();
+        let ahora = ahora_ms();
+        let mut borrar_whole: Vec<[u8; 32]> = Vec::new();
+        let inicio = std::time::Instant::now();
+        l.confirmar_con(|t| {
+            let fs = |x: Option<u64>| x.map(|f| f.to_be_bytes().to_vec());
+            for n in &nuevas {
+                let (no, padre, nombre): (i64, Vec<u8>, String) = t.query_row(
+                    "SELECT (SELECT max(version_no) FROM versions WHERE file_id = ?1),
+                            parent_id, name FROM entries WHERE file_id = ?1",
+                    params![&n.file_id[..]],
+                    |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+                )?;
+                t.execute(
+                    "INSERT INTO versions (file_id, version_no, content_hash, size, mime, category,
+                                           storage, seq, author_device_no, origin, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'disco', ?10)",
+                    params![
+                        &n.file_id[..],
+                        no + 1,
+                        &n.huella[..],
+                        n.tamano,
+                        n.mime,
+                        n.categoria,
+                        n.storage,
+                        seq,
+                        device_no,
+                        ahora
+                    ],
+                )?;
+                let version_id = t.last_insert_rowid();
+                if n.storage == "whole" {
+                    t.execute(
+                        "INSERT OR IGNORE INTO contents
+                             (content_hash, size, storage, chunk_count, manifest, stored_at)
+                         VALUES (?1, ?2, 'whole', 0, NULL, ?3)",
+                        params![&n.huella[..], n.tamano, ahora],
+                    )?;
+                }
+                t.execute(
+                    "UPDATE entries SET current_version_id = ?2, changed_seq = ?3 WHERE file_id = ?1",
+                    params![&n.file_id[..], version_id, seq],
+                )?;
+                t.execute(
+                    "UPDATE entries SET children_seq = ?2 WHERE file_id = ?1",
+                    params![&padre[..], seq],
+                )?;
+                t.execute(
+                    "UPDATE entry_revs SET seq_to = ?2 WHERE file_id = ?1 AND seq_to IS NULL",
+                    params![&n.file_id[..], seq],
+                )?;
+                t.execute(
+                    "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                    params![&n.file_id[..], seq, &padre[..], nombre, version_id],
+                )?;
+                t.execute(
+                    "UPDATE disk_state SET status = 'ok', size = ?2, mtime_ns = ?3, fs_id = ?4,
+                            checked_at = ?5
+                      WHERE file_id = ?1",
+                    params![&n.file_id[..], n.tamano, n.mtime_ns, fs(n.fs_id), ahora],
+                )?;
+                if let Some((vieja_id, vieja)) = n.perdida {
+                    // El contenido de la versión anterior lo ha sobrescrito el programa: ya no
+                    // está (ARQ 6.1: `none`, contenido no conservado).
+                    t.execute(
+                        "UPDATE versions SET storage = 'none' WHERE version_id = ?1",
+                        params![vieja_id],
+                    )?;
+                    let otras: i64 = t.query_row(
+                        "SELECT count(*) FROM versions WHERE content_hash = ?1 AND storage = 'whole'",
+                        params![&vieja[..]],
+                        |f| f.get(0),
+                    )?;
+                    if otras == 0 && vieja != n.huella {
+                        t.execute(
+                            "DELETE FROM contents WHERE content_hash = ?1 AND storage = 'whole'",
+                            params![&vieja[..]],
+                        )?;
+                        borrar_whole.push(vieja);
+                    }
+                    r.no_conservadas += 1;
+                }
+                r.versiones += 1;
+                if hay_revision {
+                    registro::anotar(
+                        t,
+                        &space_id,
+                        &registro::Nueva {
+                            fecha: ahora,
+                            device_no,
+                            equipo: &equipo,
+                            accion: "nueva_version",
+                            file_id: Some(&n.file_id),
+                            ruta: Some(&n.ruta),
+                            resultado: "aplicada",
+                            seq: Some(seq),
+                        },
+                    )?;
+                }
+            }
+            let mut est = t.prepare_cached(
+                "UPDATE disk_state SET status = ?2, size = ?3, mtime_ns = ?4,
+                        fs_id = coalesce(?5, fs_id), checked_at = ?6
+                  WHERE file_id = ?1",
+            )?;
+            for (id, tam, mtime, f, status) in &estados {
+                est.execute(params![&id[..], status, tam, mtime, fs(*f), ahora])?;
+            }
+            if hay_revision {
+                for (ruta, id) in &creados {
+                    registro::anotar(
+                        t,
+                        &space_id,
+                        &registro::Nueva {
+                            fecha: ahora,
+                            device_no,
+                            equipo: &equipo,
+                            accion: "crear",
+                            file_id: Some(id),
+                            ruta: Some(ruta),
+                            resultado: "aplicada",
+                            seq: Some(seq),
+                        },
+                    )?;
+                }
+                let hash = sha256(
+                    &Mapa::nuevo()
+                        .con(0, Valor::Texto("atmosphere-op-local-v1".into()))
+                        .con(1, Valor::Texto("disco".into()))
+                        .con(2, Valor::Bytes(space_id.to_vec()))
+                        .con(3, Valor::Bytes(op_id.to_vec()))
+                        .codificar(),
+                );
+                t.execute(
+                    "INSERT INTO applied_ops (device_no, op_id, author_counter, proposal_hash,
+                                              result, seq, applied_at)
+                     VALUES (?1, ?2, 0, ?3, 'aplicada', ?4, ?5)",
+                    params![device_no, &op_id[..], &hash[..], seq, ahora],
+                )?;
+                t.execute("UPDATE space SET seq = ?1", params![seq])?;
+            }
+            Ok(())
+        })?;
+        r.us_transaccion = u64::try_from(inicio.elapsed().as_micros()).unwrap_or(u64::MAX);
+        if hay_revision {
+            r.seq = Some(seq);
+        }
+        for h in borrar_whole {
+            let _ = std::fs::remove_file(whole.join(almacen::hex(&h)));
+        }
+        Ok(())
+    }
+
     /// Rutas relativas de las carpetas ya dadas de alta (la raíz es `""`), para continuar un
     /// alta cortada.
     fn rutas_ya_dadas_de_alta(&mut self) -> rusqlite::Result<HashMap<String, [u8; 16]>> {
@@ -532,23 +1320,24 @@ impl Escritor {
         lote: &[ElementoDisco],
         rutas: &mut HashMap<String, [u8; 16]>,
         r: &mut ResumenAlta,
+        seq: i64,
     ) -> rusqlite::Result<()> {
         let ahora = ahora_ms();
         let t = self.alm.conexion().transaction()?;
         {
             let mut entrada = t.prepare_cached(
                 "INSERT INTO entries (file_id, parent_id, name, name_key, kind, current_version_id,
-                                      shareable, created_seq, changed_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, 1)",
+                                      shareable, created_seq, changed_seq, excluded)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
             )?;
             let mut version = t.prepare_cached(
                 "INSERT INTO versions (file_id, version_no, size, category, storage, seq,
                                        author_device_no, origin, created_at)
-                 VALUES (?1, 1, ?2, ?3, 'none', 1, ?4, 'disco', ?5)",
+                 VALUES (?1, 1, ?2, ?3, 'none', ?6, ?4, 'disco', ?5)",
             )?;
             let mut rev = t.prepare_cached(
                 "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
-                 VALUES (?1, 1, ?2, ?3, ?4, 0)",
+                 VALUES (?1, ?5, ?2, ?3, ?4, ?6)",
             )?;
             let mut disco = t.prepare_cached(
                 "INSERT INTO disk_state (file_id, fs_id, size, mtime_ns, checked_at, status)
@@ -595,7 +1384,8 @@ impl Escritor {
                         tamano,
                         categoria_por_extension(nombre).columna(),
                         self.device_no,
-                        ahora
+                        ahora,
+                        seq
                     ])?;
                     Some(t.last_insert_rowid())
                 };
@@ -606,17 +1396,34 @@ impl Escritor {
                     clave,
                     if e.carpeta { "carpeta" } else { "archivo" },
                     version_id,
-                    i64::from(compartible)
+                    i64::from(compartible),
+                    seq,
+                    i64::from(e.excluida)
                 ])?;
-                rev.execute(params![&file_id[..], &padre[..], nombre, version_id])?;
+                // Para los miembros, lo ignorado no existe (una retirada, `D-54`).
+                rev.execute(params![
+                    &file_id[..],
+                    &padre[..],
+                    nombre,
+                    version_id,
+                    seq,
+                    i64::from(e.excluida)
+                ])?;
                 disco.execute(params![
                     &file_id[..],
                     e.fs_id.map(|f| f.to_be_bytes().to_vec()),
                     tamano,
                     e.mtime_ns,
                     ahora,
-                    if e.carpeta { "ok" } else { "indexando" }
+                    if e.carpeta || e.excluida {
+                        "ok"
+                    } else {
+                        "indexando"
+                    }
                 ])?;
+                if e.excluida {
+                    continue;
+                }
                 if e.carpeta {
                     rutas.insert(e.ruta.clone(), file_id);
                     r.carpetas += 1;
@@ -642,6 +1449,7 @@ mod tests {
             tamano: 1,
             mtime_ns: 0,
             fs_id: None,
+            excluida: false,
         };
         assert_eq!(e.nombre(), "c.txt");
         assert_eq!(e.ruta_padre(), "a/b");

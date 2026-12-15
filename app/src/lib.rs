@@ -17,8 +17,9 @@ pub mod navegacion;
 
 use atmosphere_core::equipo::Ventana;
 use nucleo::{
-    Ajustes, Aviso, Candidatura, DetalleVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
-    Nucleo, Resultado, Vista,
+    Ajustes, AnalisisVista, AntivirusVista, Aviso, CambioVista, Candidatura, DetalleVista,
+    InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo, PreviaVista, ReglasVista, Resultado,
+    Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -119,6 +120,20 @@ fn ayuda_cifrado() -> Resultado<()> {
         .map_err(|e| format!("No se pudo abrir la ayuda de BitLocker: {e}"))
 }
 
+/// V-06-E10: «Abrir Seguridad de Windows» (protección contra virus y amenazas), con el
+/// Explorador de la carpeta de Windows, como [`ayuda_cifrado`].
+#[tauri::command]
+fn abrir_seguridad_windows() -> Resultado<()> {
+    use atmosphere_platform::sistema::{programa_de_windows, EXPLORADOR};
+    let explorador = programa_de_windows(EXPLORADOR)
+        .ok_or_else(|| "No se encuentra el Explorador de Windows.".to_string())?;
+    std::process::Command::new(explorador)
+        .arg("windowsdefender://threat/")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("No se pudo abrir Seguridad de Windows: {e}"))
+}
+
 // ── Carpetas compartidas (set B) ────────────────────────────────────────────────────────
 
 /// V-06-E01: abre el selector de carpetas de Windows **desde aquí**, no desde la ventana: la
@@ -153,10 +168,63 @@ fn cancelar_carpeta(n: State<'_, Nucleo>) {
     n.cancelar_carpeta();
 }
 
-/// V-06-E14.
+/// V-06-E14, con las reglas aceptadas en el análisis (`[patrón, política]`).
 #[tauri::command]
-async fn crear_carpeta_compartida(app: AppHandle, nombre: String) -> Resultado<InfoEspacio> {
-    en_segundo_plano(app, move |n| n.crear_carpeta_compartida(&nombre)).await?
+async fn crear_carpeta_compartida(
+    app: AppHandle,
+    nombre: String,
+    reglas: Option<Vec<(String, String)>>,
+) -> Resultado<InfoEspacio> {
+    en_segundo_plano(app, move |n| {
+        n.crear_carpeta_compartida_con(&nombre, &reglas.unwrap_or_default())
+    })
+    .await?
+}
+
+// ── Análisis y reglas (set D) ───────────────────────────────────────────────────────────
+
+/// V-06.b: empieza el análisis de la carpeta elegida.
+#[tauri::command]
+fn analizar_carpeta(n: State<'_, Nucleo>) -> Resultado<()> {
+    n.analizar_carpeta()
+}
+
+/// V-06.b: cómo va.
+#[tauri::command]
+fn analisis(n: State<'_, Nucleo>) -> Resultado<Option<AnalisisVista>> {
+    n.analisis()
+}
+
+/// V-06-E10 después de crear (panel y Tareas).
+#[tauri::command]
+fn antivirus(n: State<'_, Nucleo>, espacio: String) -> Resultado<Option<AntivirusVista>> {
+    n.antivirus(&espacio)
+}
+
+/// V-07.b.
+#[tauri::command]
+async fn reglas(app: AppHandle, espacio: String) -> Resultado<ReglasVista> {
+    en_segundo_plano(app, move |n| n.reglas(&espacio)).await?
+}
+
+/// V-07-E08.
+#[tauri::command]
+async fn vista_previa_reglas(
+    app: AppHandle,
+    espacio: String,
+    reglas: Vec<(String, String)>,
+) -> Resultado<PreviaVista> {
+    en_segundo_plano(app, move |n| n.vista_previa_reglas(&espacio, &reglas)).await?
+}
+
+/// V-07-E08, Guardar.
+#[tauri::command]
+async fn cambiar_reglas(
+    app: AppHandle,
+    espacio: String,
+    reglas: Vec<(String, String)>,
+) -> Resultado<CambioVista> {
+    en_segundo_plano(app, move |n| n.cambiar_reglas(&espacio, &reglas)).await?
 }
 
 /// V-01-E01.
@@ -167,6 +235,7 @@ async fn espacios(app: AppHandle) -> Resultado<Vec<InfoEspacio>> {
 
 /// V-01-E13.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn listar(
     app: AppHandle,
     espacio: String,
@@ -175,9 +244,18 @@ async fn listar(
     descendente: bool,
     desde: u64,
     cuantos: u64,
+    ignorados: Option<bool>,
 ) -> Resultado<Vista> {
     en_segundo_plano(app, move |n| {
-        n.listar(&espacio, &carpeta, &orden, descendente, desde, cuantos)
+        n.listar_con(
+            &espacio,
+            &carpeta,
+            &orden,
+            descendente,
+            desde,
+            cuantos,
+            ignorados.unwrap_or(false),
+        )
     })
     .await?
 }
@@ -299,6 +377,13 @@ pub fn run() {
             elegir_carpeta,
             cancelar_carpeta,
             crear_carpeta_compartida,
+            analizar_carpeta,
+            abrir_seguridad_windows,
+            analisis,
+            antivirus,
+            reglas,
+            vista_previa_reglas,
+            cambiar_reglas,
             espacios,
             listar,
             pausar,

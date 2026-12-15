@@ -17,6 +17,11 @@ pub(super) const SPACE: &[Migration] = &[
         version: 2,
         sql: include_str!("../../../docs/esquema/migraciones/space-2.sql"),
     },
+    // Esquema v1.4 (set D de la fase 1): entradas ignoradas por una regla (D-54).
+    Migration {
+        version: 3,
+        sql: include_str!("../../../docs/esquema/migraciones/space-3.sql"),
+    },
 ];
 
 pub(super) const DEVICE: &[Migration] = &[

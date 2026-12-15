@@ -99,6 +99,8 @@ pub struct NuevoEspacio<'a> {
     pub raiz_fs_id: Option<u64>,
     /// ID de este equipo (el anfitrión).
     pub equipo: &'a [u8; 32],
+    /// Reglas aceptadas en el análisis (plantilla de código, archivos sensibles), en orden.
+    pub reglas: &'a [crate::reglas::Regla],
 }
 
 /// Un espacio recién creado.
@@ -172,6 +174,20 @@ pub fn crear(n: &NuevoEspacio<'_>) -> Result<Creado, ErrorEspacio> {
              VALUES (?1, 1, NULL, ?2, 0)",
             params![&raiz_file_id[..], n.nombre],
         )?;
+        for (i, r) in n.reglas.iter().enumerate() {
+            crate::reglas::validar_patron(&r.patron).map_err(|e| {
+                ErrorEspacio::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+            })?;
+            t.execute(
+                "INSERT INTO rules (position, pattern, policy, source) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    i64::try_from(i).unwrap_or(i64::MAX),
+                    r.patron,
+                    r.politica.columna(),
+                    r.origen.columna()
+                ],
+            )?;
+        }
         t.execute(
             "INSERT INTO intents (kind, file_id, step, payload, created_at)
              VALUES (?1, ?2, 0, ?3, ?4)",
@@ -253,6 +269,8 @@ pub struct Elemento {
     pub categoria: Option<String>,
     /// Versiones con el contenido conservado (`storage` distinto de `none`).
     pub versiones: u64,
+    /// Ignorado por una regla (`D-54`).
+    pub excluida: bool,
 }
 
 /// Lo que ocupa una carpeta compartida (`D-70`), de lo que ya sabe el índice.
@@ -451,7 +469,7 @@ impl Lector {
                     coalesce(sum(e.kind = 'carpeta' AND e.parent_id IS NOT NULL), 0),
                     coalesce(sum(v.size), 0)
                FROM entries e LEFT JOIN versions v ON v.version_id = e.current_version_id
-              WHERE e.deleted = 0",
+              WHERE e.deleted = 0 AND e.excluded = 0",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
@@ -485,9 +503,11 @@ impl Lector {
         descendente: bool,
         desde: u64,
         cuantos: u64,
+        ignorados: bool,
     ) -> Result<Pagina, ErrorEspacio> {
+        let filtro = if ignorados { "" } else { " AND excluded = 0" };
         let total: i64 = self.conn.query_row(
-            "SELECT count(*) FROM entries WHERE parent_id = ?1 AND deleted = 0",
+            &format!("SELECT count(*) FROM entries WHERE parent_id = ?1 AND deleted = 0{filtro}"),
             params![&carpeta[..]],
             |r| r.get(0),
         )?;
@@ -495,13 +515,15 @@ impl Lector {
         let sql = format!(
             "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status, v.category,
                     (SELECT count(*) FROM versions w
-                      WHERE w.file_id = e.file_id AND w.storage <> 'none')
+                      WHERE w.file_id = e.file_id AND w.storage <> 'none'),
+                    e.excluded
                FROM entries e
                LEFT JOIN versions v ON v.version_id = e.current_version_id
                LEFT JOIN disk_state d ON d.file_id = e.file_id
-              WHERE e.parent_id = ?1 AND e.deleted = 0
+              WHERE e.parent_id = ?1 AND e.deleted = 0{}
               ORDER BY (e.kind = 'carpeta') DESC, {} {dir}, e.name_key {dir}
               LIMIT ?2 OFFSET ?3",
+            filtro.replace("excluded", "e.excluded"),
             orden.sql()
         );
         let mut st = self.conn.prepare_cached(&sql)?;
@@ -522,6 +544,7 @@ impl Lector {
                         estado: r.get(5)?,
                         categoria: r.get(6)?,
                         versiones: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
+                        excluida: r.get(8)?,
                     })
                 },
             )?
@@ -575,12 +598,56 @@ impl Lector {
             .unwrap_or(false))
     }
 
+    /// Todas las entradas activas (sin la raíz) con su ruta relativa (`/`), si son carpeta
+    /// y si están ignoradas. Para las vistas previas de las reglas.
+    pub fn rutas(&self) -> Result<Vec<(String, bool, bool)>, ErrorEspacio> {
+        let raiz = self.datos()?.raiz_file_id;
+        let mut st = self.conn.prepare(
+            "SELECT file_id, parent_id, name, kind = 'carpeta', excluded FROM entries
+              WHERE deleted = 0 AND parent_id IS NOT NULL",
+        )?;
+        let filas = st
+            .query_map([], |r| {
+                Ok((
+                    id16(r.get(0)?)?,
+                    id16(r.get(1)?)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let por_id: std::collections::HashMap<[u8; 16], ([u8; 16], &str)> =
+            filas.iter().map(|f| (f.0, (f.1, f.2.as_str()))).collect();
+        Ok(filas
+            .iter()
+            .map(|f| {
+                let mut partes = vec![f.2.as_str()];
+                let mut actual = f.1;
+                while actual != raiz {
+                    let Some((padre, nombre)) = por_id.get(&actual) else {
+                        break;
+                    };
+                    partes.push(nombre);
+                    actual = *padre;
+                }
+                partes.reverse();
+                (partes.join("/"), f.3, f.4)
+            })
+            .collect())
+    }
+
+    /// Las reglas del espacio, en orden.
+    pub fn reglas(&self) -> Result<Vec<crate::reglas::Regla>, ErrorEspacio> {
+        Ok(reglas_de(&self.conn)?)
+    }
+
     /// Archivos y bytes que faltan por preparar (`indexando`).
     pub fn por_indexar(&self) -> Result<(u64, u64), ErrorEspacio> {
         let (n, b): (i64, i64) = self.conn.query_row(
             "SELECT count(*), coalesce(sum(v.size), 0)
                FROM disk_state d
-               JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0
+               JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0 AND e.excluded = 0
                JOIN versions v ON v.version_id = e.current_version_id
               WHERE d.status = 'indexando'",
             [],
@@ -596,7 +663,7 @@ impl Lector {
         let archivos: i64 = self.conn.query_row(
             "SELECT coalesce(sum(v.size), 0) FROM entries e
                JOIN versions v ON v.version_id = e.current_version_id
-              WHERE e.deleted = 0 AND e.kind = 'archivo'",
+              WHERE e.deleted = 0 AND e.excluded = 0 AND e.kind = 'archivo'",
             [],
             |r| r.get(0),
         )?;
@@ -741,10 +808,10 @@ impl Lector {
     pub fn resumen_carpeta(&self, carpeta: &[u8; 16]) -> Result<ResumenCarpeta, ErrorEspacio> {
         let (a, c, b): (i64, i64, i64) = self.conn.query_row(
             "WITH RECURSIVE sub(id) AS (
-                 SELECT file_id FROM entries WHERE parent_id = ?1 AND deleted = 0
+                 SELECT file_id FROM entries WHERE parent_id = ?1 AND deleted = 0 AND excluded = 0
                  UNION ALL
                  SELECT e.file_id FROM entries e JOIN sub ON e.parent_id = sub.id
-                  WHERE e.deleted = 0)
+                  WHERE e.deleted = 0 AND e.excluded = 0)
              SELECT coalesce(sum(e.kind = 'archivo'), 0), coalesce(sum(e.kind = 'carpeta'), 0),
                     coalesce(sum(v.size), 0)
                FROM sub JOIN entries e ON e.file_id = sub.id
@@ -764,6 +831,30 @@ impl Lector {
     pub fn conexion(&self) -> &Connection {
         &self.conn
     }
+}
+
+/// Las reglas de un espacio, en orden (`rules`).
+pub fn reglas_de(conn: &Connection) -> rusqlite::Result<Vec<crate::reglas::Regla>> {
+    use crate::reglas::{Origen, Politica, Regla};
+    let mut st = conn.prepare("SELECT pattern, policy, source FROM rules ORDER BY position")?;
+    let v = st
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(v.into_iter()
+        .filter_map(|(p, pol, src)| {
+            Some(Regla {
+                patron: p,
+                politica: Politica::de_columna(&pol)?,
+                origen: Origen::de_columna(&src),
+            })
+        })
+        .collect())
 }
 
 /// Suma de los tamaños de los archivos de una carpeta (vacía o inexistente: 0).

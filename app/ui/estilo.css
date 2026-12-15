@@ -436,3 +436,54 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ── Análisis al compartir (V-06.b) y reglas (V-07.b); set D de la fase 1 ───── */
+
+#crear-contenido { max-height: min(62vh, 640px); overflow-y: auto; }
+.analisis-linea { display: flex; flex-direction: column; gap: 3px; min-width: 0; word-break: break-word; }
+.casilla { display: flex; gap: 8px; align-items: baseline; font-weight: 400 !important; margin: 2px 0 0 !important; cursor: pointer; }
+.regla-resumen { padding: 1px 0 1px 210px; font-family: Consolas, "SF Mono", monospace; font-size: 13px; }
+.lista .fila.ignorada { color: #8c93a1; font-style: italic; }
+.lista .fila.ignorada.es-carpeta .col-nombre { font-weight: 400; }
+.ajustes-carpeta { display: flex; flex-direction: column; min-height: 100%; }
+.pestanas-ajustes { background: var(--superficie); padding: 0 18px; }
+.pestanas-ajustes button { flex: 0 0 auto; padding: 10px 14px; }
+.tabla-reglas { border: 1px solid var(--borde); border-radius: 8px; background: var(--superficie); margin: 10px 0; }
+.fila-regla { display: grid; grid-template-columns: minmax(160px, 1.4fr) 140px 130px 130px; gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--borde-suave); }
+.fila-regla:last-child { border-bottom: 0; }
+.fila-regla.cabecera { color: var(--tenue); font-weight: 600; }
+.fila-regla.editando { background: var(--acento-suave); }
+.fila-regla .patron { font-family: Consolas, "SF Mono", monospace; overflow: hidden; text-overflow: ellipsis; }
+.acciones-regla { display: flex; gap: 12px; justify-content: flex-end; }
+.boton-texto:disabled { color: #a3a9b5; text-decoration: none; cursor: default; }
+.edicion-regla { border: 1px solid var(--borde); border-radius: 8px; background: var(--superficie); padding: 12px 16px; margin: 10px 0; }
+.edicion-regla h3 { font-size: 14px; margin: 0 0 8px; }
+.campos-regla { display: grid; grid-template-columns: 90px 1fr; gap: 6px 10px; align-items: center; max-width: 520px; }
+.campos-regla input, .campos-regla select { padding: 5px 8px; border: 1px solid var(--borde); border-radius: 4px; font: inherit; }
+.ejemplo-regla { font-family: Consolas, "SF Mono", monospace; font-size: 13px; padding-left: 12px; }
+.botones-regla { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.botones-regla.izquierda { justify-content: flex-start; }
+.siempre-ignorados { margin-top: 16px; }
+.siempre-ignorados summary { cursor: pointer; color: var(--tenue); }
+
+/* Carpetas desplegadas en la lista, como el árbol del Explorador: la flecha despliega y el
+   doble clic entra. La sangría va por clases (la CSP no deja estilos en línea). */
+.flecha { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 18px; width: 18px; height: 18px; margin-right: 4px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--tenue); font: inherit; font-size: 12px; line-height: 1; }
+button.flecha { cursor: pointer; }
+button.flecha:hover { background: var(--borde-suave); color: var(--texto, #1f2430); }
+.lista .col-nombre { display: flex; align-items: center; min-width: 0; }
+.nombre-fila { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-aviso .col-nombre { font-weight: 400 !important; }
+.fila-aviso .boton-texto { font-size: inherit; }
+.lista .nivel-1 .col-nombre { padding-left: 32px; }
+.lista .nivel-2 .col-nombre { padding-left: 54px; }
+.lista .nivel-3 .col-nombre { padding-left: 76px; }
+.lista .nivel-4 .col-nombre { padding-left: 98px; }
+.lista .nivel-5 .col-nombre { padding-left: 120px; }
+.lista .nivel-6 .col-nombre { padding-left: 142px; }
+.lista .nivel-7 .col-nombre { padding-left: 164px; }
+.lista .nivel-8 .col-nombre { padding-left: 186px; }
+.lista .nivel-9 .col-nombre { padding-left: 208px; }
+.lista .nivel-10 .col-nombre { padding-left: 230px; }
+.lista .nivel-11 .col-nombre { padding-left: 252px; }
+.lista .nivel-12 .col-nombre { padding-left: 274px; }

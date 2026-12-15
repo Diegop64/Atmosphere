@@ -23,6 +23,7 @@ use atmosphere_core::comprobar::{self, Candidata, Contexto};
 use atmosphere_core::equipo::EspacioRegistrado;
 use atmosphere_core::espacio::{self, Lector, NuevoEspacio, Orden};
 use atmosphere_core::indexar;
+use atmosphere_core::reglas;
 use atmosphere_platform::carpetas::{self, Recorrido, Volumen};
 use serde::Serialize;
 
@@ -87,6 +88,10 @@ pub struct InfoEspacio {
     pub por_preparar: u64,
     /// Lo que ocupa (`D-70`).
     pub ocupacion: InfoOcupacion,
+    /// El antivirus de Windows que se lanzó al crearla (V-06-E10), si fue en esta sesión.
+    pub antivirus: Option<super::analisis::AntivirusVista>,
+    /// Los cambios en el disco (set E).
+    pub vigilancia: super::vigilancia::InfoVigilancia,
 }
 
 /// El avance de la preparación del historial (V-12-E03).
@@ -181,6 +186,10 @@ pub struct Fila {
     pub estado: &'static str,
     /// Versiones guardadas (V-01-E15); `None` en carpetas y en lo que no tiene historial.
     pub versiones: Option<u64>,
+    /// Si está ignorado por una regla (solo con «Mostrar elementos ignorados»).
+    pub ignorado: bool,
+    /// La regla que decide qué se hace con él, si hay alguna (`node_modules/`).
+    pub regla: Option<String>,
 }
 
 /// Un tramo de la ruta (V-01-E09).
@@ -221,6 +230,7 @@ struct Progreso {
     duracion: Mutex<Option<Duration>>,
     preparando: AtomicBool,
     pausa: AtomicBool,
+    repetir: AtomicBool,
     indexado: indexar::Progreso,
     inicio_preparar: Mutex<Option<Instant>>,
     preparado: Mutex<Option<(indexar::Resumen, Duration)>>,
@@ -228,7 +238,7 @@ struct Progreso {
 
 /// Una carpeta compartida abierta.
 #[derive(Debug)]
-pub(super) struct Abierto {
+pub struct Abierto {
     space_id: [u8; 16],
     nombre: String,
     raiz: PathBuf,
@@ -237,22 +247,108 @@ pub(super) struct Abierto {
     /// Por qué no está disponible.
     no_disponible: Option<String>,
     progreso: Progreso,
+    /// La cola de escritura del espacio, una sola mientras la app esté abierta (la comparten
+    /// el alta, la preparación del historial y los cambios de reglas).
+    cola: Mutex<Option<Arc<Cola>>>,
+    /// El análisis del antivirus que se lanzó al crearla (set D), si lo hay. Solo en esta
+    /// sesión; el registro de actividad llega en el set I.
+    pub(super) antivirus: Option<Arc<Mutex<super::analisis::Antivirus>>>,
+    /// La vigilancia de los cambios en el disco (set E).
+    vigilancia: super::vigilancia::Estado,
+}
+
+impl Abierto {
+    fn nuevo(
+        space_id: [u8; 16],
+        nombre: String,
+        raiz: PathBuf,
+        interna: Option<PathBuf>,
+        no_disponible: Option<String>,
+    ) -> Self {
+        Abierto {
+            space_id,
+            nombre,
+            raiz,
+            interna,
+            no_disponible,
+            progreso: Progreso::default(),
+            cola: Mutex::new(None),
+            antivirus: None,
+            vigilancia: super::vigilancia::Estado::default(),
+        }
+    }
+
+    /// La cola del espacio (se abre la primera vez).
+    pub(super) fn cola(&self, equipo: [u8; 32]) -> Resultado<Arc<Cola>> {
+        let interna = self
+            .interna
+            .as_deref()
+            .ok_or_else(|| "La carpeta compartida no está disponible.".to_string())?;
+        let mut c = self.cola.lock().map_err(texto)?;
+        if let Some(x) = c.as_ref() {
+            return Ok(x.clone());
+        }
+        let nueva = Arc::new(Cola::abrir(interna, equipo).map_err(texto)?);
+        *c = Some(nueva.clone());
+        Ok(nueva)
+    }
+
+    pub(super) fn interna(&self) -> Option<&Path> {
+        self.interna.as_deref()
+    }
+
+    pub(super) fn raiz(&self) -> &Path {
+        &self.raiz
+    }
+
+    pub(super) fn vigilancia(&self) -> &super::vigilancia::Estado {
+        &self.vigilancia
+    }
+
+    pub(super) fn leyendo(&self) -> bool {
+        self.progreso.leyendo.load(Ordering::SeqCst)
+    }
 }
 
 /// Las carpetas compartidas de esta sesión y la carpeta elegida en V-06.
 #[derive(Debug, Default)]
 pub(super) struct Espacios {
     lista: Mutex<Vec<Arc<Abierto>>>,
-    candidata: Mutex<Option<(PathBuf, Volumen)>>,
+    pub(super) candidata: Mutex<Option<(PathBuf, Volumen)>>,
+    /// El análisis de la carpeta elegida (V-06.b, set D).
+    pub(super) analisis: Mutex<Option<Arc<super::analisis::EnCurso>>>,
     hilos: Mutex<Vec<JoinHandle<()>>>,
-    cerrando: Arc<AtomicBool>,
+    pub(super) cerrando: Arc<AtomicBool>,
 }
 
 impl Espacios {
     /// Pide a las lecturas en curso que paren y las espera. Lo que ya se guardó queda; el
     /// alta continúa al volver a abrir.
+    /// Apunta un hilo para esperarlo al cerrar.
+    pub(super) fn apuntar_hilo(&self, h: JoinHandle<()>) {
+        if let Ok(mut l) = self.hilos.lock() {
+            l.retain(|x| !x.is_finished());
+            l.push(h);
+        }
+    }
+
     pub(super) fn cerrar(&self) {
         self.cerrando.store(true, Ordering::SeqCst);
+        // Los análisis de Defender en curso (procesos aparte) también paran.
+        if let Ok(mut a) = self.analisis.lock() {
+            if let Some(x) = a.take() {
+                x.parar();
+            }
+        }
+        if let Ok(l) = self.lista.lock() {
+            for a in l.iter() {
+                if let Some(av) = &a.antivirus {
+                    if let Ok(av) = av.lock() {
+                        av.parar();
+                    }
+                }
+            }
+        }
         let hilos = self
             .hilos
             .lock()
@@ -317,7 +413,7 @@ fn omitidos(r: &Recorrido) -> Vec<String> {
 }
 
 impl Nucleo {
-    fn id_del_equipo(&self) -> Resultado<[u8; 32]> {
+    pub(super) fn id_del_equipo(&self) -> Resultado<[u8; 32]> {
         self.con_equipo(|e| e.identidad().map_err(texto))?
             .map(|i| i.device_id)
             .ok_or_else(|| "Primero hay que crear la identidad de este equipo.".to_string())
@@ -335,14 +431,13 @@ impl Nucleo {
                 Ok(i) => (Some(i), None),
                 Err(e) => (None, Some(e)),
             };
-            let a = Arc::new(Abierto {
-                space_id: r.space_id,
-                nombre: r.nombre.clone(),
-                raiz: r.raiz.clone(),
+            let a = Arc::new(Abierto::nuevo(
+                r.space_id,
+                r.nombre.clone(),
+                r.raiz.clone(),
                 interna,
                 no_disponible,
-                progreso: Progreso::default(),
-            });
+            ));
             let lector = a.interna.as_deref().and_then(|i| Lector::abrir(i).ok());
             let alta = lector
                 .as_ref()
@@ -356,8 +451,15 @@ impl Nucleo {
             if let Ok(mut l) = self.espacios.lista.lock() {
                 l.push(a.clone());
             }
-            if alta || preparar {
-                if let Some(eq) = equipo {
+            if let Some(eq) = equipo {
+                // Antes de nada, la vigilancia armada (TT-0.04); con el alta sin terminar, que
+                // espere a que acabe; si no, lectura completa para ver lo que cambió con la app
+                // cerrada.
+                if alta {
+                    a.progreso.leyendo.store(true, Ordering::SeqCst);
+                }
+                self.vigilar(&a, eq, !alta);
+                if alta || preparar {
                     self.lanzar(&a, eq, alta);
                 }
             }
@@ -439,6 +541,7 @@ impl Nucleo {
         if let Ok(mut c) = self.espacios.candidata.lock() {
             *c = None;
         }
+        self.parar_analisis();
     }
 
     /// V-06-E14: crea la carpeta compartida sobre la carpeta elegida y empieza a leerla.
@@ -446,6 +549,17 @@ impl Nucleo {
     /// Vuelve a comprobar la carpeta justo antes (puede haber cambiado desde que se eligió).
     /// Si algo falla después de crear la carpeta interna, la borra: no queda nada a medias.
     pub fn crear_carpeta_compartida(&self, nombre: &str) -> Resultado<InfoEspacio> {
+        self.crear_carpeta_compartida_con(nombre, &[])
+    }
+
+    /// Como [`Nucleo::crear_carpeta_compartida`], con las reglas aceptadas en el análisis
+    /// (V-06.b, set D): patrón y política.
+    pub fn crear_carpeta_compartida_con(
+        &self,
+        nombre: &str,
+        aceptadas: &[(String, String)],
+    ) -> Resultado<InfoEspacio> {
+        let reglas = super::analisis::reglas_de_vista(aceptadas)?;
         let nombre = espacio::validar_nombre(nombre)?;
         let equipo = self.id_del_equipo()?;
         let (ruta, _) = self
@@ -479,6 +593,7 @@ impl Nucleo {
             volumen_id: &vol.id,
             raiz_fs_id: atmosphere_platform::usn::id_archivo(&ruta).ok(),
             equipo: &equipo,
+            reglas: &reglas,
         })
         .map_err(|e| format!("No se ha podido crear la carpeta compartida: {e}"))?;
         let registro = EspacioRegistrado {
@@ -495,27 +610,80 @@ impl Nucleo {
                 "No se ha podido registrar la carpeta compartida: {e}"
             ));
         }
-        let a = Arc::new(Abierto {
-            space_id: creado.space_id,
+        // El antivirus que empezó en el análisis sigue y su resultado va con la carpeta.
+        let antivirus = self.terminar_analisis(&ruta);
+        let mut abierto = Abierto::nuevo(
+            creado.space_id,
             nombre,
-            raiz: ruta,
-            interna: Some(creado.carpeta_interna),
-            no_disponible: None,
-            progreso: Progreso::default(),
-        });
+            ruta,
+            Some(creado.carpeta_interna),
+            None,
+        );
+        abierto.antivirus = antivirus;
+        let a = Arc::new(abierto);
         self.espacios.lista.lock().map_err(texto)?.push(a.clone());
+        // La vigilancia, armada antes de leer la carpeta (TT-0.04); espera al alta.
+        a.progreso.leyendo.store(true, Ordering::SeqCst);
+        self.vigilar(&a, equipo, false);
         self.lanzar(&a, equipo, true);
         Ok(self.info(&a))
     }
 
+    /// Arma la vigilancia de una carpeta (vuelve cuando está armada) y deja su hilo apuntado.
+    fn vigilar(&self, a: &Arc<Abierto>, equipo: [u8; 32], leer_al_empezar: bool) {
+        let cola = match a.cola(equipo) {
+            Ok(c) => c,
+            Err(e) => {
+                a.vigilancia.apuntar_error(e);
+                return;
+            }
+        };
+        let cerrando = self.espacios.cerrando.clone();
+        let (a2, cola2, cerrando2) = (a.clone(), cola.clone(), cerrando.clone());
+        let preparar = Box::new(move || pedir_preparacion(&a2, &cola2, &cerrando2));
+        match super::vigilancia::vigilar(a.clone(), cola, cerrando, leer_al_empezar, preparar) {
+            Ok(h) => self.espacios.apuntar_hilo(h),
+            Err(e) => a
+                .vigilancia
+                .apuntar_error(format!("No se puede vigilar la carpeta: {e}")),
+        }
+    }
+
+    /// Con `true`, los cambios de origen disco se confirman con `synchronous=NORMAL`
+    /// (medida del set E; lo decide el usuario).
+    pub fn sincronia_disco_normal(&self, normal: bool) {
+        if let Ok(l) = self.espacios.lista.lock() {
+            for a in l.iter() {
+                if let Ok(c) = a.cola.lock() {
+                    if let Some(c) = c.as_ref() {
+                        c.sincronia_disco_normal(normal);
+                    }
+                }
+            }
+        }
+    }
+
     /// En un hilo: el alta, si hace falta (`alta`), y después la preparación del historial.
     /// La lectura del disco va en otro hilo y entrega lotes a la cola de escritura.
-    fn lanzar(&self, a: &Arc<Abierto>, equipo: [u8; 32], alta: bool) {
+    pub(super) fn lanzar(&self, a: &Arc<Abierto>, equipo: [u8; 32], alta: bool) {
         let Some(interna) = a.interna.clone() else {
             return;
         };
+        // Solo una preparación a la vez: si ya hay una, que dé otra vuelta al terminar
+        // (han llegado archivos nuevos, por ejemplo al quitar una regla).
+        if !alta {
+            a.progreso.repetir.store(true, Ordering::SeqCst);
+            if a.progreso
+                .preparando
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
+        } else {
+            a.progreso.leidos.store(0, Ordering::SeqCst);
+        }
         a.progreso.leyendo.store(alta, Ordering::SeqCst);
-        a.progreso.leidos.store(0, Ordering::SeqCst);
         if let Ok(mut e) = a.progreso.error.lock() {
             *e = None;
         }
@@ -530,11 +698,13 @@ impl Nucleo {
                         *x = Some(e);
                     }
                 };
-                let cola = match Cola::abrir(&interna, equipo) {
+                let _ = &interna;
+                let cola = match a.cola(equipo) {
                     Ok(c) => c,
                     Err(e) => {
-                        apuntar_error(e.to_string());
+                        apuntar_error(e);
                         a.progreso.leyendo.store(false, Ordering::SeqCst);
+                        a.progreso.preparando.store(false, Ordering::SeqCst);
                         return;
                     }
                 };
@@ -647,6 +817,11 @@ impl Nucleo {
                 .and_then(|d| d.map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))),
             preparar: info_preparar(p),
             por_preparar,
+            vigilancia: a.vigilancia.info(),
+            antivirus: a
+                .antivirus
+                .as_ref()
+                .and_then(|x| x.lock().ok().map(|x| x.vista())),
             ocupacion,
         }
     }
@@ -760,7 +935,7 @@ impl Nucleo {
         lista.iter().map(|a| self.info(a)).collect()
     }
 
-    fn abierto(&self, espacio_id: &str) -> Resultado<Arc<Abierto>> {
+    pub(super) fn abierto(&self, espacio_id: &str) -> Resultado<Arc<Abierto>> {
         let sid = id(espacio_id)?;
         self.espacios
             .lista
@@ -782,6 +957,30 @@ impl Nucleo {
         descendente: bool,
         desde: u64,
         cuantos: u64,
+    ) -> Resultado<Vista> {
+        self.listar_con(
+            espacio_id,
+            carpeta,
+            orden,
+            descendente,
+            desde,
+            cuantos,
+            false,
+        )
+    }
+
+    /// Como [`Nucleo::listar`]; con `ignorados`, también lo que excluyen las reglas
+    /// (V-01-E19, «Mostrar elementos ignorados»).
+    #[allow(clippy::too_many_arguments)]
+    pub fn listar_con(
+        &self,
+        espacio_id: &str,
+        carpeta: &str,
+        orden: &str,
+        descendente: bool,
+        desde: u64,
+        cuantos: u64,
+        ignorados: bool,
     ) -> Resultado<Vista> {
         let a = self.abierto(espacio_id)?;
         let interna = a.interna.as_deref().ok_or_else(|| {
@@ -807,13 +1006,20 @@ impl Nucleo {
                 descendente,
                 desde,
                 cuantos.clamp(1, MAX_PAGINA),
+                ignorados,
             )
             .map_err(texto)?;
-        let camino = l
+        let tramos = l
             .camino(&fid)
             .map_err(texto)?
-            .ok_or_else(|| "Esa carpeta ya no existe.".to_string())?
-            .into_iter()
+            .ok_or_else(|| "Esa carpeta ya no existe.".to_string())?;
+        // Ruta relativa de la carpeta, para saber qué regla toca a cada fila.
+        let base: Vec<&str> = tramos.iter().skip(1).map(|(_, n)| n.as_str()).collect();
+        let base = base.join("/");
+        let reglas = l.reglas().map_err(texto)?;
+        let camino = tramos
+            .iter()
+            .cloned()
             .enumerate()
             .map(|(i, (f, n))| Tramo {
                 id: if i == 0 { String::new() } else { hex(&f) },
@@ -832,14 +1038,33 @@ impl Nucleo {
             filas: p
                 .elementos
                 .into_iter()
-                .map(|e| Fila {
-                    id: hex(&e.file_id),
-                    nombre: e.nombre,
-                    carpeta: e.carpeta,
-                    tamano: e.tamano.and_then(|t| u64::try_from(t).ok()),
-                    fecha_ms: e.mtime_ns.map(|n| n.div_euclid(1_000_000)),
-                    estado: estado_fila(e.carpeta, e.estado.as_deref()),
-                    versiones: (!e.carpeta && e.versiones > 0).then_some(e.versiones),
+                .map(|e| {
+                    let ruta = if base.is_empty() {
+                        e.nombre.clone()
+                    } else {
+                        format!("{base}/{}", e.nombre)
+                    };
+                    let (pol, regla) = reglas::politica(&reglas, &ruta, e.carpeta);
+                    let sin_historial = pol == reglas::Politica::SinHistorial && !e.carpeta;
+                    let estado = if e.excluida {
+                        "Ignorado"
+                    } else if sin_historial && e.estado.as_deref() == Some("ok") {
+                        "Sin historial"
+                    } else {
+                        estado_fila(e.carpeta, e.estado.as_deref())
+                    };
+                    Fila {
+                        id: hex(&e.file_id),
+                        tamano: e.tamano.and_then(|t| u64::try_from(t).ok()),
+                        fecha_ms: e.mtime_ns.map(|n| n.div_euclid(1_000_000)),
+                        estado,
+                        versiones: (!e.carpeta && !e.excluida && !sin_historial && e.versiones > 0)
+                            .then_some(e.versiones),
+                        ignorado: e.excluida,
+                        regla: regla.map(|r| r.patron.clone()),
+                        nombre: e.nombre,
+                        carpeta: e.carpeta,
+                    }
                 })
                 .collect(),
             total: p.total,
@@ -856,7 +1081,7 @@ fn estado_fila(carpeta: bool, estado: Option<&str>) -> &'static str {
         (false, Some("indexando")) => "Preparando historial",
         (false, Some("ok")) => "Al día",
         (false, Some("en_uso")) => "En uso",
-        (false, Some("ausente")) => "No encontrado",
+        (false, Some("ausente")) => "No está en el disco",
         (false, _) => "Desconocido",
     }
 }
@@ -924,36 +1149,149 @@ fn info_preparar(p: &Progreso) -> Option<InfoPreparar> {
 /// La preparación del historial (fase B) con la cola ya abierta.
 fn preparar(a: &Arc<Abierto>, cola: &Cola, cerrando: &Arc<AtomicBool>) {
     let p = &a.progreso;
-    p.preparando.store(true, Ordering::SeqCst);
-    let inicio = Instant::now();
-    if let Ok(mut x) = p.inicio_preparar.lock() {
-        *x = Some(inicio);
-    }
-    if let Ok(mut x) = p.preparado.lock() {
-        *x = None;
-    }
-    let r = indexar::indexar(
-        cola,
-        &a.raiz,
-        indexar::Opciones::default(),
-        &p.indexado,
-        &p.pausa,
-        cerrando,
-    );
-    match r {
-        Ok(res) if !res.parado => {
-            if let Ok(mut x) = p.preparado.lock() {
-                *x = Some((res, inicio.elapsed()));
-            }
+    loop {
+        p.preparando.store(true, Ordering::SeqCst);
+        p.repetir.store(false, Ordering::SeqCst);
+        let inicio = Instant::now();
+        if let Ok(mut x) = p.inicio_preparar.lock() {
+            *x = Some(inicio);
         }
-        Ok(_) => {}
-        Err(e) => {
-            if let Ok(mut x) = p.error.lock() {
-                *x = Some(format!("No se ha podido preparar el historial: {e}"));
-            }
+        if let Ok(mut x) = p.preparado.lock() {
+            *x = None;
         }
+        let r = indexar::indexar(
+            cola,
+            &a.raiz,
+            indexar::Opciones::default(),
+            &p.indexado,
+            &p.pausa,
+            cerrando,
+        );
+        let seguir = match r {
+            Ok(res) if !res.parado => {
+                if let Ok(mut x) = p.preparado.lock() {
+                    *x = Some((res, inicio.elapsed()));
+                }
+                true
+            }
+            Ok(_) => false,
+            Err(e) => {
+                if let Ok(mut x) = p.error.lock() {
+                    *x = Some(format!("No se ha podido preparar el historial: {e}"));
+                }
+                false
+            }
+        };
+        if seguir && p.repetir.load(Ordering::SeqCst) {
+            continue;
+        }
+        p.preparando.store(false, Ordering::SeqCst);
+        // Llegó trabajo justo al terminar y nadie más lo ha cogido: otra vuelta.
+        if seguir
+            && p.repetir.load(Ordering::SeqCst)
+            && p.preparando
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            continue;
+        }
+        return;
     }
-    p.preparando.store(false, Ordering::SeqCst);
+}
+
+impl Nucleo {
+    /// Lee lo que vuelve al quitar una regla y no estaba en el catálogo (se ignoró al crear)
+    /// y lo añade; después prepara su historial. En segundo plano, como el alta.
+    pub(super) fn incorporar(
+        &self,
+        a: &Arc<Abierto>,
+        cola: Arc<Cola>,
+        carpetas_por_leer: Vec<String>,
+        reglas: Vec<reglas::Regla>,
+        _equipo: [u8; 32],
+    ) -> Resultado<()> {
+        a.progreso.leidos.store(0, Ordering::SeqCst);
+        a.progreso.leyendo.store(true, Ordering::SeqCst);
+        let a = a.clone();
+        let cerrando = self.espacios.cerrando.clone();
+        let hilo = std::thread::Builder::new()
+            .name("atm-incorporar".into())
+            .spawn(move || {
+                for desde in carpetas_por_leer {
+                    if cerrando.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let (tx, rx) = mpsc::sync_channel::<Lote>(4);
+                    let raiz = a.raiz.clone();
+                    let reglas = reglas.clone();
+                    let a2 = a.clone();
+                    let cerrando2 = cerrando.clone();
+                    let desde2 = desde.clone();
+                    let lector = std::thread::spawn(move || {
+                        let ignorar = |ruta: &str, carpeta: bool| {
+                            reglas::politica(&reglas, ruta, carpeta).0 == reglas::Politica::Excluir
+                        };
+                        let r =
+                            carpetas::recorrer_con(&raiz, &desde2, POR_LOTE, &ignorar, &mut |l| {
+                                if cerrando2.load(Ordering::SeqCst) {
+                                    return false;
+                                }
+                                a2.progreso
+                                    .leidos
+                                    .fetch_add(l.len() as u64, Ordering::SeqCst);
+                                tx.send(Ok(l)).is_ok()
+                            });
+                        if let Err(e) = &r {
+                            let _ = tx.send(Err(format!("No se puede leer {desde2}: {e}")));
+                        }
+                    });
+                    let r = cola.incorporar(&desde, rx);
+                    let _ = lector.join();
+                    if let Err(e) = r {
+                        if let Ok(mut x) = a.progreso.error.lock() {
+                            *x = Some(e);
+                        }
+                    }
+                }
+                a.progreso.leyendo.store(false, Ordering::SeqCst);
+                if cerrando.load(Ordering::SeqCst) {
+                    return;
+                }
+                a.progreso.repetir.store(true, Ordering::SeqCst);
+                if a.progreso
+                    .preparando
+                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    preparar(&a, &cola, &cerrando);
+                }
+            })
+            .map_err(texto)?;
+        self.espacios.apuntar_hilo(hilo);
+        Ok(())
+    }
+}
+
+/// Pide la preparación del historial de lo que acaba de entrar: si ya hay una en marcha, que
+/// dé otra vuelta; si no, se lanza en otro hilo (que devuelve).
+fn pedir_preparacion(
+    a: &Arc<Abierto>,
+    cola: &Arc<Cola>,
+    cerrando: &Arc<AtomicBool>,
+) -> Option<JoinHandle<()>> {
+    a.progreso.repetir.store(true, Ordering::SeqCst);
+    if a.progreso
+        .preparando
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return None;
+    }
+    let (a, cola, cerrando) = (a.clone(), cola.clone(), cerrando.clone());
+    std::thread::Builder::new()
+        .name("atm-preparar".into())
+        .spawn(move || preparar(&a, &cola, &cerrando))
+        .ok()
 }
 
 /// Dónde está la carpeta interna de un espacio registrado, o por qué no se encuentra.
@@ -985,10 +1323,20 @@ fn leer_y_guardar(
     let raiz = a.raiz.clone();
     let a2 = a.clone();
     let cerrando2 = cerrando.clone();
+    let reglas = a
+        .interna
+        .as_deref()
+        .and_then(|i| Lector::abrir(i).ok())
+        .and_then(|l| l.reglas().ok())
+        .unwrap_or_default();
     let lector = std::thread::Builder::new()
         .name("atm-recorrido".into())
         .spawn(move || {
-            let r = carpetas::recorrer(&raiz, POR_LOTE, &mut |lote| {
+            let ignorar = |ruta: &str, carpeta: bool| {
+                atmosphere_core::reglas::politica(&reglas, ruta, carpeta).0
+                    == atmosphere_core::reglas::Politica::Excluir
+            };
+            let r = carpetas::recorrer_con(&raiz, "", POR_LOTE, &ignorar, &mut |lote| {
                 if cerrando2.load(Ordering::SeqCst) {
                     return false;
                 }
