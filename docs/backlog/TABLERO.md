@@ -5,14 +5,14 @@ Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.
 
 ## Avance global: 28 %
 
-`███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 66 de 236 puntos · 35 de 125 historias
+`███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 66 de 239 puntos · 35 de 126 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 54 | 22 | 40/97 | `████████░░░░░░░░░░░░` 41 % |
+| 1 · Motor local (Windows) | 55 | 22 | 40/100 | `████████░░░░░░░░░░░░` 40 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -25,7 +25,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
-| E1.1 Esqueleto de la app | 10 | 4 | `████░░░░░░` 39 % |
+| E1.1 Esqueleto de la app | 11 | 4 | `███░░░░░░░` 33 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 7 | `████████░░` 78 % |
 | E1.3 Versiones | 10 | 10 | `██████████` 100 % |
 | E1.4 Organizar | 5 | 1 | `█░░░░░░░░░` 12 % |
@@ -71,6 +71,7 @@ Ninguna.
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | M | E1.1 Esqueleto de la app |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | S | E1.2 Crear y explorar una carpeta compartida |
+| [HU-1.55](historias/F1/HU-1.55.md) | Refactorización visual de la app, con modo oscuro y guía de estilo | L | E1.1 Esqueleto de la app |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
@@ -151,6 +152,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 52. [ ] [HU-1.52](historias/F1/HU-1.52.md) Ayuda dentro de la app (S)
 53. [ ] [HU-1.53](historias/F1/HU-1.53.md) Abrir archivos desde la app (S)
 54. [x] [HU-1.54](historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M)
+55. [ ] [HU-1.55](historias/F1/HU-1.55.md) Refactorización visual de la app, con modo oscuro y guía de estilo (L)
 
 **Fase 2 · Identidad y enlace**
 
@@ -280,6 +282,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | 1 | S | Pendiente | HU-1.46 |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | 1 | S | Pendiente | HU-1.12 |
 | [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | 1 | M | Hecha | HU-1.03 |
+| [HU-1.55](historias/F1/HU-1.55.md) | Refactorización visual de la app, con modo oscuro y guía de estilo | 1 | L | Pendiente | HU-1.03, HU-1.20, HU-1.21 |
 | [HU-2.01](historias/F2/HU-2.01.md) | La app en macOS: crear una carpeta compartida y versionar | 2 | L | Pendiente | HU-1.44 |
 | [HU-2.02](historias/F2/HU-2.02.md) | La app en macOS: organizar, borrar y proteger | 2 | L | Pendiente | HU-2.01 |
 | [HU-2.03](historias/F2/HU-2.03.md) | Marcar la red de casa | 2 | S | Pendiente | HU-2.01 |

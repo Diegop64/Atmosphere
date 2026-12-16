@@ -127,7 +127,7 @@ La fase 1 empieza por la ventana vacía (HU-1.01) para que **desde la primera hi
 | Épica | Fase | Objetivo | Historias |
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 0 | Repositorio, pruebas de concepto y especificación antes de programar funcionalidad. | 13 |
-| E1.1 Esqueleto de la app | 1 | La ventana existe y se puede probar todo lo demás sobre ella. | 9 |
+| E1.1 Esqueleto de la app | 1 | La ventana existe y se puede probar todo lo demás sobre ella. | 10 |
 | E1.2 Crear y explorar una carpeta compartida | 1 | Compartir una carpeta del equipo y ver su contenido. | 10 |
 | E1.3 Versiones | 1 | Cada cambio de un archivo queda guardado y se puede consultar y recuperar. | 10 |
 | E1.4 Organizar | 1 | Renombrar, mover y crear carpetas sin perder el historial. | 5 |

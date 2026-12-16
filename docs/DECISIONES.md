@@ -1267,6 +1267,22 @@ Además, decidido al hacerlo:
 
 **Revisar si** la lectura completa al abrir resulta pesada en carpetas muy grandes con el diario disponible (podría bajar de prioridad o espaciarse), o si se quiere poder cambiar la longitud de la ventana de «Ahorrar espacio» desde la ventana.
 
+
+### D-82 — Set H2: refactorización visual de la app · Decidido (2026-12-16)
+
+**Problema.** La ventana ha crecido set a set con un estilo sobrio y sin una guía común. El usuario pidió un set de refactorización visual general hecho con una skill especializada en diseño de interfaces. Había que decidir dónde va, hasta dónde llega y qué incluye.
+
+**Opciones y elegido.** El usuario eligió (2026-12-16):
+
+1. **Va ahora, como set H2**, entre el H y el I: deja una guía de estilo y las pantallas de los sets I a U nacen con el estilo nuevo (la alternativa era al final de la fase, rehaciendo todo de una vez).
+2. **Estilo y distribución:** colores, tipografía, espaciados, componentes, iconos y retoques de distribución dentro de cada pantalla. Los flujos, los textos y lo que hace cada pantalla (INTERFAZ.md) no cambian.
+3. **Primero 2 o 3 propuestas visuales** en maquetas, para que el usuario elija una o las mezcle; después se programa.
+4. **Incluye modo oscuro** (según el ajuste de Windows), **guía de estilo escrita** (`docs/GUIA-ESTILO.md`, que siguen los sets siguientes) y **accesibilidad revisada** (contraste AA comprobado automáticamente, foco visible, zonas de clic mínimas). Iconos propios, no por ahora.
+
+**Lo que cuesta.** Un set más en la fase 1 (HU-1.55, 3 puntos). La batería del set comprueba la hoja de estilo y la accesibilidad, no el aspecto: eso lo revisa el usuario y, en el entorno de Claude, capturas de cada pantalla.
+
+**Revisar si** algún retoque de distribución resulta tocar el comportamiento de una pantalla: entonces se anota en su ficha de INTERFAZ.md y se avisa.
+
 ---
 
 ## Índice de decisiones
@@ -1354,3 +1370,4 @@ Además, decidido al hacerlo:
 | D-79 | Historial y diferencias: documentos enteros, `similar` y cuántas versiones se conservan | Decidido (set F de la fase 1) | 12 |
 | D-80 | Restaurar en dos pasos y ráfagas de guardados | Decidido (usuario, set G de la fase 1; revisa D-36) | 12 |
 | D-81 | Cambios hechos fuera de la app: «Ahorrar espacio», archivos grandes y el diario USN | Decidido (usuario, set H de la fase 1) | 12 |
+| D-82 | Set H2: refactorización visual de la app | Decidido (usuario, 2026-12-16) | 12 |

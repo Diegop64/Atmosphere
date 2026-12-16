@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Fase** | 1 · Motor local |
-| **Historias** | 54 (HU-1.01 a HU-1.54), 97 puntos, en 22 sets |
+| **Historias** | 55 (HU-1.01 a HU-1.55), 100 puntos, en 23 sets |
 | **Resultado** | Una aplicación de Windows que versiona carpetas del propio equipo. Es el motor del anfitrión completo, sin red. |
 | **Corresponde a** | [ARQUITECTURA.md](../../ARQUITECTURA.md) v0.11 · [FASES-DESARROLLO.md](../../FASES-DESARROLLO.md), fase 1 · [backlog](../README.md) |
 | **Escrito** | 2026-11-28, al cerrar la fase 0 (set I, TT-0.13) |
@@ -51,10 +51,10 @@ Valen las reglas de la fase 0 (`FASE-0.md`, apartado 3): un set por sesión, lo 
 
 ## 4. Los sets
 
-Van en orden: cada set solo depende de historias de sets anteriores o del mismo (comprobado con las dependencias del backlog). L (coherencia y cierres inesperados) va justo después de la papelera porque su herramienta es la que verifica las historias de robustez que vienen después.
+Van en orden: cada set solo depende de historias de sets anteriores o del mismo (comprobado con las dependencias del backlog). H2 (refactorización visual, añadido el 2026-12-16, `D-82`) va antes del I para que las pantallas de los sets siguientes nazcan con el estilo nuevo. L (coherencia y cierres inesperados) va justo después de la papelera porque su herramienta es la que verifica las historias de robustez que vienen después.
 
 ```
-A → A2 → B → C → D → E → F → G → H → I → J → K → L → M → N → O → P → Q → R → S → T → U
+A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → L → M → N → O → P → Q → R → S → T → U
 ```
 
 
@@ -270,6 +270,28 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. Un programa que guarda cada 10 s durante una hora deja como mucho 6 versiones; un texto sobrescrito con la app cerrada conserva su versión anterior.
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
+4. `python scripts\comprobar_referencias.py` sin fallos.
+
+---
+
+### Set H2 — Refactorización visual de la app
+
+| | |
+|---|---|
+| **Estado** | pendiente |
+| **Historias** | [HU-1.55](../historias/F1/HU-1.55.md) Refactorización visual de la app, con modo oscuro y guía de estilo (L) — 3 puntos |
+| **Necesita de vosotros** | Elegir entre 2 o 3 propuestas visuales antes de programar y revisar la app en el PC, en claro y en oscuro |
+| **Cargar** | La historia · `D-82` · `arquitectura\` sección 9.8 (política de contenido) · `INTERFAZ.md`, apartados 1 a 3 y las fichas de las pantallas hechas (V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13) · `app\ui\` |
+
+**Texto de arranque:**
+
+> Set H2 de la fase 1. Lee `claude/estado-del-proyecto.md` y la historia `HU-1.55.md`; carga solo lo que dice la fila "Cargar" de este set en `docs\backlog\planes\FASE-1.md`. Repositorio en F:\Atmosphere; no ejecutes git. Usa la skill de diseño de interfaces (`frontend-design`). Antes de nada, dame el plan y cómo se verificará cada parte. Primero 2 o 3 propuestas visuales (ventana principal y un diálogo, en claro y en oscuro) para que elija; después, aplicar la elegida a todas las pantallas hechas hasta el set H, con modo oscuro según Windows, la guía de estilo en `docs\GUIA-ESTILO.md` y la accesibilidad revisada (`D-82`). Cambian el estilo y la distribución dentro de cada pantalla; no cambian los flujos, los textos ni lo que hace cada una.
+
+**Cómo verificarlo:**
+
+1. El usuario elige la propuesta antes de programar, y revisa en el PC cada casilla de "Cómo se comprueba en la app" de `HU-1.55`, en claro y en oscuro.
+2. La batería `app\tests\fase1_set_h2.rs` (`D-74`): fichas de color de la guía, los dos modos completos, contraste AA calculado aparte, foco visible y sin estilos en línea. En el entorno de Claude, además, capturas de cada pantalla en los dos modos.
+3. `.\pruebas -Completas 1` en verde (ninguna funcionalidad cambia).
 4. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
