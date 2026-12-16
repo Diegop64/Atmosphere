@@ -17,9 +17,10 @@ pub mod navegacion;
 
 use atmosphere_core::equipo::Ventana;
 use nucleo::{
-    Ajustes, AnalisisVista, AntivirusVista, Aviso, CambioVista, Candidatura, ComparacionVista,
-    DetalleVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
-    PreviaVista, ReglasVista, RestauracionVista, Resultado, Vista,
+    Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes, CambioVista,
+    Candidatura, ComparacionVista, DetalleVista, GrandeVista, HistorialVista, InfoEspacio,
+    InfoIdentidad, InfoVolumen, Inicio, Nucleo, PreviaVista, ReglasVista, RestauracionVista,
+    Resultado, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -375,6 +376,52 @@ async fn cancelar_restauracion(app: AppHandle, espacio: String, id: String) -> R
     en_segundo_plano(app, move |n| n.cancelar_restauracion(&espacio, &id)).await?
 }
 
+/// V-07-E11 y E12: «Ahorrar espacio» y el umbral de archivo grande (set H).
+#[tauri::command]
+async fn ajustes_carpeta(app: AppHandle, espacio: String) -> Resultado<AjustesVista> {
+    en_segundo_plano(app, move |n| n.ajustes_carpeta(&espacio)).await?
+}
+
+/// Cambia «Ahorrar espacio» o el umbral de archivo grande (en MB).
+#[tauri::command]
+async fn cambiar_ajustes_carpeta(
+    app: AppHandle,
+    espacio: String,
+    ahorrar_espacio: Option<bool>,
+    umbral_mb: Option<u64>,
+    avisar_grandes: Option<bool>,
+) -> Resultado<AjustesVista> {
+    en_segundo_plano(app, move |n| {
+        n.cambiar_ajustes_carpeta(
+            &espacio,
+            CambioAjustes {
+                ahorrar_espacio,
+                ventana_s: None,
+                umbral_mb,
+                avisar_grandes,
+            },
+        )
+    })
+    .await?
+}
+
+/// A-02 «Ver los archivos grandes».
+#[tauri::command]
+async fn grandes(app: AppHandle, espacio: String) -> Resultado<Vec<GrandeVista>> {
+    en_segundo_plano(app, move |n| n.grandes(&espacio)).await?
+}
+
+/// A-02 «Entendido» (y «No volver a avisar»).
+#[tauri::command]
+async fn grandes_vistos(
+    app: AppHandle,
+    espacio: String,
+    ids: Vec<String>,
+    no_volver: bool,
+) -> Resultado<()> {
+    en_segundo_plano(app, move |n| n.grandes_vistos(&espacio, &ids, no_volver)).await?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -492,6 +539,10 @@ pub fn run() {
             guardar_version,
             restaurar,
             cancelar_restauracion,
+            ajustes_carpeta,
+            cambiar_ajustes_carpeta,
+            grandes,
+            grandes_vistos,
             salir
         ])
         .run(tauri::generate_context!())

@@ -547,3 +547,10 @@ button.flecha:hover { background: var(--borde-suave); color: var(--texto, #1f243
 .fila-datos.distinta span:not(.tenue) { font-weight: 600; }
 .comparacion { padding-bottom: 8px; }
 .his-nota.aviso { background: var(--aviso-fondo); border-color: var(--aviso-borde); color: var(--aviso); }
+
+/* Versiones y protección (V-07-E11, E12) y A-02 (set H) */
+.ajustes-contenido h3 { font-size: 1em; margin: 18px 0 6px; }
+.fila-umbral { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.fila-umbral input.numero { width: 7em; }
+.lista-grandes { margin: 6px 0 0 18px; padding: 0; max-height: 14em; overflow: auto; }
+.lista-grandes li { margin: 2px 0; overflow-wrap: anywhere; }

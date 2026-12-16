@@ -19,7 +19,9 @@ use atmosphere_platform::volumen::{self, Cifrado, EstadoVolumen};
 use serde::Serialize;
 
 mod analisis;
+mod arranque;
 mod espacios;
+mod grandes;
 mod historial;
 mod restaurar;
 mod ritmo;
@@ -32,12 +34,13 @@ pub use espacios::{
     Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo, Vista,
     MAX_PAGINA, POR_LOTE,
 };
+pub use grandes::{AjustesVista, CambioAjustes, GrandeVista};
 pub use historial::{
     nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
 pub use restaurar::{PendienteVista, RestauracionVista};
-pub use vigilancia::InfoVigilancia;
+pub use vigilancia::{InfoArranque, InfoVigilancia};
 
 /// Resultado de una operación, con el error como texto para mostrarlo.
 pub type Resultado<T> = Result<T, String>;

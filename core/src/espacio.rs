@@ -406,6 +406,36 @@ pub struct Resumen {
     pub alta_terminada: bool,
 }
 
+/// Ajustes de la carpeta (V-07; set H de la fase 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ajustes {
+    /// «Ahorrar espacio» (`D-80`): una versión por ventana para lo cambiado fuera de la app.
+    pub ahorrar_espacio: bool,
+    /// Segundos de la ventana de «Ahorrar espacio» (600).
+    pub ventana_s: u32,
+    /// Umbral de archivo grande en bytes (50 MB): por encima, sin copia previa.
+    pub umbral_grande: u64,
+    /// Avisar de los archivos grandes (A-02); `false`, «No volver a avisar».
+    pub avisar_grandes: bool,
+    /// Guardados por minuto que empiezan una ráfaga (5; 0 = nunca agrupar).
+    pub rafaga: u32,
+}
+
+/// Un archivo por encima del umbral de archivo grande (HU-1.20).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grande {
+    /// Identificador.
+    pub file_id: [u8; 16],
+    /// Ruta relativa con `/`.
+    pub ruta: String,
+    /// Tamaño de su versión actual.
+    pub tamano: u64,
+    /// `texto` o `binario`.
+    pub categoria: String,
+    /// Si ya se avisó de él.
+    pub avisado: bool,
+}
+
 /// Datos fijos del espacio (fila `space`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Datos {
@@ -826,6 +856,188 @@ impl Lector {
             .query_row("SELECT burst_threshold FROM space", [], |f| f.get(0))
             .ok();
         Ok(n.and_then(|x| u32::try_from(x).ok()).unwrap_or(5))
+    }
+
+    /// Los ajustes de la carpeta que se cambian en V-07 (set H). En una base anterior a la
+    /// migración 6, «Ahorrar espacio» apagado y los avisos encendidos.
+    pub fn ajustes(&self) -> Result<Ajustes, ErrorEspacio> {
+        let (umbral, ventana): (i64, i64) = self.conn.query_row(
+            "SELECT large_file_threshold, autosave_window_s FROM space",
+            [],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )?;
+        let (ahorro, avisar): (i64, i64) = self
+            .conn
+            .query_row("SELECT autosave, large_notices FROM space", [], |f| {
+                Ok((f.get(0)?, f.get(1)?))
+            })
+            .unwrap_or((0, 1));
+        Ok(Ajustes {
+            ahorrar_espacio: ahorro != 0,
+            ventana_s: u32::try_from(ventana).unwrap_or(600),
+            umbral_grande: u64::try_from(umbral).unwrap_or(0),
+            avisar_grandes: avisar != 0,
+            rafaga: self.rafaga()?,
+        })
+    }
+
+    /// Los archivos de texto o documentos por encima del umbral de archivo grande, ya
+    /// preparados, con historial y sin ignorar (HU-1.20, A-02), con su ruta y si ya se avisó
+    /// de ellos. Ordenados por ruta.
+    pub fn grandes(&self) -> Result<Vec<Grande>, ErrorEspacio> {
+        let umbral = self.ajustes()?.umbral_grande;
+        let avisados = self
+            .conn
+            .prepare("SELECT 1 FROM large_notified LIMIT 0")
+            .is_ok();
+        let sql = format!(
+            "SELECT e.file_id, v.size, v.category, {}
+               FROM entries e
+               JOIN versions v ON v.version_id = e.current_version_id
+               JOIN disk_state d ON d.file_id = e.file_id
+              WHERE e.deleted = 0 AND e.excluded = 0 AND e.kind = 'archivo'
+                AND v.category IN ('texto', 'binario') AND v.size > ?1
+                AND d.status <> 'indexando'",
+            if avisados {
+                "EXISTS (SELECT 1 FROM large_notified n WHERE n.file_id = e.file_id)"
+            } else {
+                "0"
+            }
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let filas = st
+            .query_map(params![i64::try_from(umbral).unwrap_or(i64::MAX)], |f| {
+                Ok((
+                    id16(f.get(0)?)?,
+                    f.get::<_, i64>(1)?,
+                    f.get::<_, String>(2)?,
+                    f.get::<_, bool>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if filas.is_empty() {
+            return Ok(Vec::new());
+        }
+        let reglas = self.reglas()?;
+        let mut v = Vec::new();
+        for (file_id, tam, categoria, avisado) in filas {
+            let Some(ruta) = self.ruta_de(&file_id)? else {
+                continue;
+            };
+            if crate::reglas::politica(&reglas, &ruta, false).0
+                != crate::reglas::Politica::Versionar
+            {
+                continue;
+            }
+            v.push(Grande {
+                file_id,
+                ruta,
+                tamano: u64::try_from(tam).unwrap_or(0),
+                categoria,
+                avisado,
+            });
+        }
+        v.sort_by(|a, b| a.ruta.cmp(&b.ruta));
+        Ok(v)
+    }
+
+    /// La ruta relativa (con `/`) de una entrada activa; `""` para la raíz.
+    pub fn ruta_de(&self, file_id: &[u8; 16]) -> Result<Option<String>, ErrorEspacio> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT parent_id, name FROM entries WHERE file_id = ?1 AND deleted = 0",
+        )?;
+        let mut partes = Vec::new();
+        let mut actual = *file_id;
+        for _ in 0..4096 {
+            let fila: Option<(Option<Vec<u8>>, String)> = st
+                .query_row(params![&actual[..]], |f| Ok((f.get(0)?, f.get(1)?)))
+                .optional()?;
+            match fila {
+                None => return Ok(None),
+                Some((None, _)) => {
+                    partes.reverse();
+                    return Ok(Some(partes.join("/")));
+                }
+                Some((Some(p), nombre)) => {
+                    partes.push(nombre);
+                    actual = id16(p)?;
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Las entradas activas con su identificador del sistema de archivos (`fs_id`: la
+    /// referencia NTFS, el inodo), su ruta y si son carpeta; la raíz, con ruta `""`. Para
+    /// leer el diario USN (HU-1.21).
+    pub fn identificadores(&self) -> Result<Vec<(u64, String, bool)>, ErrorEspacio> {
+        let fs = |v: Option<Vec<u8>>| {
+            v.and_then(|b| <[u8; 8]>::try_from(b).ok())
+                .map(u64::from_be_bytes)
+        };
+        let (raiz, raiz_fs): ([u8; 16], Option<Vec<u8>>) = self.conn.query_row(
+            "SELECT root_file_id, root_folder_fs_id FROM space",
+            [],
+            |f| Ok((id16(f.get(0)?)?, f.get(1)?)),
+        )?;
+        let mut st = self.conn.prepare(
+            "SELECT e.file_id, e.parent_id, e.name, e.kind = 'carpeta', d.fs_id
+               FROM entries e LEFT JOIN disk_state d ON d.file_id = e.file_id
+              WHERE e.deleted = 0 AND e.parent_id IS NOT NULL",
+        )?;
+        let filas = st
+            .query_map([], |r| {
+                Ok((
+                    id16(r.get(0)?)?,
+                    id16(r.get(1)?)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
+                    r.get::<_, Option<Vec<u8>>>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let por_id: std::collections::HashMap<[u8; 16], ([u8; 16], &str)> =
+            filas.iter().map(|f| (f.0, (f.1, f.2.as_str()))).collect();
+        let mut v: Vec<(u64, String, bool)> = fs(raiz_fs)
+            .map(|f| (f, String::new(), true))
+            .into_iter()
+            .collect();
+        for f in &filas {
+            let Some(id) = fs(f.4.clone()) else {
+                continue;
+            };
+            let mut partes = vec![f.2.as_str()];
+            let mut actual = f.1;
+            let mut completa = true;
+            while actual != raiz {
+                let Some((padre, nombre)) = por_id.get(&actual) else {
+                    completa = false;
+                    break;
+                };
+                partes.push(nombre);
+                actual = *padre;
+            }
+            if completa {
+                partes.reverse();
+                v.push((id, partes.join("/"), f.3));
+            }
+        }
+        Ok(v)
+    }
+
+    /// La marca del diario USN (identificador del diario, USN hasta el que todo está
+    /// recogido), si hay (HU-1.21).
+    pub fn marca_usn(&self) -> Result<Option<(u64, i64)>, ErrorEspacio> {
+        let m: Option<(Option<i64>, Option<i64>)> = self
+            .conn
+            .query_row("SELECT usn_journal_id, usn_next FROM space", [], |f| {
+                Ok((f.get(0)?, f.get(1)?))
+            })
+            .ok();
+        Ok(match m {
+            Some((Some(d), Some(u))) => Some((u64::from_ne_bytes(d.to_ne_bytes()), u)),
+            _ => None,
+        })
     }
 
     /// El archivo o carpeta de una ruta relativa (con `/`), si está en la lista.

@@ -96,6 +96,15 @@ pub struct InfoEspacio {
     pub restauraciones: Vec<super::restaurar::PendienteVista>,
     /// Restauraciones pendientes que se han completado solas en esta sesión.
     pub restauradas: u64,
+    /// Archivos grandes de los que aún no se ha avisado (A-02; set H, HU-1.20). Vacía
+    /// mientras se lee la carpeta o se prepara su historial.
+    pub grandes: Vec<super::grandes::GrandeVista>,
+    /// Umbral de archivo grande, en MB (V-07-E11).
+    pub umbral_grande_mb: u64,
+    /// «Ahorrar espacio» encendido (`D-80`) y los minutos de su ventana.
+    pub ahorrar_espacio: bool,
+    /// Minutos de la ventana de «Ahorrar espacio».
+    pub ventana_ahorro_min: u32,
 }
 
 /// El avance de la preparación del historial (V-12-E03).
@@ -787,6 +796,16 @@ impl Nucleo {
             .as_ref()
             .map(super::restaurar::pendientes_vista)
             .unwrap_or_default();
+        let ajustes = lector.as_ref().and_then(|l| l.ajustes().ok());
+        let umbral_grande_mb = ajustes.map_or(50, |a| a.umbral_grande.div_ceil(1024 * 1024));
+        let grandes = if leyendo || preparando {
+            Vec::new()
+        } else {
+            lector
+                .as_ref()
+                .map(super::grandes::por_avisar)
+                .unwrap_or_default()
+        };
         let ocupacion = lector
             .as_ref()
             .and_then(|l| l.ocupacion().ok())
@@ -839,6 +858,10 @@ impl Nucleo {
             por_preparar,
             vigilancia: a.vigilancia.info(),
             restauraciones,
+            grandes,
+            umbral_grande_mb,
+            ahorrar_espacio: ajustes.is_some_and(|a| a.ahorrar_espacio),
+            ventana_ahorro_min: ajustes.map_or(10, |a| a.ventana_s.div_ceil(60)),
             restauradas: a.restauradas.load(Ordering::SeqCst),
             antivirus: a
                 .antivirus

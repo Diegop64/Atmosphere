@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 26 %** · `████████░░░░░░░░░░░░░░░░░░░░░░` · 61 de 236 puntos · 32 de 125 historias · actualizado el 2026-12-16
+**Avance global: 28 %** · `████████░░░░░░░░░░░░░░░░░░░░░░` · 66 de 236 puntos · 35 de 125 historias · actualizado el 2026-12-16
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>36 %"]:::curso
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>41 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -32,7 +32,7 @@ flowchart LR
         S1E["✅ E · Versionar lo que cambia en disco"]:::hecho
         S1F["✅ F · Historial y diferencias"]:::hecho
         S1G["✅ G · Restaurar y lo que ocupa el historial"]:::hecho
-        S1H["⏳ H · Cambios hechos fuera de la app"]:::pend
+        S1H["✅ H · Cambios hechos fuera de la app"]:::hecho
         S1I["⏳ I · Registro de actividad"]:::pend
         S1J["⏳ J · Renombrar y mover"]:::pend
         S1K["⏳ K · Papelera"]:::pend
@@ -56,7 +56,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | 🔄 en curso | `█████░░░░░░░░░░` 36 % | 19 / 54 |
+| **1** · Motor local (Windows) | 🔄 en curso | `██████░░░░░░░░░` 41 % | 22 / 54 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -76,7 +76,7 @@ flowchart LR
 | **E** · Versionar lo que cambia en disco | ✅ hecho |  | — |
 | **F** · Historial y diferencias | ✅ hecho |  | — |
 | **G** · Restaurar y lo que ocupa el historial | ✅ hecho |  | — |
-| **H** · Cambios hechos fuera de la app | ⏳ pendiente |  | Un programa que guarde cada pocos segundos (o el generador de las baterías) |
+| **H** · Cambios hechos fuera de la app | ✅ hecho |  | — |
 | **I** · Registro de actividad | ⏳ pendiente |  | Nada |
 | **J** · Renombrar y mover | ⏳ pendiente |  | Nada |
 | **K** · Papelera | ⏳ pendiente |  | Nada |

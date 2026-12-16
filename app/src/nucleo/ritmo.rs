@@ -16,6 +16,10 @@
 //! - Una ruta que no se pudo leer (cambiaba o la tenía otro programa) se reintenta cada vez
 //!   más espaciado (2, 4, 8, 16 y 30 s), sin rendirse; si la tenía otro programa, pasa a «en
 //!   uso» (HU-1.25).
+//! - **«Ahorrar espacio» (`D-80`, HU-1.19, set H):** encendido, el primer cambio abre una
+//!   ventana (10 minutos) y la versión se guarda al cerrarse, con lo último: como mucho una
+//!   por ventana. Manda sobre las ráfagas. Si al cerrarse la ventana el archivo se sigue
+//!   escribiendo, se espera a que se quede quieto, como mucho un minuto más.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -63,6 +67,10 @@ struct Seguimiento {
     por_ritmo: bool,
     sin_parar: bool,
     en_uso: bool,
+    /// «Ahorrar espacio»: cuándo se cierra la ventana abierta.
+    ventana: Option<Instant>,
+    /// La mirada en curso es la de cierre de una ventana de «Ahorrar espacio».
+    por_ahorro: bool,
     /// Lo último que pasó (para olvidarla).
     tocado: Instant,
 }
@@ -82,6 +90,8 @@ impl Seguimiento {
             por_ritmo: false,
             sin_parar: false,
             en_uso: false,
+            ventana: None,
+            por_ahorro: false,
             tocado: t,
         }
     }
@@ -139,6 +149,8 @@ impl Ritmo {
         self.aviso(ruta, t.checked_sub(VENTANA).unwrap_or(t));
         if let Some(s) = self.rutas.get_mut(ruta) {
             s.tocado = t;
+            // Se vio ahora: desde aquí cuentan el minuto y la ventana de «Ahorrar espacio».
+            s.primero = t;
         }
     }
 
@@ -148,11 +160,13 @@ impl Ritmo {
     }
 
     /// Las rutas que hay que mirar ya. `umbral(ruta)` es el de las ráfagas (0: nunca
-    /// agrupar); `escribiendo(ruta)` dice si su fecha en el disco es de hace menos de 2 s.
+    /// agrupar); `ahorro(ruta)`, la ventana de «Ahorrar espacio» si está encendido para esa
+    /// ruta; `escribiendo(ruta)` dice si su fecha en el disco es de hace menos de 2 s.
     pub fn listas(
         &mut self,
         t: Instant,
         umbral: &dyn Fn(&str) -> u32,
+        ahorro: &dyn Fn(&str) -> Option<Duration>,
         escribiendo: &dyn Fn(&str) -> bool,
     ) -> Vec<String> {
         let mut v = Vec::new();
@@ -173,6 +187,23 @@ impl Ritmo {
             if s.no_antes.is_some_and(|n| t < n) {
                 continue;
             }
+            if let Some(w) = ahorro(ruta) {
+                // «Ahorrar espacio»: la ventana se abre con el primer cambio.
+                let fin = *s.ventana.get_or_insert(s.primero + w);
+                if t < fin || (!quieta && t < fin + MINUTO) {
+                    continue;
+                }
+                if !quieta {
+                    // Al cerrarse la ventana seguía escribiéndose: lo último que haya.
+                    s.modo_desde.get_or_insert(s.primero);
+                }
+                s.por_ritmo = true;
+                s.por_ahorro = true;
+                v.push(ruta.clone());
+                continue;
+            }
+            s.ventana = None;
+            s.por_ahorro = false;
             let continua = !quieta && t.saturating_duration_since(s.primero) >= MINUTO;
             if !quieta && !continua {
                 continue;
@@ -216,8 +247,20 @@ impl Ritmo {
                 s.no_antes = None;
                 s.intentos = 0;
                 // Si llegó otro aviso mientras se miraba, sigue pendiente.
-                s.pendiente = s.por_ritmo && s.ultimo > t.checked_sub(VENTANA).unwrap_or(t);
-                if s.por_ritmo {
+                let reciente = s.ultimo > t.checked_sub(VENTANA).unwrap_or(t);
+                s.pendiente = s.por_ritmo && reciente;
+                if s.por_ahorro {
+                    // Se cerró la ventana; si sigue cambiando, abre otra desde ahora.
+                    s.ventana = None;
+                    s.por_ahorro = false;
+                    s.primero = t;
+                    if !reciente {
+                        s.modo_desde = None;
+                        s.sin_parar = false;
+                    } else if s.sin_parar {
+                        self.marcas.push((ruta.to_string(), "cambia_sin_parar"));
+                    }
+                } else if s.por_ritmo {
                     // Sigue la ráfaga o los cambios: el escritor ha puesto el estado a «ok»;
                     // si ya era «cambia sin parar», se vuelve a poner.
                     if s.sin_parar {
@@ -284,13 +327,115 @@ mod tests {
         5
     }
 
+    fn sin(_: &str) -> Option<Duration> {
+        None
+    }
+
+    /// Un programa que guarda cada `cada` durante `dura`, con la carpeta mirada cada segundo
+    /// como hace la vigilancia: los segundos en que se guardó cada versión y, para cada una,
+    /// el segundo del último guardado que recogió.
+    fn guardando(
+        cada: u64,
+        dura: u64,
+        ahorro: &dyn Fn(&str) -> Option<Duration>,
+    ) -> Vec<(u64, u64)> {
+        let t0 = Instant::now();
+        let mut r = Ritmo::default();
+        let mut v = Vec::new();
+        let mut ultimo_guardado = 0;
+        for seg in 0..dura + 700 {
+            let t = t0 + Duration::from_secs(seg);
+            if seg < dura && seg % cada == 0 {
+                r.aviso("informe.txt", t);
+                ultimo_guardado = seg;
+            }
+            for x in r.listas(t, &cinco, ahorro, &nunca) {
+                r.mirada(&x, Mirada::Hecha(true), t);
+                v.push((seg, ultimo_guardado));
+            }
+            r.marcas(t);
+        }
+        v
+    }
+
+    #[test]
+    fn ahorrar_espacio_una_hora_guardando_cada_10_s_deja_6_versiones() {
+        let diez_min = |_: &str| Some(Duration::from_secs(600));
+        let v = guardando(10, 3600, &diez_min);
+        let cuando: Vec<u64> = v.iter().map(|x| x.0).collect();
+        assert_eq!(cuando, [602, 1212, 1822, 2432, 3042, 3650], "{v:?}");
+        // Cada una recoge el último guardado de su ventana.
+        let recoge: Vec<u64> = v.iter().map(|x| x.1).collect();
+        assert_eq!(recoge, [600, 1210, 1820, 2430, 3040, 3590]);
+        // Sin «Ahorrar espacio», la misma hora es una ráfaga (D-80): las 5 primeras, una por
+        // guardado; después, una por minuto (60).
+        let sin_ahorro = guardando(10, 3600, &sin);
+        assert_eq!(sin_ahorro.len(), 65);
+    }
+
+    #[test]
+    fn ahorrar_espacio_un_solo_guardado_espera_a_que_cierre_la_ventana() {
+        let dos_min = |_: &str| Some(Duration::from_secs(120));
+        let v = guardando(1000, 1, &dos_min);
+        assert_eq!(v, [(120, 0)]);
+    }
+
+    #[test]
+    fn ahorrar_espacio_si_sigue_escribiendo_al_cerrar_espera_como_mucho_un_minuto() {
+        let t0 = Instant::now();
+        let mut r = Ritmo::default();
+        let w = |_: &str| Some(Duration::from_secs(120));
+        let mut miradas = Vec::new();
+        // Un aviso cada medio segundo durante 5 minutos.
+        let mut t = t0;
+        while t < t0 + Duration::from_secs(300) {
+            r.aviso("video.bin", t);
+            for x in r.listas(t, &cinco, &w, &nunca) {
+                r.mirada(&x, Mirada::Hecha(true), t);
+                miradas.push(t.duration_since(t0).as_secs());
+            }
+            t += Duration::from_millis(500);
+        }
+        // La ventana se cierra a los 120 s, pero sigue escribiéndose: a los 180; la
+        // siguiente, abierta a los 180, a los 360 (ya fuera).
+        assert_eq!(miradas, [180]);
+    }
+
+    #[test]
+    fn ahorrar_espacio_lo_encontrado_en_una_lectura_cuenta_desde_que_se_ve() {
+        let t0 = Instant::now();
+        let mut r = Ritmo::default();
+        let w = |_: &str| Some(Duration::from_secs(120));
+        r.encontrada("a.txt", t0);
+        assert!(r.listas(t0 + 119 * S, &cinco, &w, &nunca).is_empty());
+        assert_eq!(r.listas(t0 + 120 * S, &cinco, &w, &nunca), ["a.txt"]);
+    }
+
+    #[test]
+    fn con_nunca_agrupar_ahorrar_espacio_no_se_aplica() {
+        // La vigilancia pasa `None` cuando la regla dice «nunca agrupar»: cada guardado.
+        let t0 = Instant::now();
+        let mut r = Ritmo::default();
+        let mut n = 0;
+        for i in 0..10u32 {
+            let t = t0 + i * 5 * S;
+            r.aviso("a", t);
+            let ahora = t + 2 * S;
+            for x in r.listas(ahora, &|_| 0, &sin, &nunca) {
+                r.mirada(&x, Mirada::Hecha(true), ahora);
+                n += 1;
+            }
+        }
+        assert_eq!(n, 10);
+    }
+
     #[test]
     fn un_guardado_normal_tras_la_ventana() {
         let t0 = Instant::now();
         let mut r = Ritmo::default();
         r.aviso("a.txt", t0);
-        assert!(r.listas(t0 + S, &cinco, &nunca).is_empty());
-        assert_eq!(r.listas(t0 + 2 * S, &cinco, &nunca), ["a.txt"]);
+        assert!(r.listas(t0 + S, &cinco, &sin, &nunca).is_empty());
+        assert_eq!(r.listas(t0 + 2 * S, &cinco, &sin, &nunca), ["a.txt"]);
         r.mirada("a.txt", Mirada::Hecha(true), t0 + 2 * S);
         assert_eq!(r.pendientes(), 0);
     }
@@ -301,10 +446,10 @@ mod tests {
         let mut r = Ritmo::default();
         r.encontrada("log.txt", t0);
         assert!(
-            r.listas(t0, &cinco, &|_| true).is_empty(),
+            r.listas(t0, &cinco, &sin, &|_| true).is_empty(),
             "su fecha es reciente"
         );
-        assert_eq!(r.listas(t0 + 2 * S, &cinco, &nunca), ["log.txt"]);
+        assert_eq!(r.listas(t0 + 2 * S, &cinco, &sin, &nunca), ["log.txt"]);
     }
 
     #[test]
@@ -318,7 +463,7 @@ mod tests {
             r.aviso("doc.txt", t);
             for paso in 0..5 {
                 let ahora = t + paso * S;
-                for x in r.listas(ahora, &cinco, &nunca) {
+                for x in r.listas(ahora, &cinco, &sin, &nunca) {
                     r.mirada(&x, Mirada::Hecha(true), ahora);
                     versiones.push(ahora.duration_since(t0).as_secs());
                 }
@@ -340,7 +485,7 @@ mod tests {
             let t = t0 + i * 5 * S;
             r.aviso("a", t);
             let ahora = t + 2 * S;
-            for x in r.listas(ahora, &|_| 0, &nunca) {
+            for x in r.listas(ahora, &|_| 0, &sin, &nunca) {
                 r.mirada(&x, Mirada::Hecha(true), ahora);
                 n += 1;
             }
@@ -358,7 +503,7 @@ mod tests {
         let mut t = t0;
         while t < t0 + 360 * S {
             r.aviso("descarga.bin", t);
-            for x in r.listas(t, &cinco, &nunca) {
+            for x in r.listas(t, &cinco, &sin, &nunca) {
                 r.mirada(&x, Mirada::Hecha(true), t);
                 miradas.push(t.duration_since(t0).as_secs());
             }
@@ -375,7 +520,7 @@ mod tests {
         assert!(r.sin_parar("descarga.bin"));
         // Se calma: una mirada quieta lo devuelve a la normalidad.
         let fin = t + 3 * S;
-        assert_eq!(r.listas(fin, &cinco, &nunca), ["descarga.bin"]);
+        assert_eq!(r.listas(fin, &cinco, &sin, &nunca), ["descarga.bin"]);
         r.mirada("descarga.bin", Mirada::Hecha(true), fin);
         assert!(!r.sin_parar("descarga.bin"));
     }
@@ -389,7 +534,7 @@ mod tests {
         let mut intentos = Vec::new();
         let mut marcas = 0;
         while t < t0 + 120 * S {
-            for x in r.listas(t, &cinco, &nunca) {
+            for x in r.listas(t, &cinco, &sin, &nunca) {
                 r.mirada(&x, Mirada::EnUso, t);
                 intentos.push(t.duration_since(t0).as_secs());
             }
@@ -403,7 +548,7 @@ mod tests {
         let mut miradas = Vec::new();
         while t < t0 + 70 * S {
             r.aviso("x", t);
-            for x in r.listas(t, &cinco, &nunca) {
+            for x in r.listas(t, &cinco, &sin, &nunca) {
                 let primera = miradas.is_empty();
                 miradas.push(t.duration_since(t0).as_secs());
                 r.mirada(

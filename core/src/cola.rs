@@ -31,7 +31,10 @@ use crate::reconciliar::CambioDisco;
 use crate::registro;
 use crate::reglas::{self, Politica, Regla};
 
+mod ajustes;
 mod restaurar;
+
+pub use ajustes::{Ajuste, UMBRAL_GRANDE_MAX, UMBRAL_GRANDE_MIN};
 pub use restaurar::{
     pendientes as restauraciones_pendientes, preparar_temporal, ruta_en, Pendiente, Restauracion,
     INTENCION_RESTAURAR,
@@ -133,6 +136,10 @@ enum Peticion {
     },
     Estados {
         estados: Vec<([u8; 16], &'static str)>,
+        respuesta: Sender<Result<(), String>>,
+    },
+    Ajuste {
+        ajuste: Ajuste,
         respuesta: Sender<Result<(), String>>,
     },
 }
@@ -251,6 +258,10 @@ impl Cola {
                         }
                         Peticion::Estados { estados, respuesta } => {
                             let r = escritor.marcar_estado(&estados).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Ajuste { ajuste, respuesta } => {
+                            let r = escritor.ajustar(&ajuste).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
                     }
@@ -443,6 +454,23 @@ impl Cola {
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
     }
 
+    /// Guarda un ajuste de la carpeta que no cambia la lista ([`Ajuste`]; set H). No es una
+    /// revisión.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, si el valor está fuera de sus límites, o los de SQLite.
+    pub fn ajustar(&self, ajuste: Ajuste) -> Result<(), String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Ajuste { ajuste, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
     pub fn sincronia_disco_normal(&self, normal: bool) {
         if let Some(tx) = self.tx.as_ref() {
             let _ = tx.send(Peticion::Sincronia { normal });
@@ -547,6 +575,10 @@ fn purgar_d59(
     }
     Ok((purgadas, borrar_whole))
 }
+
+/// Marca de las entradas «purgar» del registro cuyo contenido se cambió fuera de la app sin
+/// copia previa: «ruta (vN, sobrescrita)» (HU-1.20).
+pub const SOBRESCRITA: &str = "sobrescrita";
 
 /// El único que escribe en `space.sqlite`.
 struct Escritor {
@@ -1272,6 +1304,7 @@ impl Escritor {
             mime: String,
             storage: &'static str,
             perdida: Option<(i64, [u8; 32])>,
+            sin_copia: bool,
         }
         let a_i64 = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
         let mut nuevas: Vec<Nueva> = Vec::new();
@@ -1321,6 +1354,7 @@ impl Escritor {
                         },
                     fs_id,
                     perdida,
+                    sin_copia,
                 } => {
                     let storage = match &guardar {
                         Guardar::Bloques(p) => {
@@ -1357,6 +1391,7 @@ impl Escritor {
                         },
                         storage,
                         perdida,
+                        sin_copia,
                     });
                 }
                 CambioDisco::Version { .. } | CambioDisco::Nuevos(_) => {}
@@ -1460,6 +1495,26 @@ impl Escritor {
                         borrar_whole.push(vieja);
                     }
                     r.no_conservadas += 1;
+                } else if n.sin_copia {
+                    r.no_conservadas += 1;
+                }
+                if n.perdida.is_some() || n.sin_copia {
+                    // ARQ 6.5: el contenido anterior se cambió fuera de la app sin copia
+                    // previa. Queda en el registro (HU-1.20; V-03-E07).
+                    registro::anotar(
+                        t,
+                        &space_id,
+                        &registro::Nueva {
+                            fecha: ahora,
+                            device_no,
+                            equipo: &equipo,
+                            accion: "purgar",
+                            file_id: Some(&n.file_id),
+                            ruta: Some(&format!("{} (v{no}, {SOBRESCRITA})", n.ruta)),
+                            resultado: "aplicada",
+                            seq: if hay_revision { Some(seq) } else { None },
+                        },
+                    )?;
                 }
                 r.versiones += 1;
                 if n.categoria == "binario" {

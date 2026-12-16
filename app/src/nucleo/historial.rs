@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use atmosphere_core::almacen::{self, Almacen};
+use atmosphere_core::cola::SOBRESCRITA;
 use atmosphere_core::diferencias::{self, Tipo};
 use atmosphere_core::espacio::{Lector, VersionHistorial};
 use serde::Serialize;
@@ -186,6 +187,12 @@ fn origen(v: &VersionHistorial) -> String {
 fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> Option<String> {
     let detalle = detalle.unwrap_or("");
     Some(match accion {
+        "purgar" if detalle.ends_with(&format!(", {SOBRESCRITA})")) => {
+            let v = numero_de_purga(detalle).map_or(String::new(), |n| format!("la v{n}"));
+            format!(
+                "Contenido de {v} no conservado: se cambió fuera de Atmosphere sin copia previa"
+            )
+        }
         "purgar" => {
             let v = numero_de_purga(detalle).map_or(String::new(), |n| format!("la v{n}"));
             let cuantas = if conserva == 0 {
@@ -209,6 +216,7 @@ fn numero_de_purga(detalle: &str) -> Option<i64> {
     detalle
         .rsplit_once(" (v")
         .and_then(|(_, n)| n.strip_suffix(')'))
+        .map(|n| n.split_once(", ").map_or(n, |(x, _)| x))
         .and_then(|n| n.parse().ok())
 }
 
@@ -309,11 +317,15 @@ impl Nucleo {
             None
         };
         let hechos = l.eventos(&fid).map_err(texto)?;
-        // Las purgadas, por lo que dice su entrada del registro («ruta (vN)»).
+        // Las purgadas, por lo que dice su entrada del registro («ruta (vN)»); las de
+        // «ruta (vN, sobrescrita)» se perdieron al escribir encima (set H, D-81).
+        let sobrescrita = format!(", {SOBRESCRITA})");
         let purgadas: Vec<i64> = hechos
             .iter()
             .filter(|e| e.accion == "purgar")
-            .filter_map(|e| numero_de_purga(e.detalle.as_deref()?))
+            .filter_map(|e| e.detalle.as_deref())
+            .filter(|d| !d.ends_with(&sobrescrita))
+            .filter_map(numero_de_purga)
             .collect();
         let eventos = hechos
             .into_iter()
@@ -714,5 +726,11 @@ mod tests {
             Some("Enviado a la papelera")
         );
         assert_eq!(evento("restaurar", Some("a.md (v3 → v6)"), 10), None);
+        assert_eq!(
+            evento("purgar", Some("datos/grande.csv (v1, sobrescrita)"), 10).as_deref(),
+            Some(
+                "Contenido de la v1 no conservado: se cambió fuera de Atmosphere sin copia previa"
+            )
+        );
     }
 }

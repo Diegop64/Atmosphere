@@ -1245,6 +1245,28 @@ Además, decidido al hacerlo:
 
 **Revisar si** el umbral de 5 resulta corto para algún programa de uso habitual (se cambia con una regla), o si conviene poder cambiar el de la carpeta desde la ventana.
 
+### D-81 — Cambios hechos fuera de la app: «Ahorrar espacio», archivos grandes y el diario USN · Decidido (set H de la fase 1, 2026-12-16)
+
+**Problema.** HU-1.19 pide que un programa que guarda cada pocos segundos no llene el historial (con `D-80`, una opción apagada), HU-1.20 que la app avise de los archivos que pasan del umbral de archivo grande y HU-1.21 que se recoja lo que cambió con la app cerrada, con el diario USN como atajo (TT-0.04). Había que decidir cuándo se guarda la versión con «Ahorrar espacio», cómo se prueba en la batería y si el diario sustituye a la lectura completa al abrir.
+
+**Opciones y elegido.** El usuario eligió (2026-12-16):
+
+1. **«Ahorrar espacio»: la versión, al cerrarse la ventana.** El primer cambio que hace un programa fuera de la app abre una ventana de 10 minutos (`space.autosave_window_s`) y al cerrarse se guarda lo último. Guardando cada 10 s durante una hora quedan 6 versiones (HU-1.19). Una versión aparece hasta 10 minutos después del cambio; si la app se cierra antes, la recoge la lectura del arranque. Si al cerrarse la ventana el archivo se sigue escribiendo, se espera a que se quede quieto, como mucho un minuto más. Manda sobre las ráfagas, salvo en lo que tiene la regla «nunca agrupar». Lo que se cambia desde la app siempre crea versión.
+2. **La batería, a escala:** ventana de 2 minutos guardando cada 10 s durante 12 minutos (como mucho 6 versiones); la hora entera con 10 minutos la comprueban los tests de `app::nucleo::ritmo` con un reloj simulado.
+3. **Al abrir la app, el diario y también la lectura completa:** primero el diario USN desde la marca guardada, que recoge los cambios en segundos; después, la lectura completa, que es la red de seguridad (ARQ 6.5). La lectura espera a que se haya mirado lo del diario, como mucho 10 s.
+
+Además, decidido al hacerlo:
+
+- **Migración 6 de `space.sqlite`:** `space.autosave` (0/1, apagado), `space.large_notices` (avisar de los archivos grandes, «No volver a avisar»), la tabla `large_notified` (de qué archivos ya se avisó, una vez por archivo) y la marca del diario (`usn_journal_id`, `usn_next`, `usn_marked_at`). Son ajustes que no cambian la lista: pasan por el escritor (`Cola::ajustar`), sin revisión.
+- **La marca del diario** se toma con la vigilancia armada y se guarda cada 30 s y al cerrar, solo si no queda nada por mirar (así todo lo anterior a la marca está recogido). El diario se lee sin administrador y sin nombres; con los `fs_id` de `disk_state` se sabe qué archivos de la lista cambiaron, y lo que no está en la lista se busca en la carpeta que lo contiene. Si el diario se volvió a crear o ya descartó lo ocurrido, o el disco no lo tiene, solo la lectura completa. Además, una **lectura completa cada 6 horas** (ARQ 6.5).
+- **Aviso A-02:** de los textos y documentos con historial por encima del umbral, ya preparados, una vez por archivo («Entendido» o cerrar lo guarda en `large_notified`); varios a la vez, un solo aviso. El texto distingue el texto (se pierde lo anterior si se cambia fuera de la app) del documento (se pierde si el programa escribe encima; Word lo conserva), como pedía la nota de `D-58`.
+- **Umbral de archivo grande** en «Versiones y protección» (V-07-E11), de 1 MB a 100 GB; vale para las versiones que se guarden a partir de ahora. Al bajarlo, los que quedan por encima salen en A-02.
+- **Lo perdido queda en el registro:** cuando un archivo sin copia previa (texto por encima del umbral, multimedia, documento escrito encima) cambia fuera de la app, su versión anterior queda «no conservada» y el registro lleva una entrada `purgar` con «ruta (vN, sobrescrita)», que el historial cuenta como «Contenido de la vN no conservado: se cambió fuera de Atmosphere sin copia previa». Lo que tiene la regla «sin historial», no.
+
+**Lo que cuesta.** Con «Ahorrar espacio», las versiones intermedias de cada ventana no quedan. El diario no ahorra la lectura completa al abrir: solo adelanta lo cambiado. Se escribe la marca cada 30 s mientras la app está abierta y quieta.
+
+**Revisar si** la lectura completa al abrir resulta pesada en carpetas muy grandes con el diario disponible (podría bajar de prioridad o espaciarse), o si se quiere poder cambiar la longitud de la ventana de «Ahorrar espacio» desde la ventana.
+
 ---
 
 ## Índice de decisiones
@@ -1331,3 +1353,4 @@ Además, decidido al hacerlo:
 | D-78 | Versionar lo que cambia en el disco: cómo se hace | Decidido (set E de la fase 1) | 12 |
 | D-79 | Historial y diferencias: documentos enteros, `similar` y cuántas versiones se conservan | Decidido (set F de la fase 1) | 12 |
 | D-80 | Restaurar en dos pasos y ráfagas de guardados | Decidido (usuario, set G de la fase 1; revisa D-36) | 12 |
+| D-81 | Cambios hechos fuera de la app: «Ahorrar espacio», archivos grandes y el diario USN | Decidido (usuario, set H de la fase 1) | 12 |

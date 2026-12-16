@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.7 (`space.sqlite` en el esquema 5, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Estado** | v1.8 (`space.sqlite` en el esquema 6, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
 | **Fecha** | 2026-12-15 |
 | **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql). Migración 5: [space-5.sql](esquema/migraciones/space-5.sql) |
 | **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra), y `core/tests/esquema_space_v5.rs`, la 5. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
@@ -79,6 +79,7 @@ Por qué tres y no una:
 | `access_log` | Descargas y exportaciones, agrupadas. | Lotes de lectura | Sí |
 | `checkpoints` | Puntos de control firmados del registro y del catálogo. | Tiempo | Sí |
 | `receipts` | Justificantes firmados por otros equipos. | Intercambios | Sí |
+| `large_notified` | Archivos por encima del umbral de archivo grande de los que ya se avisó (A-02; v1.8). | Archivos grandes | No |
 
 ### 3.2 Reglas que el esquema garantiza por sí mismo
 
@@ -107,6 +108,7 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
 13. **Lo que cambia en el disco** (set E de la fase 1, `D-78`). Un grupo de hasta 500 rutas revisadas es **una revisión** (`seq` + 1, una fila en `applied_ops`) y una transacción, solo si cambia algo que se comparte. Un archivo leído con **la misma huella** que su versión actual no crea versión: solo se actualiza `disk_state` (tamaño, fecha, `fs_id`). Con otra huella, una versión de origen `disco` (`version_no` + 1), `entry_revs` cierra y abre su fila con el nuevo `version_id` y el registro lleva una entrada `nueva_version`. Lo nuevo entra como en el alta (versión 1 en `indexando`), con una entrada `crear` por cada entrada nueva más alta. Lo que ya no está en el disco solo cambia `disk_state.status` a `ausente` (no es un borrado: borrar es del set K). Un documento con `storage = 'whole'` reescrito **en el mismo archivo** pierde su contenido (compartía el enlace duro): su versión pasa a `storage = 'none'`, se quita su fila de `contents` y su archivo de `whole\` (lo único de `versions` que puede cambiar, además de completar la versión al prepararla).
 14. **Historial de los documentos y cifras de líneas** (set F de la fase 1, `D-59`, `D-79`). De cada archivo de categoría `binario` se conservan con contenido las últimas `space.binary_versions_kept` versiones (10; 0 = todas). Cuando una versión nueva lo supera, en la misma transacción, la más antigua con contenido pasa a `storage = 'none'`, se quitan su fila de `contents` (si ninguna otra versión la usa) y su archivo de `whole\`, y el registro lleva una entrada `purgar` con «ruta (vN)». `lines_added` y `lines_removed` de una versión de texto se rellenan después, al abrir el historial, sin subir `seq` (dato derivado que se podría volver a calcular). Con la regla 13, son lo único de `versions` que cambia después de crear y preparar la versión. Leer el historial abre la base en modo lectura y sin migrarla (`db::open_lectura`).
 15. **Restaurar una versión** (set G de la fase 1, `D-69`, `D-80`). Restaurar la v3 crea una versión de origen `restauracion` con `restored_from_version_id` = la v3, la misma huella, tamaño, categoría y `storage`, una revisión, una fila en `applied_ops` y una entrada `restaurar` («ruta (v3 → v6)»). El disco se cambia antes, en dos renombrados, con una fila en `intents` (`kind = 'restaurar'`; `payload`, texto `clave=valor` con los valores en hexadecimal: versión, ruta, apartado, temporal y huella): paso 0, pendiente (el archivo estaba en uso; se reintenta, también tras cerrar la app); paso 1, apartando o colocando. La fila se borra en la misma transacción que crea la versión. Al abrir la cola, las de paso 1 se terminan (si el restaurado ya está colocado) o vuelven al paso 0 (con el apartado de vuelta). En un documento, el restaurado es una copia: `whole\` no comparte nombre con él. `disk_state.status` pasa a `en_uso` o `cambia_sin_parar` sin revisión (HU-1.25), y con `mtime_ns = -1` se obliga al reconciliador a leer un archivo que cambió sin cambiar tamaño ni fecha.
+16. **Cambios hechos fuera de la app** (set H de la fase 1, `D-80`, `D-81`). «Ahorrar espacio» (`space.autosave`), el umbral de archivo grande, los avisos de archivo grande (`space.large_notices`, `large_notified`) y la marca del diario USN (`usn_journal_id`, `usn_next`, `usn_marked_at`) son ajustes: se cambian por el escritor, sin revisión ni registro. El umbral vale para las versiones que se guarden después; las de antes no cambian. Cuando un archivo cuya versión actual tiene `storage = 'none'` (texto por encima del umbral, multimedia) cambia en el disco, o un documento con `storage = 'whole'` se reescribe en el mismo archivo (regla 13), el registro lleva, en la misma transacción que la versión nueva, una entrada `purgar` con «ruta (vN, sobrescrita)» por la versión anterior, cuyo contenido se ha perdido. No la lleva lo que tiene la regla «sin historial». `usn_next` solo se guarda cuando todo lo ocurrido antes en la carpeta ya está recogido.
 
 ### 3.4 Esquema
 
@@ -452,6 +454,17 @@ Archivo: [esquema/migraciones/space-5.sql](esquema/migraciones/space-5.sql). Lo 
 |---|---|
 | `space.burst_threshold` (entero ≥ 0, por defecto 5; 0 = nunca agrupar) | Ráfagas de guardados de origen `disco`: con más de tantos guardados en un minuto, una versión por minuto (`D-80`) |
 | `rules.burst_threshold` (entero ≥ 0 o `NULL`) | Lo mismo por regla, para lo que casa con su patrón; `NULL` = el de la carpeta (`D-80`) |
+
+### 3.9 Migración 6 (esquema v1.8)
+
+Archivo: [esquema/migraciones/space-6.sql](esquema/migraciones/space-6.sql). Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `space.autosave` (0/1, por defecto 0) | «Ahorrar espacio»: lo que cambia fuera de la app deja como mucho una versión por ventana de `autosave_window_s` (600 s), la última (`D-80`, `D-81`; HU-1.19). `autosave_window_s` queda como la longitud de la ventana |
+| `space.large_notices` (0/1, por defecto 1) | Avisar de los archivos grandes (A-02); 0 = «No volver a avisar» en esa carpeta (HU-1.20) |
+| Tabla `large_notified` (`file_id`, `size`, `notified_at`) | De qué archivos grandes ya se avisó: una vez por archivo (HU-1.20) |
+| `space.usn_journal_id`, `space.usn_next`, `space.usn_marked_at` | Marca del diario USN: hasta dónde está recogido lo que cambió en el disco, para leer lo ocurrido con la app cerrada (HU-1.21, TT-0.04). El identificador del diario se guarda con sus mismos 64 bits |
 
 ## 4. `device.sqlite`
 
@@ -911,6 +924,8 @@ SELECT (SELECT COALESCE(SUM(stored_len), 0) FROM chunks)
 | Renombrar o mover (archivo o carpeta entera) | 1 modificada | cierra 1, abre 1 | — | — | +1 |
 | Borrar (archivo o carpeta entera) | 1 marcada | cierra 1, abre 1 | — | Un asset se mueve a archivos enteros | +1 |
 | Restaurar de la papelera | 1 modificada | cierra 1, abre 1 | — | — | +1 |
+| Cambio en el disco de un archivo sin copia previa (regla 16) | 1 modificada | cierra 1, abre 1 | +1; la anterior queda sin contenido | Nada (el texto grande no se guarda; el documento escrito encima pierde su enlace) | +1 (`nueva_version`) y +1 (`purgar`, «ruta (vN, sobrescrita)») |
+| Ajustes de la carpeta y marca del diario USN (regla 16) | — | — | — | — | — |
 | Volver a una versión anterior (restaurar, regla 15) | 1 modificada | cierra 1, abre 1 | +1 (apunta a la restaurada) | Nada: los bloques ya existen; en un documento, el restaurado es una copia en el disco | +1 (`restaurar`), y la fila de `intents` se borra |
 | Guardar sin cambios | — | — | — | — | — |
 | Propuesta rechazada o en conflicto | — | — | — | — | +1, y fila en `applied_ops` |
@@ -964,3 +979,4 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 1.5 | 2026-12-14 | Set E de la fase 1: regla 13 de 3.3 (lo que cambia en el disco, `D-78`) y su fila en la sección 7. Sin cambios en el esquema. |
 | 1.6 | 2026-12-15 | Set F de la fase 1: migración 4 de `space.sqlite` (sección 3.7), `space.binary_versions_kept` (`D-59`, `D-79`). Regla 14 de 3.3 (documentos que pasan del límite, cifras de líneas, leer sin migrar) y sus filas en la sección 7. |
 | 1.7 | 2026-12-15 | Set G de la fase 1: migración 5 de `space.sqlite` (sección 3.8), umbral de ráfagas en `space` y en `rules` (`D-80`). Regla 15 de 3.3 (restaurar con el diario de intenciones, estados `en_uso` y `cambia_sin_parar`) y su fila en la sección 7. |
+| 1.8 | 2026-12-16 | Set H de la fase 1: migración 6 de `space.sqlite` (sección 3.9): «Ahorrar espacio», avisos de archivo grande y marca del diario USN (`D-80`, `D-81`). Regla 16 de 3.3 (ajustes sin revisión y lo perdido sin copia previa en el registro) y sus filas en la sección 7. |

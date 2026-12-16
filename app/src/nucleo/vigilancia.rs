@@ -11,9 +11,13 @@
 //!   a [`reconciliar::aplicar`]: una revisión y una transacción por grupo (ARQ 6.4.1).
 //!   Cuándo se mira cada ruta (ráfagas, lo que no deja de cambiar, lo que está en uso; set G,
 //!   `D-80`, HU-1.25) lo decide [`super::ritmo`].
-//! - Si Windows dice que perdió avisos, y al abrir la app, **lectura completa**: se recorre la
-//!   carpeta con las reglas y se compara con la lista ([`reconciliar::comparar_con_disco`]);
-//!   lo que no cuadra se revisa igual que lo avisado.
+//! - Si Windows dice que perdió avisos, al abrir la app y cada 6 horas, **lectura completa**:
+//!   se recorre la carpeta con las reglas y se compara con la lista
+//!   ([`reconciliar::comparar_con_disco`]); lo que no cuadra se revisa igual que lo avisado.
+//! - **Al abrir la app** (set H, HU-1.21), antes de la lectura completa, se mira lo que dice
+//!   el **diario USN** desde la marca guardada ([`super::arranque`]); la lectura completa
+//!   espera a que eso se haya mirado (como mucho 10 s). Mientras la app está abierta, la marca
+//!   se guarda cada 30 s y al cerrar, solo con todo lo anterior ya mirado.
 //! - Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo junta.
 //! - Si entran archivos nuevos, pide la preparación de su historial.
 //!
@@ -26,11 +30,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use atmosphere_core::cola::{Cola, ElementoDisco};
+use atmosphere_core::cola::{Ajuste, Cola, ElementoDisco};
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::reconciliar::{self, EnDisco, Observado};
 use atmosphere_core::reglas::{self, Politica, Regla};
-use atmosphere_platform::carpetas;
+use atmosphere_platform::{carpetas, usn};
 use serde::Serialize;
 
 use super::espacios::Abierto;
@@ -49,6 +53,13 @@ const BUFER: usize = 1 << 20;
 const SIN_AVISOS: Duration = Duration::from_secs(3);
 /// Cada cuánto se vuelven a leer las reglas y el umbral de ráfagas.
 const RELEER_REGLAS: Duration = Duration::from_secs(2);
+/// Lectura completa periódica, la red de seguridad (ARQ 6.5).
+#[cfg(windows)]
+const LECTURA_PERIODICA: Duration = Duration::from_secs(6 * 3600);
+/// Cada cuánto se guarda la marca del diario USN.
+const MARCAR: Duration = Duration::from_secs(30);
+/// Lo que espera la lectura completa del arranque a que se mire lo que dijo el diario.
+const ESPERA_DIARIO: Duration = Duration::from_secs(10);
 
 /// Lo que se ve de la vigilancia de una carpeta.
 #[derive(Debug, Default)]
@@ -71,8 +82,32 @@ pub struct Estado {
     pub desbordes: AtomicU64,
     /// La transacción más lenta de un grupo, en microsegundos.
     pub max_us_transaccion: AtomicU64,
+    /// Lo cambiado con la app cerrada (HU-1.21).
+    pub arranque: Mutex<Option<InfoArranque>>,
+    /// Veces que se ha guardado la marca del diario USN.
+    pub marcas_usn: AtomicU64,
     /// Último error.
     pub error: Mutex<Option<String>>,
+}
+
+/// Cómo se recogió lo cambiado con la app cerrada (HU-1.21; V-12).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct InfoArranque {
+    /// `diario` (el diario USN, desde la marca), `sin_marca`, `diario_distinto`,
+    /// `marca_fuera` (el diario ya descartó lo ocurrido) o `sin_diario`.
+    pub via: &'static str,
+    /// En palabras.
+    pub texto: String,
+    /// Rutas que mandó mirar el diario: de la lista, las que cambiaron; de sus carpetas, lo
+    /// que no estaba en la lista.
+    pub por_diario: Vec<String>,
+    /// Lo que tardó el diario, en milisegundos.
+    pub ms_diario: u64,
+    /// Lo que tardó la lectura completa del arranque, en milisegundos (`None` mientras no
+    /// termina).
+    pub ms_lectura: Option<u64>,
+    /// Rutas que encontró la lectura completa y no el diario (`None` mientras no termina).
+    pub solo_lectura: Option<Vec<String>>,
 }
 
 /// Para la ventana.
@@ -96,6 +131,10 @@ pub struct InfoVigilancia {
     pub desbordes: u64,
     /// La transacción más lenta, en milisegundos.
     pub max_ms_transaccion: f64,
+    /// Lo cambiado con la app cerrada, si se abrió la app con esta carpeta ya creada.
+    pub arranque: Option<InfoArranque>,
+    /// Veces que se ha guardado la marca del diario USN.
+    pub marcas_usn: u64,
     /// Último error.
     pub error: Option<String>,
 }
@@ -114,7 +153,15 @@ impl Estado {
             desbordes: self.desbordes.load(Ordering::SeqCst),
             #[allow(clippy::cast_precision_loss)]
             max_ms_transaccion: self.max_us_transaccion.load(Ordering::SeqCst) as f64 / 1000.0,
+            arranque: self.arranque.lock().ok().and_then(|a| a.clone()),
+            marcas_usn: self.marcas_usn.load(Ordering::SeqCst),
             error: self.error.lock().ok().and_then(|e| e.clone()),
+        }
+    }
+
+    fn con_arranque(&self, f: impl FnOnce(&mut InfoArranque)) {
+        if let Ok(mut a) = self.arranque.lock() {
+            f(a.get_or_insert_with(InfoArranque::default));
         }
     }
 
@@ -206,6 +253,104 @@ fn lectura_completa(raiz: &Path, interna: &Path) -> Result<Vec<String>, String> 
     reconciliar::comparar_con_disco(l.conexion(), &todo).map_err(|e| e.to_string())
 }
 
+/// Dónde está ahora el diario USN del disco de la carpeta (identificador, USN siguiente).
+fn marca_ahora(raiz: &Path) -> Option<(u64, i64)> {
+    usn::consultar(raiz).ok().map(|(d, _)| (d.id, d.siguiente))
+}
+
+/// Lo cambiado con la app cerrada según el diario USN, desde la marca guardada: qué rutas
+/// mirar y cómo fue (HU-1.21).
+fn desde_el_diario(raiz: &Path, interna: &Path) -> (InfoArranque, Vec<String>) {
+    let mut info = InfoArranque {
+        via: "sin_diario",
+        ..InfoArranque::default()
+    };
+    let l = match Lector::abrir(interna) {
+        Ok(l) => l,
+        Err(e) => {
+            info.texto = format!("No se ha podido abrir la lista: {e}");
+            return (info, Vec::new());
+        }
+    };
+    let Ok(Some((diario, desde))) = l.marca_usn() else {
+        info.via = "sin_marca";
+        info.texto = "Sin marca del diario USN guardada: lectura completa".into();
+        return (info, Vec::new());
+    };
+    let marca = usn::Marca {
+        id_diario: diario,
+        usn: desde,
+        carpetas: std::collections::BTreeSet::new(),
+    };
+    let cambios = match usn::todos_desde(raiz, &marca) {
+        Ok((usn::Lectura::Cambios(c), _)) => c,
+        Ok((usn::Lectura::DiarioDistinto, _)) => {
+            info.via = "diario_distinto";
+            info.texto = "El diario USN se ha vuelto a crear: lectura completa".into();
+            return (info, Vec::new());
+        }
+        Ok((usn::Lectura::Recortado { .. }, _)) => {
+            info.via = "marca_fuera";
+            info.texto =
+                "El diario USN ya no guarda lo ocurrido desde la marca: lectura completa".into();
+            return (info, Vec::new());
+        }
+        Err(e) => {
+            info.texto = format!("Sin diario USN en este disco ({e}): lectura completa");
+            return (info, Vec::new());
+        }
+    };
+    let conocidos = l.identificadores().unwrap_or_default();
+    let reglas = l.reglas().unwrap_or_default();
+    drop(l);
+    let m = super::arranque::que_mirar(&cambios, &conocidos);
+    let en_lista: HashSet<&str> = conocidos.iter().map(|c| c.1.as_str()).collect();
+    let mut rutas: Vec<String> = m.rutas.iter().cloned().collect();
+    for c in &m.carpetas {
+        let mut dir = raiz.to_path_buf();
+        for parte in c.split('/').filter(|x| !x.is_empty()) {
+            dir.push(parte);
+        }
+        let Ok(leer) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in leer.flatten() {
+            let Some(nombre) = e.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if atmosphere_core::nombres::excluido_fijo(&nombre) {
+                continue;
+            }
+            let rel = if c.is_empty() {
+                nombre
+            } else {
+                format!("{c}/{nombre}")
+            };
+            let carpeta = e.file_type().is_ok_and(|t| t.is_dir());
+            if reglas::politica(&reglas, &rel, carpeta).0 == Politica::Excluir {
+                continue;
+            }
+            if !en_lista.contains(rel.as_str()) {
+                rutas.push(rel);
+            }
+        }
+    }
+    rutas.sort();
+    rutas.dedup();
+    info.via = "diario";
+    info.texto = format!(
+        "Diario USN: {} {} desde la marca",
+        rutas.len(),
+        if rutas.len() == 1 {
+            "cambio"
+        } else {
+            "cambios"
+        }
+    );
+    info.por_diario.clone_from(&rutas);
+    (info, rutas)
+}
+
 /// Arranca la vigilancia de una carpeta y vuelve cuando está armada (o no se pudo armar: en
 /// ese caso sigue con lecturas completas y lo apunta). `leer_al_empezar`: lectura completa
 /// nada más armar (al abrir la app). `preparar` pide la preparación del historial de lo
@@ -253,11 +398,35 @@ fn bucle(
     };
     est.activa.store(true, Ordering::SeqCst);
     let _ = armada.send(());
+    // La marca del diario, tomada con la vigilancia ya armada: lo anterior lo recogen el
+    // diario y la lectura del arranque; lo posterior, los avisos.
+    let mut candidata = marca_ahora(&raiz);
+    let mut ultima_marca = Instant::now();
     let mut ritmo = Ritmo::default();
     let mut reglas: Vec<Regla> = Vec::new();
     let mut umbral_carpeta = 5u32;
+    let mut ahorro_carpeta: Option<Duration> = None;
     let mut reglas_leidas: Option<Instant> = None;
     let mut leer_todo = leer_al_empezar;
+    let mut lectura_arranque = leer_al_empezar;
+    let mut esperar_diario: Option<Instant> = None;
+    let mut por_diario: HashSet<String> = HashSet::new();
+    if leer_al_empezar {
+        let t0 = Instant::now();
+        let (mut info, rutas) = desde_el_diario(&raiz, &interna);
+        info.ms_diario = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let ahora = Instant::now();
+        for r in &rutas {
+            ritmo.encontrada(r, ahora);
+        }
+        if !rutas.is_empty() {
+            // Primero lo que dijo el diario; la lectura completa, después.
+            leer_todo = false;
+            esperar_diario = Some(ahora + ESPERA_DIARIO);
+        }
+        por_diario.extend(rutas);
+        est.con_arranque(|a| *a = info);
+    }
     #[cfg(windows)]
     let mut desbordes_vistos = 0u64;
     let mut ultima_completa = Instant::now();
@@ -292,6 +461,18 @@ fn bucle(
         if ultima_completa.elapsed() >= SIN_AVISOS {
             leer_todo = true;
         }
+        #[cfg(windows)]
+        if ultima_completa.elapsed() >= LECTURA_PERIODICA {
+            leer_todo = true;
+        }
+        if let Some(hasta) = esperar_diario {
+            if ritmo.pendientes() == 0 || ahora >= hasta {
+                esperar_diario = None;
+                leer_todo = true;
+            } else {
+                leer_todo = false;
+            }
+        }
         // Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo juntar.
         if a.leyendo() {
             est.pendientes
@@ -304,6 +485,20 @@ fn bucle(
             match lectura_completa(&raiz, &interna) {
                 Ok(rutas) => {
                     est.lecturas_completas.fetch_add(1, Ordering::SeqCst);
+                    if lectura_arranque {
+                        lectura_arranque = false;
+                        let ms = u64::try_from(ultima_completa.elapsed().as_millis())
+                            .unwrap_or(u64::MAX);
+                        let solo: Vec<String> = rutas
+                            .iter()
+                            .filter(|r| !por_diario.contains(*r))
+                            .cloned()
+                            .collect();
+                        est.con_arranque(|a| {
+                            a.ms_lectura = Some(ms);
+                            a.solo_lectura = Some(solo);
+                        });
+                    }
                     // Lo que encuentra se mira sin esperar la ventana, salvo que su fecha
                     // diga que se sigue escribiendo.
                     for r in rutas {
@@ -316,13 +511,20 @@ fn bucle(
         if reglas_leidas.is_none_or(|t| t.elapsed() >= RELEER_REGLAS) {
             if let Ok(l) = Lector::abrir(&interna) {
                 reglas = l.reglas().unwrap_or_default();
-                umbral_carpeta = l.rafaga().unwrap_or(5);
+                if let Ok(aj) = l.ajustes() {
+                    umbral_carpeta = aj.rafaga;
+                    ahorro_carpeta = aj
+                        .ahorrar_espacio
+                        .then(|| Duration::from_secs(u64::from(aj.ventana_s)));
+                }
             }
             reglas_leidas = Some(Instant::now());
         }
         let umbral = |ruta: &str| reglas::rafaga(&reglas, ruta, false, umbral_carpeta);
+        // «Ahorrar espacio» (D-80), salvo en lo que tiene la regla «nunca agrupar».
+        let ahorro = |ruta: &str| ahorro_carpeta.filter(|_| umbral(ruta) != 0);
         let escribiendo = |ruta: &str| escribiendo_ahora(&raiz, ruta);
-        let listas = ritmo.listas(ahora, &umbral, &escribiendo);
+        let listas = ritmo.listas(ahora, &umbral, &ahorro, &escribiendo);
         est.pendientes
             .store(ritmo.pendientes() as u64, Ordering::SeqCst);
         for grupo in listas.chunks(POR_GRUPO) {
@@ -395,6 +597,35 @@ fn bucle(
         }
         est.pendientes
             .store(ritmo.pendientes() as u64, Ordering::SeqCst);
+        // La marca del diario: la tomada hace 30 s vale si ya no queda nada por mirar.
+        if ultima_marca.elapsed() >= MARCAR
+            && !leer_todo
+            && !lectura_arranque
+            && esperar_diario.is_none()
+        {
+            ultima_marca = Instant::now();
+            if let Some((diario, usn)) = candidata.take() {
+                if ritmo.pendientes() == 0 {
+                    guardar_marca(cola, est, diario, usn);
+                }
+            }
+            candidata = marca_ahora(&raiz);
+        }
+    }
+    // Al cerrar, la marca de ahora si no queda nada por mirar.
+    #[cfg(windows)]
+    let sin_avisos = vig.as_ref().is_none_or(|v| v.tomar_pendientes().is_empty());
+    #[cfg(not(windows))]
+    let sin_avisos = true;
+    if sin_avisos
+        && ritmo.pendientes() == 0
+        && !leer_todo
+        && !lectura_arranque
+        && esperar_diario.is_none()
+    {
+        if let Some((diario, usn)) = marca_ahora(&raiz) {
+            guardar_marca(cola, est, diario, usn);
+        }
     }
     est.activa.store(false, Ordering::SeqCst);
     #[cfg(windows)]
@@ -403,5 +634,14 @@ fn bucle(
     }
     for h in hilos {
         let _ = h.join();
+    }
+}
+
+fn guardar_marca(cola: &Cola, est: &Estado, diario: u64, usn: i64) {
+    match cola.ajustar(Ajuste::MarcaUsn { diario, usn }) {
+        Ok(()) => {
+            est.marcas_usn.fetch_add(1, Ordering::SeqCst);
+        }
+        Err(e) => est.apuntar_error(format!("No se ha podido guardar la marca del diario: {e}")),
     }
 }

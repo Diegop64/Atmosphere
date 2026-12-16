@@ -255,7 +255,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-16: `.\pruebas -Completas 1h` (`pruebas-2026-12-16_132834`), 278 de 278; batería H 11 pasos sin saltar (diario USN de `F:` en 5 ms; 100 000 archivos, lectura al arrancar en 291 ms). Decisiones en `D-81`. |
 | **Historias** | [HU-1.19](../historias/F1/HU-1.19.md) Autoguardado: una versión cada diez minutos (S) · [HU-1.20](../historias/F1/HU-1.20.md) Archivos grandes: aviso y protección (M) · [HU-1.21](../historias/F1/HU-1.21.md) Recoger los cambios hechos con la app cerrada (M) — 5 puntos |
 | **Necesita de vosotros** | Un programa que guarde cada pocos segundos (o el generador de las baterías) |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1, 6.5, 6.12 · `INTERFAZ.md`, solo las fichas V-01, V-03, V-05, V-07 |

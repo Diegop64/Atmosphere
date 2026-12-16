@@ -19,7 +19,10 @@ fn una_space_v4_migra_a_la_v5() {
     )
     .unwrap();
     assert_eq!(schema_version(&conn).unwrap(), 4);
-    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 5);
+    assert_eq!(
+        migrate(&mut conn, &DbKind::Space.migrations()[..5]).unwrap(),
+        5
+    );
     let (umbral, regla): (Option<i64>, Option<i64>) = conn
         .query_row(
             "SELECT (SELECT dflt_value FROM pragma_table_info('space') WHERE name = 'burst_threshold'),

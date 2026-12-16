@@ -471,6 +471,7 @@ async function actualizarEspacios() {
     return b;
   }));
   document.getElementById("vacio-espacios").hidden = exp.espacios.length > 0;
+  avisarGrandes();
   const leyendo = exp.espacios.filter((e) => ["leyendo", "preparando", "en_pausa"].includes(e.estado));
   const antivirus = exp.espacios.some((e) => e.antivirus?.estado === "analizando");
   const t = leyendo[0];
@@ -1045,7 +1046,9 @@ async function pintarPanel() {
     if (e.vigilancia) {
       const vg = e.vigilancia;
       partes.push(el("h3", { texto: "Cambios en el disco" }),
-        el("p", { clase: vg.activa ? "" : "tenue", texto: vg.activa ? "Vigilando: cada cambio guardado desde otro programa crea una versión." : "Sin vigilar." }),
+        el("p", { clase: vg.activa ? "" : "tenue", texto: !vg.activa ? "Sin vigilar."
+          : e.ahorrar_espacio ? `Vigilando, con «Ahorrar espacio»: lo que guarda otro programa deja como mucho una versión cada ${e.ventana_ahorro_min} minutos.`
+          : "Vigilando: cada cambio guardado desde otro programa crea una versión (si guarda muchas veces seguidas, una por minuto)." }),
         el("p", { clase: "tenue", texto: `Desde que se abrió la app: ${cuantos(vg.versiones, "versión", "versiones")}, ${cuantos(vg.nuevos, "elemento nuevo", "elementos nuevos")}.` }));
       if (vg.error) partes.push(el("p", { clase: "mensaje-error", texto: vg.error }));
     }
@@ -1663,6 +1666,9 @@ function listaDeTareas() {
     if (vg && (vg.pendientes > 0 || vg.error)) {
       v.push({ e, tipo: "Cambios en el disco", grupo: vg.error && !vg.pendientes ? "con_error" : "en_curso" });
     }
+    if (vg?.arranque) {
+      v.push({ e, tipo: "Cambios con la app cerrada", grupo: vg.arranque.ms_lectura === null ? "en_curso" : "terminadas" });
+    }
     for (const p of e.restauraciones || []) {
       v.push({ e, tipo: "Restaurar", grupo: "en_espera", restauracion: p });
     }
@@ -1701,6 +1707,8 @@ function pintarTareas() {
           his.espacio = e.id;
           cancelarRestauracion(restauracion.id, restauracion.ruta);
         }, "secundario"));
+    } else if (tipo === "Cambios con la app cerrada") {
+      partes.push(el("p", { texto: textoArranque(e.vigilancia.arranque) }));
     } else if (tipo === "Análisis del antivirus") {
       partes.push(...lineaAntivirus(e.antivirus));
     } else if (tipo === "Cambios en el disco") {
@@ -1774,6 +1782,8 @@ async function abrirAjustesCarpeta(espacio, pestana) {
       ajc.datos = null;
       ajc.mensaje = { bien: false, texto: String(err) };
     }
+  } else if (ajc.pestana === "versiones") {
+    await cargarVersionesCarpeta(espacio);
   }
   pintarAjustesCarpeta();
 }
@@ -1781,7 +1791,7 @@ async function abrirAjustesCarpeta(espacio, pestana) {
 function pintarAjustesCarpeta() {
   if (ventana.vista !== "carpeta") return;
   const e = infoEspacio(ajc.espacio);
-  const pestanas = [["general", "General"], ["reglas", "Reglas"], ["versiones", "Versiones y protección", "fase"], ["equipos", "Equipos con acceso", "prox"]];
+  const pestanas = [["general", "General"], ["reglas", "Reglas"], ["versiones", "Versiones y protección"], ["equipos", "Equipos con acceso", "prox"]];
   const barra = el("div", { clase: "pestanas pestanas-ajustes", attrs: { role: "tablist" } },
     ...pestanas.map(([id, t, f]) => el("button", {
       type: "button",
@@ -1807,10 +1817,178 @@ function pintarAjustesCarpeta() {
     if (e.antivirus && e.antivirus.estado !== "no_aplica") {
       c.append(el("h2", { texto: "Antivirus de Windows (al crearla)" }), ...lineaAntivirus(e.antivirus));
     }
+  } else if (ajc.pestana === "versiones") {
+    pintarVersionesCarpeta(c);
   } else {
     pintarReglas(c);
   }
   document.getElementById("central").replaceChildren(el("div", { clase: "ajustes-carpeta" }, barra, c));
+}
+
+// ── Versiones y protección (V-07-E11, E12; set H: HU-1.19, HU-1.20) ──────────
+
+async function cargarVersionesCarpeta(espacio) {
+  try {
+    const [a, g] = await Promise.all([
+      invocar("ajustes_carpeta", { espacio }),
+      invocar("grandes", { espacio }),
+    ]);
+    ajc.versiones = a;
+    ajc.grandes = g;
+    if (ajc.umbralEditado === undefined || ajc.umbralEditado === null) ajc.umbralEditado = String(a.umbral_mb);
+  } catch (err) {
+    ajc.versiones = null;
+    ajc.mensaje = { bien: false, texto: String(err) };
+  }
+}
+
+async function cambiarAjustesCarpeta(cambios, bien) {
+  try {
+    const antes = ajc.versiones;
+    ajc.versiones = await invocar("cambiar_ajustes_carpeta", {
+      espacio: ajc.espacio, ahorrarEspacio: null, umbralMb: null, avisarGrandes: null, ...cambios,
+    });
+    ajc.grandes = await invocar("grandes", { espacio: ajc.espacio });
+    ajc.umbralEditado = String(ajc.versiones.umbral_mb);
+    let texto = bien;
+    if (antes && ajc.versiones.umbral_mb < antes.umbral_mb && ajc.versiones.por_encima > antes.por_encima) {
+      texto += ` Ahora ${cuantos(ajc.versiones.por_encima, "archivo pasa", "archivos pasan")} del umbral y no ${ajc.versiones.por_encima === 1 ? "tendrá" : "tendrán"} copia previa en sus próximas versiones.`;
+    }
+    ajc.mensaje = { bien: true, texto };
+  } catch (err) {
+    ajc.mensaje = { bien: false, texto: String(err) };
+  }
+  pintarAjustesCarpeta();
+  actualizarEspacios();
+}
+
+function pintarVersionesCarpeta(c) {
+  const a = ajc.versiones;
+  c.append(el("h2", { texto: "Versiones y protección" }));
+  if (ajc.mensaje) c.append(el("p", { clase: ajc.mensaje.bien ? "mensaje-bien" : "mensaje-error", texto: ajc.mensaje.texto }));
+  if (!a) return;
+  // E12: «Ahorrar espacio» (D-80).
+  const ahorro = el("input", {
+    attrs: { type: "checkbox", id: "ahorrar-espacio" },
+    on: { change: (ev) => cambiarAjustesCarpeta({ ahorrarEspacio: ev.target.checked },
+      ev.target.checked ? "«Ahorrar espacio» encendido." : "«Ahorrar espacio» apagado.") },
+  });
+  ahorro.checked = a.ahorrar_espacio;
+  c.append(
+    el("h3", { texto: "Guardados de otros programas" }),
+    el("label", { clase: "casilla" }, ahorro, ` Ahorrar espacio: una versión cada ${a.ventana_min} minutos como máximo`),
+    el("p", { clase: "tenue", texto: a.ahorrar_espacio
+      ? `Si un programa cambia un archivo fuera de Atmosphere, se espera ${a.ventana_min} minutos desde el primer cambio y se guarda lo último: como mucho una versión cada ${a.ventana_min} minutos. Lo que cambias desde Atmosphere siempre crea versión. No se aplica a lo que tiene la regla «Nunca agrupar».`
+      : `Apagado: cada guardado crea versión, salvo que un programa guarde el mismo archivo más de ${a.rafaga} veces en un minuto; entonces se guarda una por minuto, la última. En «Reglas» se cambia por archivo o carpeta.` }));
+  // E11: umbral de archivo grande.
+  const umbral = el("input", {
+    clase: "numero",
+    attrs: { type: "number", min: "1", max: "102400", step: "1", id: "umbral-grande", "aria-label": "Umbral de archivo grande en MB" },
+    on: { input: (ev) => { ajc.umbralEditado = ev.target.value; } },
+  });
+  umbral.value = ajc.umbralEditado ?? String(a.umbral_mb);
+  const guardar = boton("Guardar", () => {
+    const mb = Number(ajc.umbralEditado);
+    if (!Number.isInteger(mb) || mb < 1 || mb > 102400) {
+      ajc.mensaje = { bien: false, texto: "Escribe un número entero de MB entre 1 y 102 400." };
+      pintarAjustesCarpeta();
+      return;
+    }
+    cambiarAjustesCarpeta({ umbralMb: mb }, `Umbral de archivo grande: ${mb} MB.`);
+  }, "secundario");
+  const avisar = el("input", {
+    attrs: { type: "checkbox", id: "avisar-grandes" },
+    on: { change: (ev) => cambiarAjustesCarpeta({ avisarGrandes: ev.target.checked },
+      ev.target.checked ? "Se avisará de los archivos grandes." : "No se avisará de los archivos grandes.") },
+  });
+  avisar.checked = a.avisar_grandes;
+  c.append(
+    el("h3", { texto: "Archivos grandes" }),
+    el("div", { clase: "fila-umbral" }, el("label", { attrs: { for: "umbral-grande" }, texto: "Umbral de archivo grande:" }), umbral, " MB ", guardar),
+    el("p", { clase: "tenue", texto: `Por encima de este tamaño, Atmosphere no guarda copia previa: los cambios hechos fuera de Atmosphere no se pueden deshacer. Vale para las versiones que se guarden a partir de ahora. Ahora hay ${cuantos(a.por_encima, "archivo", "archivos")} por encima.` }),
+    el("label", { clase: "casilla" }, avisar, " Avisar cuando aparezca uno"));
+  if (ajc.grandes?.length) {
+    c.append(el("ul", { clase: "lista-grandes" }, ...ajc.grandes.slice(0, 200).map((g) =>
+      el("li", { texto: `${g.ruta} · ${g.tipo} · ${tamano(g.tamano)}` }))));
+  }
+}
+
+// ── A-02: archivo grande sin copia previa (set H, HU-1.20) ───────────────────
+
+const a02 = { mostrando: false, vistos: new Set() };
+
+/** Texto de A-02 según los tipos (D-58: un documento conserva la versión anterior si el
+ *  programa guarda con un archivo nuevo, como Word; un texto grande, nunca). */
+function explicacionGrande(tipos, varios) {
+  const lo = varios ? "los" : "lo";
+  const base = `Atmosphere guarda sus versiones cuando ${lo} cambias desde Atmosphere o desde otro equipo, pero no guarda una copia previa: `;
+  const texto = tipos.has("Texto");
+  const doc = tipos.has("Documento");
+  if (texto && !doc) return `${base}si ${lo} cambias directamente en el Explorador o con otro programa, la versión anterior no se podrá recuperar.`;
+  if (doc && !texto) return `${base}si un programa ${lo} guarda escribiendo encima del archivo (como hacen algunos editores y lectores de PDF), la versión anterior no se podrá recuperar. Los programas que guardan con un archivo nuevo, como Word, sí la dejan.`;
+  return `${base}si los cambias fuera de Atmosphere, la versión anterior no se podrá recuperar. De los documentos, sí, si el programa guarda con un archivo nuevo, como Word.`;
+}
+
+/** Muestra A-02 una vez por archivo, cuando la carpeta tiene archivos grandes sin avisar. */
+function avisarGrandes() {
+  if (a02.mostrando || !document.getElementById("dialogo").hidden) return;
+  const e = exp.espacios.find((x) => (x.grandes || []).some((g) => !a02.vistos.has(`${x.id}/${g.id}`)));
+  if (!e) return;
+  const grandes = e.grandes;
+  for (const g of grandes) a02.vistos.add(`${e.id}/${g.id}`);
+  a02.mostrando = true;
+  const umbral = infoUmbral(e);
+  const no = el("input", { attrs: { type: "checkbox", id: "a02-no-volver" } });
+  const contenido = [];
+  if (grandes.length === 1) {
+    const g = grandes[0];
+    contenido.push(el("p", {}, el("strong", { texto: `${g.ruta} (${tamano(g.tamano)}) pasa de ${umbral}.` })),
+      el("p", { texto: explicacionGrande(new Set([g.tipo]), false) }));
+  } else {
+    contenido.push(el("p", {}, el("strong", { texto: `${grandes.length} archivos de «${e.nombre}» pasan de ${umbral} y no tienen copia previa.` })),
+      el("ul", { clase: "lista-grandes" }, ...grandes.slice(0, 5).map((g) => el("li", { texto: `${g.ruta} · ${tamano(g.tamano)}` })),
+        ...(grandes.length > 5 ? [el("li", { clase: "tenue", texto: `y ${grandes.length - 5} más` })] : [])),
+      el("p", { texto: explicacionGrande(new Set(grandes.map((g) => g.tipo)), true) }));
+  }
+  let hecho = false;
+  const fin = async (ver) => {
+    if (hecho) return;
+    hecho = true;
+    alCerrarDialogo = null;
+    cerrarDialogo();
+    try {
+      await invocar("grandes_vistos", { espacio: e.id, ids: grandes.map((g) => g.id), noVolver: no.checked });
+    } catch (err) {
+      mostrarFallo(String(err));
+    }
+    a02.mostrando = false;
+    if (ver) abrirAjustesCarpeta(e.id, "versiones");
+  };
+  const entendido = boton("Entendido", () => fin(false), "primario");
+  dialogo("Archivo grande sin copia previa",
+    ...contenido,
+    el("label", { clase: "casilla" }, no, " No volver a avisar en esta carpeta"),
+    el("div", { clase: "asistente-botones" }, boton("Ver los archivos grandes", () => fin(true), "secundario"), entendido));
+  document.getElementById("dialogo-cerrar").hidden = true;
+  alCerrarDialogo = () => fin(false);
+  entendido.focus();
+}
+
+/** El umbral en palabras («50 MB»); la vista de ajustes lo tiene si se abrió. */
+function infoUmbral(e) {
+  if (ajc.espacio === e.id && ajc.versiones) return `${ajc.versiones.umbral_mb} MB`;
+  return e.umbral_grande_mb ? `${e.umbral_grande_mb} MB` : "el umbral";
+}
+
+/** Cómo se recogió lo cambiado con la app cerrada (HU-1.21). */
+function textoArranque(a) {
+  const lectura = a.ms_lectura === null || a.ms_lectura === undefined ? "la lectura completa sigue en curso"
+    : `la lectura completa tardó ${(a.ms_lectura / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 })} s`
+      + (a.solo_lectura && a.solo_lectura.length ? ` y encontró ${cuantos(a.solo_lectura.length, "cambio más", "cambios más")}` : a.via === "diario" ? " y no encontró nada más" : "");
+  if (a.via === "diario") {
+    return `Al abrir: ${cuantos(a.por_diario.length, "cambio hecho", "cambios hechos")} con la app cerrada, recogidos con el diario USN en ${a.ms_diario} ms; ${lectura}.`;
+  }
+  return `Al abrir: ${a.texto}; ${lectura}.`;
 }
 
 /** Las reglas que quedarían con la edición en curso, como `[patrón, política]`. */

@@ -106,6 +106,8 @@ pub enum Decision {
 }
 
 /// Lo que se manda al escritor por cada ruta.
+// Viven poco (un grupo de hasta 500 rutas) y casi todos son `Version`: no compensa una caja.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CambioDisco {
     /// Una versión nueva de origen `disco`.
@@ -121,6 +123,10 @@ pub enum CambioDisco {
         /// La versión anterior compartía el archivo (enlace duro) y se ha perdido: su
         /// `version_id` y su huella.
         perdida: Option<(i64, [u8; 32])>,
+        /// La versión anterior no tenía copia previa (texto por encima del umbral de archivo
+        /// grande, o multimedia; ARQ 6.5, HU-1.20) y su contenido se ha perdido al cambiar el
+        /// archivo. No cuenta lo que tiene la regla «sin historial».
+        sin_copia: bool,
     },
     /// Solo el estado en disco.
     Estado {
@@ -449,6 +455,7 @@ pub fn leido(
                 hecho: h,
                 fs_id: disco.fs_id,
                 perdida,
+                sin_copia: false,
             })
         }
         Indexado::Ausente(id) => Some(CambioDisco::Estado {
@@ -653,7 +660,12 @@ pub fn aplicar(
                 let x = crate::indexar::procesar(&pendiente, &param, umbral, c);
                 let ocupado = matches!(x, Indexado::EnUso(_));
                 match leido(pendiente.file_id, &ruta, &actual, &disco, x, &whole) {
-                    Some(c) => {
+                    Some(mut c) => {
+                        if let CambioDisco::Version { sin_copia, .. } = &mut c {
+                            *sin_copia = actual.storage == "none"
+                                && actual.huella.is_some()
+                                && !pendiente.sin_historial;
+                        }
                         if matches!(c, CambioDisco::Version { .. }) {
                             g.versionadas.push(ruta);
                         }

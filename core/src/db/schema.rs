@@ -32,6 +32,12 @@ pub(super) const SPACE: &[Migration] = &[
         version: 5,
         sql: include_str!("../../../docs/esquema/migraciones/space-5.sql"),
     },
+    // Esquema v1.8 (set H de la fase 1): «Ahorrar espacio», avisos de archivo grande y marca
+    // del diario USN (D-80, D-81).
+    Migration {
+        version: 6,
+        sql: include_str!("../../../docs/esquema/migraciones/space-6.sql"),
+    },
 ];
 
 pub(super) const DEVICE: &[Migration] = &[

@@ -3,16 +3,16 @@
 Generado el 2026-12-16 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 26 %
+## Avance global: 28 %
 
-`██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 61 de 236 puntos · 32 de 125 historias
+`███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 66 de 236 puntos · 35 de 125 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 54 | 19 | 35/97 | `███████░░░░░░░░░░░░░` 36 % |
+| 1 · Motor local (Windows) | 54 | 22 | 40/97 | `████████░░░░░░░░░░░░` 41 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -27,7 +27,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
 | E1.1 Esqueleto de la app | 10 | 4 | `████░░░░░░` 39 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 7 | `████████░░` 78 % |
-| E1.3 Versiones | 10 | 7 | `███████░░░` 72 % |
+| E1.3 Versiones | 10 | 10 | `██████████` 100 % |
 | E1.4 Organizar | 5 | 1 | `█░░░░░░░░░` 12 % |
 | E1.5 Borrar y recuperar | 3 | 0 | `░░░░░░░░░░` 0 % |
 | E1.6 Fotos y archivos pesados | 4 | 0 | `░░░░░░░░░░` 0 % |
@@ -62,14 +62,12 @@ Ninguna.
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | S | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | S | E1.3 Versiones |
-| [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | M | E1.3 Versiones |
-| [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | M | E1.3 Versiones |
 | [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | M | E1.4 Organizar |
 | [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | M | E1.5 Borrar y recuperar |
 | [HU-1.29](historias/F1/HU-1.29.md) | Añadir archivos a la carpeta compartida desde la app | S | E1.6 Fotos y archivos pesados |
 | [HU-1.36](historias/F1/HU-1.36.md) | Registro de actividad | M | E1.8 Actividad y protecciones |
 | [HU-1.40](historias/F1/HU-1.40.md) | Aviso de poco espacio libre | S | E1.8 Actividad y protecciones |
+| [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | M | E1.8 Actividad y protecciones |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | M | E1.1 Esqueleto de la app |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | S | E1.2 Crear y explorar una carpeta compartida |
@@ -117,9 +115,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 16. [x] [HU-1.16](historias/F1/HU-1.16.md) Historial de documentos y otros binarios (S)
 17. [x] [HU-1.17](historias/F1/HU-1.17.md) Restaurar una versión anterior (M)
 18. [x] [HU-1.18](historias/F1/HU-1.18.md) El historial ocupa solo lo que cambia (M)
-19. [ ] [HU-1.19](historias/F1/HU-1.19.md) Autoguardado: una versión cada diez minutos (S)
-20. [ ] [HU-1.20](historias/F1/HU-1.20.md) Archivos grandes: aviso y protección (M)
-21. [ ] [HU-1.21](historias/F1/HU-1.21.md) Recoger los cambios hechos con la app cerrada (M)
+19. [x] [HU-1.19](historias/F1/HU-1.19.md) Autoguardado: una versión cada diez minutos (S)
+20. [x] [HU-1.20](historias/F1/HU-1.20.md) Archivos grandes: aviso y protección (M)
+21. [x] [HU-1.21](historias/F1/HU-1.21.md) Recoger los cambios hechos con la app cerrada (M)
 22. [ ] [HU-1.22](historias/F1/HU-1.22.md) Renombrar y mover desde el Explorador sin perder el historial (M)
 23. [ ] [HU-1.23](historias/F1/HU-1.23.md) Renombrar, mover y crear carpetas desde la app (M)
 24. [ ] [HU-1.24](historias/F1/HU-1.24.md) Nombres que no valen en otros sistemas (S)
@@ -246,9 +244,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.16](historias/F1/HU-1.16.md) | Historial de documentos y otros binarios | 1 | S | Hecha | HU-1.14 |
 | [HU-1.17](historias/F1/HU-1.17.md) | Restaurar una versión anterior | 1 | M | Hecha | HU-1.14 |
 | [HU-1.18](historias/F1/HU-1.18.md) | El historial ocupa solo lo que cambia | 1 | M | Hecha | HU-1.10, HU-1.12 |
-| [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | 1 | S | Pendiente | HU-1.12 |
-| [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | 1 | M | Pendiente | HU-1.12 |
-| [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | 1 | M | Pendiente | HU-1.12 |
+| [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | 1 | S | Hecha | HU-1.12 |
+| [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | 1 | M | Hecha | HU-1.12 |
+| [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | 1 | M | Hecha | HU-1.12 |
 | [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | 1 | M | Pendiente | HU-1.14 |
 | [HU-1.23](historias/F1/HU-1.23.md) | Renombrar, mover y crear carpetas desde la app | 1 | M | Pendiente | HU-1.22 |
 | [HU-1.24](historias/F1/HU-1.24.md) | Nombres que no valen en otros sistemas | 1 | S | Pendiente | HU-1.23 |
