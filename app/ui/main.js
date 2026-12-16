@@ -63,8 +63,33 @@ function dialogo(titulo, ...contenido) {
   document.getElementById("dialogo-cerrar").focus();
 }
 
+let alCerrarDialogo = null;
+
 function cerrarDialogo() {
   document.getElementById("dialogo").hidden = true;
+  document.getElementById("dialogo-cerrar").hidden = false;
+  const f = alCerrarDialogo;
+  alCerrarDialogo = null;
+  if (f) f();
+}
+
+/** Diálogo con dos botones (A-07, A-13). Devuelve `true` si se pulsa el principal. */
+function confirmar(titulo, texto, principal, otro = "Cancelar") {
+  return new Promise((resolver) => {
+    let hecho = false;
+    const fin = (v) => {
+      if (hecho) return;
+      hecho = true;
+      alCerrarDialogo = null;
+      cerrarDialogo();
+      resolver(v);
+    };
+    const b = boton(principal, () => fin(true), "primario");
+    dialogo(titulo, el("p", { texto }), el("div", { clase: "asistente-botones" }, boton(otro, () => fin(false), "secundario"), b));
+    document.getElementById("dialogo-cerrar").hidden = true;
+    alCerrarDialogo = () => fin(false);
+    b.focus();
+  });
 }
 
 // ── Estado de la ventana ───────────────────────────────────────────────────
@@ -468,7 +493,9 @@ async function actualizarEspacios() {
   // Cambios en el disco (set E): si la carpeta abierta ha guardado algo desde la última vez,
   // la lista y el panel se actualizan.
   const abierta = infoEspacio(exp.espacio);
-  const marca = abierta?.vigilancia ? `${abierta.vigilancia.grupos}` : "";
+  const marca = abierta?.vigilancia
+    ? `${abierta.vigilancia.grupos}/${abierta.restauradas}/${(abierta.restauraciones || []).length}`
+    : "";
   const cambio = exp.marcaVigilancia !== undefined && marca !== exp.marcaVigilancia;
   exp.marcaVigilancia = marca;
   if (cambio && ventana.vista === "explorador" && !leyendo.length) {
@@ -477,7 +504,7 @@ async function actualizarEspacios() {
   }
   // Con el historial abierto, una versión nueva aparece arriba (V-03).
   if (cambio && ventana.vista === "historial" && his.espacio === exp.espacio) recargarHistorial();
-  const vigilando = exp.espacios.some((e) => e.vigilancia?.activa);
+  const vigilando = exp.espacios.some((e) => e.vigilancia?.activa || (e.restauraciones || []).length);
   if (leyendo.length || antivirus) {
     exp.sondeo = setTimeout(async () => {
       await actualizarEspacios();
@@ -1162,7 +1189,8 @@ function accionesHistorial() {
     boton("Comparar seleccionadas", () => compararMarcadas(), "secundario", { disabled: !dos, title: dos ? "" : "Marca dos versiones" }),
     boton("Comparar con la actual", () => abrirComparacion(v.numero, actual.numero), "secundario",
       { disabled: !conservada || !actual || v.actual || !actual.conservada }),
-    boton("Restaurar esta versión", null, "secundario", { disabled: true, title: "Llega en el set G de la fase 1" }),
+    boton("Restaurar esta versión", () => pedirRestaurar(v), "secundario",
+      { disabled: !conservada || v.actual || !!pendienteDe(his.id), title: v?.actual ? "Es la versión actual" : "" }),
     boton("Abrir esta versión", () => abrirVersion(v.numero), "secundario", { disabled: !conservada }),
     boton("Guardar una copia…", () => guardarVersion(v.numero), "secundario", { disabled: !conservada }));
 }
@@ -1184,6 +1212,12 @@ function pintarHistorial() {
     el("p", { clase: "tenue his-sub", texto: `${d.tipo} · ${d.ruta} · ${d.proteccion}` }),
     accionesHistorial(),
   ];
+  const pend = pendienteDe(d.id);
+  if (pend) {
+    partes.push(el("div", { clase: "his-nota aviso" },
+      el("p", { texto: `Restauración de la v${pend.desde} esperando: el archivo está abierto en otro programa. Se completará sola en cuanto lo cierres.` }),
+      boton("Cancelar la restauración", () => cancelarRestauracion(d.id, d.nombre), "secundario")));
+  }
   if (d.sin_historial) partes.push(el("p", { clase: "his-nota", texto: d.sin_historial }));
   else if (d.versiones.length === 1) {
     partes.push(el("p", { clase: "his-nota tenue", texto: "Este archivo solo tiene una versión. Las siguientes aparecerán aquí cuando cambie." }));
@@ -1345,6 +1379,64 @@ async function guardarVersion(n) {
   }
 }
 
+// ── Restaurar (set G: HU-1.17, HU-1.25; A-07, A-13) ─────────────────────────
+
+/** La restauración pendiente de un archivo (está en uso), si la hay. */
+function pendienteDe(id) {
+  return infoEspacio(his.espacio || exp.espacio)?.restauraciones?.find((p) => p.id === id) || null;
+}
+
+/** A-07: confirma y restaura; si el archivo está en uso, A-13. */
+async function pedirRestaurar(v) {
+  if (!v || !v.conservada || v.actual) return;
+  const actual = versionActual();
+  const nueva = Math.max(...his.datos.versiones.map((x) => x.numero)) + 1;
+  const ok = await confirmar("Restaurar versión",
+    `Se creará una versión nueva (v${nueva}) con el contenido de la v${v.numero} (${fecha(v.fecha_ms)}). La versión actual${actual ? ` (v${actual.numero})` : ""} seguirá en el historial.`,
+    "Restaurar");
+  if (!ok) return;
+  let r;
+  try {
+    r = await invocar("restaurar", { espacio: his.espacio, id: his.id, version: v.numero });
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  await actualizarEspacios();
+  if (r.estado === "hecha") {
+    document.getElementById("estado-tarea").textContent = `Restaurada la v${v.numero} de ${r.nombre} (nueva v${r.version}).`;
+    if (ventana.vista === "comparar") volverAlHistorial();
+    await recargarHistorial();
+    his.sel = r.version;
+    if (ventana.vista === "historial") pintarHistorial();
+    pintarPanelVersion();
+    return;
+  }
+  // En uso (A-13).
+  if (enHistorial()) {
+    if (ventana.vista === "comparar") volverAlHistorial();
+    else pintarHistorial();
+  }
+  const seguir = await confirmar(`${r.nombre} está abierto en otro programa`,
+    `Windows no deja cambiarlo mientras está abierto. Atmosphere lo intentará de nuevo sola; en cuanto cierres el programa, se aplicará la restauración.`,
+    "Entendido", "Cancelar la restauración");
+  if (!seguir) await cancelarRestauracion(his.id, r.nombre);
+}
+
+async function cancelarRestauracion(id, nombre) {
+  let texto = "";
+  try {
+    const cancelada = await invocar("cancelar_restauracion", { espacio: his.espacio || exp.espacio, id });
+    texto = cancelada ? `Restauración de ${nombre} cancelada.` : `La restauración de ${nombre} ya se había completado.`;
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  await actualizarEspacios();
+  document.getElementById("estado-tarea").textContent = texto;
+  if (ventana.vista === "historial") await recargarHistorial();
+  if (ventana.vista === "tareas") pintarTareas();
+}
+
 // ── V-03.b: diferencias ─────────────────────────────────────────────────────
 
 async function abrirComparacion(izq, der) {
@@ -1414,7 +1506,9 @@ function pintarComparacion() {
     pie.append(el("span", { texto: `Izquierda: ${c.izquierda.codificacion}, ${c.izquierda.finales} · Derecha: ${c.derecha.codificacion}, ${c.derecha.finales}` }));
   }
   if (!c.izquierda.actual) {
-    pie.append(boton("Restaurar la versión de la izquierda", null, "secundario", { disabled: true, title: "Llega en el set G de la fase 1" }));
+    const izq = his.datos.versiones.find((v) => v.numero === c.izquierda.numero);
+    pie.append(boton("Restaurar la versión de la izquierda", () => pedirRestaurar(izq), "secundario",
+      { disabled: !izq?.conservada || !!pendienteDe(his.id) }));
   }
   partes.push(pie);
   document.getElementById("central").replaceChildren(el("div", { clase: "historial comparacion" }, ...partes));
@@ -1569,6 +1663,9 @@ function listaDeTareas() {
     if (vg && (vg.pendientes > 0 || vg.error)) {
       v.push({ e, tipo: "Cambios en el disco", grupo: vg.error && !vg.pendientes ? "con_error" : "en_curso" });
     }
+    for (const p of e.restauraciones || []) {
+      v.push({ e, tipo: "Restaurar", grupo: "en_espera", restauracion: p });
+    }
     const av = e.antivirus;
     if (av && av.estado !== "no_aplica") {
       v.push({
@@ -1593,9 +1690,18 @@ function pintarTareas() {
       attrs: { role: "tab", "aria-selected": String(tareas.filtro === g) },
       on: { click: () => { tareas.filtro = g; pintarTareas(); } },
     })));
-  const filas = todas.filter((x) => x.grupo === tareas.filtro).map(({ e, tipo }) => {
-    const partes = [el("div", { clase: "tarea-titulo", texto: `${tipo} · ${e.nombre} (este equipo)` })];
-    if (tipo === "Análisis del antivirus") {
+  const filas = todas.filter((x) => x.grupo === tareas.filtro).map(({ e, tipo, restauracion }) => {
+    const partes = [el("div", { clase: "tarea-titulo", texto: restauracion
+      ? `Restaurar la v${restauracion.desde} de ${restauracion.ruta} · ${e.nombre}`
+      : `${tipo} · ${e.nombre} (este equipo)` })];
+    if (restauracion) {
+      partes.push(el("p", { texto: "Esperando: el archivo está abierto en otro programa. Se completará sola en cuanto lo cierres." }),
+        el("p", { clase: "tenue", texto: `Pedida ${fecha(restauracion.pedida_ms)}.` }),
+        boton("Cancelar la restauración", () => {
+          his.espacio = e.id;
+          cancelarRestauracion(restauracion.id, restauracion.ruta);
+        }, "secundario"));
+    } else if (tipo === "Análisis del antivirus") {
       partes.push(...lineaAntivirus(e.antivirus));
     } else if (tipo === "Cambios en el disco") {
       const vg = e.vigilancia;
@@ -1708,17 +1814,33 @@ function pintarAjustesCarpeta() {
 }
 
 /** Las reglas que quedarían con la edición en curso, como `[patrón, política]`. */
+/** Las reglas como quedarían: `[patrón, política, ráfagas]` (ráfagas: null = lo de la
+ *  carpeta, 0 = nunca agrupar, n = más de n guardados por minuto; D-80). */
 function reglasPropuestas() {
-  const actuales = ajc.datos.reglas.map((r) => [r.patron, r.politica]);
+  const actuales = ajc.datos.reglas.map((r) => [r.patron, r.politica, r.rafaga ?? null]);
   const ed = ajc.edicion;
   if (!ed) return actuales;
-  if (ed.tipo === "anadir") return [...actuales, [ed.patron.trim(), ed.politica]];
-  if (ed.tipo === "editar") return actuales.map((r, i) => (i === ed.i ? [ed.patron.trim(), ed.politica] : r));
+  const editada = () => [ed.patron.trim(), ed.politica, ed.rafaga ?? null];
+  if (ed.tipo === "anadir") return [...actuales, editada()];
+  if (ed.tipo === "editar") return actuales.map((r, i) => (i === ed.i ? editada() : r));
   if (ed.tipo === "quitar") return actuales.filter((_, i) => i !== ed.i);
   // Plantilla: las que falten, al final.
   const tiene = (p) => actuales.some(([x]) => x.toLowerCase() === p.toLowerCase());
-  return [...actuales, ...ajc.datos.plantilla.filter(([p]) => !tiene(p))];
+  return [...actuales, ...ajc.datos.plantilla.filter(([p]) => !tiene(p)).map(([p, pol]) => [p, pol, null])];
 }
+
+/** Las ráfagas de una regla en palabras (D-80). */
+function textoRafaga(n) {
+  if (n === null || n === undefined) return "Lo de la carpeta";
+  if (n === 0) return "Nunca agrupar";
+  return `Más de ${n} por minuto`;
+}
+
+const OPCIONES_RAFAGA = [
+  ["", "Lo de la carpeta (más de 5 guardados por minuto)"],
+  ["0", "Nunca agrupar: cada guardado, una versión"],
+  ...[2, 3, 10, 20, 30, 60].map((n) => [String(n), `Más de ${n} guardados por minuto`]),
+];
 
 function editarRegla(ed) {
   ajc.edicion = ed;
@@ -1809,14 +1931,17 @@ function pintarReglas(c) {
   } else {
     const tabla = el("div", { clase: "tabla-reglas", attrs: { role: "table", "aria-label": "Reglas" } },
       el("div", { clase: "fila-regla cabecera", attrs: { role: "row" } },
-        el("span", { texto: "Patrón" }), el("span", { texto: "Qué hacer" }), el("span", { texto: "Afecta a" }), el("span")));
+        el("span", { texto: "Patrón" }), el("span", { texto: "Qué hacer" }),
+        el("span", { texto: "Ráfagas", title: "Si se guarda muchas veces seguidas, una versión por minuto" }),
+        el("span", { texto: "Afecta a" }), el("span")));
     d.reglas.forEach((r, i) => {
       tabla.append(el("div", { clase: `fila-regla ${ed && ed.i === i ? "editando" : ""}`, attrs: { role: "row" } },
         el("span", { clase: "patron", texto: r.patron, title: r.origen === "plantilla" ? "De la plantilla de código" : "" }),
         el("span", { texto: r.texto }),
+        el("span", { clase: r.rafaga === null || r.rafaga === undefined ? "tenue" : "", texto: r.politica === "versionar" ? textoRafaga(r.rafaga) : "—" }),
         el("span", { clase: "tenue", texto: cuantos(r.afecta, "elemento", "elementos") }),
         el("span", { clase: "acciones-regla" },
-          boton("Editar", () => editarRegla({ tipo: "editar", i, patron: r.patron, politica: r.politica }), "boton-texto", { disabled: ocupado }),
+          boton("Editar", () => editarRegla({ tipo: "editar", i, patron: r.patron, politica: r.politica, rafaga: r.rafaga ?? null }), "boton-texto", { disabled: ocupado }),
           boton("Quitar", () => editarRegla({ tipo: "quitar", i }), "boton-texto", { disabled: ocupado }))));
     });
     c.append(tabla);
@@ -1833,12 +1958,26 @@ function pintarReglas(c) {
           if (v === ed.politica) o.selected = true;
           return o;
         }));
-      sel.addEventListener("change", () => { ed.politica = sel.value; ajc.previa = null; pintarPrevia(); pedirPrevia(); });
+      const raf = el("select", { attrs: { id: "rafaga-regla" } },
+        ...OPCIONES_RAFAGA.map(([v, t]) => {
+          const o = el("option", { texto: t, attrs: { value: v } });
+          if (v === (ed.rafaga === null || ed.rafaga === undefined ? "" : String(ed.rafaga))) o.selected = true;
+          return o;
+        }));
+      raf.disabled = ed.politica !== "versionar";
+      raf.addEventListener("change", () => { ed.rafaga = raf.value === "" ? null : Number(raf.value); ajc.previa = null; pintarPrevia(); pedirPrevia(); });
+      sel.addEventListener("change", () => {
+        ed.politica = sel.value;
+        raf.disabled = ed.politica !== "versionar";
+        ajc.previa = null; pintarPrevia(); pedirPrevia();
+      });
       caja.append(
         el("h3", { texto: ed.tipo === "anadir" ? "Añadir regla" : "Editar regla" }),
         el("div", { clase: "campos-regla" },
           el("label", { attrs: { for: "patron-regla" }, texto: "Patrón" }), entrada,
-          el("label", { attrs: { for: "politica-regla" }, texto: "Qué hacer" }), sel),
+          el("label", { attrs: { for: "politica-regla" }, texto: "Qué hacer" }), sel,
+          el("label", { attrs: { for: "rafaga-regla" }, texto: "Ráfagas" }), raf),
+        el("p", { clase: "tenue", texto: "Ráfagas: si un archivo se guarda muchas veces en un minuto desde otro programa, mientras dure se guarda una versión por minuto, la última. El archivo del disco tiene siempre lo último." }),
         el("p", { clase: "tenue", texto: "Ejemplos: «node_modules/» (una carpeta con ese nombre, esté donde esté), «*.log», «/borradores/» (solo en la raíz). Sin distinguir mayúsculas." }));
     } else if (ed.tipo === "quitar") {
       caja.append(el("h3", { texto: `Quitar la regla «${d.reglas[ed.i].patron}»` }));
@@ -1859,7 +1998,7 @@ function pintarReglas(c) {
     c.append(caja);
   } else {
     c.append(el("div", { clase: "botones-regla izquierda" },
-      boton("+ Añadir regla", () => editarRegla({ tipo: "anadir", patron: "", politica: "excluir" }), "secundario", { disabled: ocupado }),
+      boton("+ Añadir regla", () => editarRegla({ tipo: "anadir", patron: "", politica: "excluir", rafaga: null }), "secundario", { disabled: ocupado }),
       boton("Aplicar plantilla de código", () => editarRegla({ tipo: "plantilla" }), "secundario", { disabled: ocupado })));
   }
   c.append(el("details", { clase: "siempre-ignorados" },

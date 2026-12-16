@@ -29,3 +29,5 @@ avisos: []
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-15, set G (`D-80`, revisa `D-36`): la ventana de 10 minutos pasa a ser la opción **«Ahorrar espacio», apagada por defecto**. Las ráfagas de guardados (una versión por minuto) ya están, desde el set G.

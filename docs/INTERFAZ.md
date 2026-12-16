@@ -98,7 +98,7 @@ Regla: en la interfaz se usa siempre la columna central. Si una palabra no está
 | Indexación fase A / fase B | «Leyendo la carpeta…» / «Preparando el historial…» | |
 | Reglas: versionar / sin historial / excluir | **Guardar versiones** / **Sin historial** / **Ignorar** | |
 | Exclusiones fijas | «Siempre ignorados (temporales del sistema)» | |
-| Autoguardado (`D-36`) | **Agrupar guardados automáticos** («una versión cada 10 minutos como máximo») | |
+| Autoguardado (`D-36`, revisado por `D-80`) | **Ahorrar espacio** («una versión cada 10 minutos como máximo»), apagado por defecto | Las ráfagas (`D-80`) se agrupan siempre: «Ráfagas» en cada regla de la carpeta (V-07) |
 | Entrada protegida | **Protegido** | |
 | Freno de cambios masivos | **freno de seguridad** | |
 | Cuarentena | «retenidos por el freno de seguridad» | |

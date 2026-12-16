@@ -18,6 +18,7 @@ pub mod db;
 pub mod diferencias;
 pub mod equipo;
 pub mod espacio;
+pub mod fallos;
 pub mod identidad;
 pub mod indexar;
 pub mod nombres;

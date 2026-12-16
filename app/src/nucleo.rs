@@ -21,6 +21,8 @@ use serde::Serialize;
 mod analisis;
 mod espacios;
 mod historial;
+mod restaurar;
+mod ritmo;
 mod vigilancia;
 
 pub use analisis::{
@@ -34,6 +36,7 @@ pub use historial::{
     nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
+pub use restaurar::{PendienteVista, RestauracionVista};
 pub use vigilancia::InfoVigilancia;
 
 /// Resultado de una operación, con el error como texto para mostrarlo.

@@ -591,6 +591,8 @@ El emparejamiento usa CPace (estándar) atado al canal cifrado, con confirmació
 
 **Elegido y por qué.** Para cambios hechos en disco, de las versiones de un mismo archivo dentro de 10 minutos solo se conserva la última. Desactivable por espacio. Lo que se cambia desde la app o desde otro equipo siempre crea versión.
 
+**Revisado por `D-80` (usuario, 2026-12-15):** lo que preocupaba aquí lo cubre la regla de las ráfagas, que no toca los guardados normales. La ventana de 10 minutos pasa a ser una opción, **«Ahorrar espacio», apagada por defecto**, en los ajustes de la carpeta (set H, HU-1.19).
+
 ### D-37 — Solo en la red de casa · Decidido
 
 **Problema.** Un portátil en una cafetería anunciaría su presencia en una red ajena, y el identificador del anuncio permitiría seguirlo de red en red.
@@ -1218,6 +1220,33 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-80 — Restaurar en dos pasos y ráfagas de guardados · Decidido (set G de la fase 1, 2026-12-15)
+
+**Problema.** HU-1.17 pide volver a una versión anterior y HU-1.25 que se vea cuándo un archivo está en uso o no deja de cambiar. Había que decidir qué pasa con una restauración que espera a que otro programa suelte el archivo si se cierra la app, cómo se sustituye el archivo, y qué hacer con un archivo que se guarda muchas veces seguidas (al proponer «cambia sin parar», el usuario propuso una regla mejor).
+
+**Opciones y elegido.** El usuario eligió (2026-12-15):
+
+1. **Una restauración en espera sigue al volver a abrir la app:** queda en el diario de intenciones (`intents`, `kind = 'restaurar'`, paso 0) y un hilo por carpeta (`atm-restaurar`) la reintenta cada vez más espaciado (1, 2, 4… 30 s) hasta que se completa o se cancela (A-13).
+2. **Siempre en dos pasos (`D-69`):** el contenido se escribe antes en un temporal junto al archivo; el escritor apunta la intención, **aparta** el archivo actual, comprueba que es el que esperaba (tamaño y fecha de `disk_state` y la huella de la versión actual; hasta 64 MB) y **coloca** el temporal. Si no era el esperado, lo devuelve, se guarda antes ese cambio como versión (`DUD-38`) y se vuelve a intentar. Al abrir la cola, antes de leer la carpeta, una restauración cortada entre apartar y colocar se termina o se deshace. Un solo camino que probar.
+3. **Ráfagas, siempre y con umbral, configurable por archivo o carpeta** (idea del usuario): si un archivo se guarda desde otro programa más de 5 veces en un minuto, mientras dure la ráfaga queda **una versión por minuto, la última de ese minuto**; el archivo del disco tiene siempre lo último. Los guardados normales siguen siendo una versión cada uno. El umbral es `space.burst_threshold` (5) y cada regla de la carpeta puede cambiarlo para lo que casa con su patrón (`rules.burst_threshold`: un número, o 0 para no agrupar nunca), en la migración 5 de `space.sqlite`. Un archivo que no se queda quieto nunca también se guarda una vez por minuto. Si la ráfaga o los cambios duran más de 5 minutos, «Cambia sin parar».
+4. **El autoguardado de 10 minutos (`D-36`) pasa a ser la opción «Ahorrar espacio», apagada** (set H).
+5. **La batería espera los tiempos de verdad** (un minuto por ráfaga, cinco para «cambia sin parar»).
+
+Además, decidido al hacerlo:
+
+- **El restaurado es una copia**, nunca un enlace a `whole\`: editarlo en su sitio estropearía la versión de la que viene. Lo que ocupa el historial cuenta ese contenido aunque sea el actual (`Lector::ocupacion`).
+- **«En uso»** al restaurar: un renombrado que Windows rechaza por uso compartido o bloqueo (32, 33, 1224, y 5 como en TT-0.03). Al leer: un archivo abierto en exclusiva. En los dos casos el estado se pone sin revisión (`Cola::marcar_estado`) y lo que se lee se reintenta cada vez más espaciado (2, 4, 8, 16 y 30 s), sin rendirse (antes, 30 intentos).
+- **Cuándo se mira cada ruta** lo decide `app::nucleo::ritmo`, lógica pura con pruebas de tiempos inventados: 2 s sin avisos y fecha en el disco de hace más de 2 s (para las lecturas completas, sin avisos); los guardados se cuentan cada vez que la ruta se queda quieta.
+- **Morir a mitad**, en las pruebas: con la función `fallos` de `core` (solo en las dependencias de pruebas de `app`), `ATM_MORIR_EN` hace que el proceso aborte de verdad en un punto (`restaurar-apartado`, `restaurar-colocado`).
+- **Registro:** una entrada `restaurar` («ruta (v3 → v6)»), una revisión y una fila en `applied_ops`.
+- **«En uso» al leer, en Windows:** mientras otro programa escribe por un manejador abierto, Windows no avisa ni cambia el tamaño y la fecha que se leen de la carpeta, así que la app no se entera hasta que lo cierra. Lo que sí se ve es lo de un programa que guarda y se queda el archivo abierto en exclusiva: «En uso» hasta que lo suelta (lo comprobó la batería en el PC, 2026-12-16).
+
+**Lo que cuesta.** Un hilo más por carpeta mientras hay restauraciones esperando. Restaurar un documento grande copia su contenido. En una ráfaga, los guardados intermedios no quedan en el historial (sí el último de cada minuto).
+
+**Revisar si** el umbral de 5 resulta corto para algún programa de uso habitual (se cambia con una regla), o si conviene poder cambiar el de la carpeta desde la ventana.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1301,3 +1330,4 @@ Además, decidido al hacerlo:
 | D-77 | Análisis al compartir, antivirus y reglas: cómo se hacen | Decidido (set D de la fase 1) | 12 |
 | D-78 | Versionar lo que cambia en el disco: cómo se hace | Decidido (set E de la fase 1) | 12 |
 | D-79 | Historial y diferencias: documentos enteros, `similar` y cuántas versiones se conservan | Decidido (set F de la fase 1) | 12 |
+| D-80 | Restaurar en dos pasos y ráfagas de guardados | Decidido (usuario, set G de la fase 1; revisa D-36) | 12 |

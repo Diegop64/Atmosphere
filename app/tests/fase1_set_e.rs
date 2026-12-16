@@ -395,6 +395,15 @@ fn fase1_set_e_versionar_lo_que_cambia_en_disco() {
     let interna = espacio::carpeta_interna(&vol.raiz, &espacio::id_de_hex(&e.id).unwrap());
     internas.lock().unwrap().push(interna.clone());
     let fin = esperar_listo(&n, &e.id, Duration::from_secs(300));
+    // D-80 (set G): muchos guardados seguidos son una ráfaga y dejan una versión por minuto.
+    // Esta batería comprueba que cada guardado es una versión, así que estos archivos no
+    // agrupan (una regla «nunca agrupar», como la haría el usuario).
+    let mut sin_agrupar: Vec<(String, String, Option<u32>)> = plantilla
+        .iter()
+        .map(|(p, q)| (p.clone(), q.clone(), None))
+        .collect();
+    sin_agrupar.push(("nota.txt".into(), "versionar".into(), Some(0)));
+    n.cambiar_reglas_con_rafagas(&e.id, &sin_agrupar).unwrap();
     assert!(fin.vigilancia.activa, "la vigilancia está armada");
     r.ok(&format!(
         "leída y preparada: {} archivos; la vigilancia, armada desde antes de leerla",

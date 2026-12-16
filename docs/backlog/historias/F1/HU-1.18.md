@@ -4,7 +4,7 @@ titulo: El historial ocupa solo lo que cambia
 fase: 1
 epica: E1.3 Versiones
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.10, HU-1.12]
 vistas: [V-02]
 avisos: []
@@ -29,3 +29,6 @@ avisos: []
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-15, set G: comprobado con la batería (`app\tests\fase1_set_g.rs`, pasos 9 y 10): un texto de 40 MB con 19 versiones de pocas líneas, una segunda copia de un archivo y el historial del panel comparado con los paquetes y los archivos enteros de `.atmosphere` que no comparten nombre (±5 %). Corregido: un documento restaurado (una copia) cuenta en lo que ocupa el historial, y en el de un archivo cada contenido entero cuenta una vez. Los documentos siguen enteros (`D-79`): sin Word en el PC no se ha vuelto a medir.
+- 2026-12-16, cierre del set G. En el PC: `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e,1f,1g` (`pruebas-2026-12-16_105907`: 268 de 269; falló el paso 6 de la batería G por cómo estaba hecha la prueba, ver `D-80`) y `.\pruebas -Completas 1g` (`pruebas-2026-12-16_114341`): 261 de 261, la batería `fase1_set_g` con los 11 pasos y ninguno saltado (archivo abierto sin dejar borrarlo, restauración pendiente tras cerrar y abrir la app, «Cambia sin parar» a los 300 s, 19 versiones de 40 MB en 0,25 MB). Las casillas en la app, sin revisar a mano por el usuario.

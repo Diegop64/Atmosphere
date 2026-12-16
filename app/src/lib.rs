@@ -19,7 +19,7 @@ use atmosphere_core::equipo::Ventana;
 use nucleo::{
     Ajustes, AnalisisVista, AntivirusVista, Aviso, CambioVista, Candidatura, ComparacionVista,
     DetalleVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
-    PreviaVista, ReglasVista, Resultado, Vista,
+    PreviaVista, ReglasVista, RestauracionVista, Resultado, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -212,9 +212,12 @@ async fn reglas(app: AppHandle, espacio: String) -> Resultado<ReglasVista> {
 async fn vista_previa_reglas(
     app: AppHandle,
     espacio: String,
-    reglas: Vec<(String, String)>,
+    reglas: Vec<(String, String, Option<u32>)>,
 ) -> Resultado<PreviaVista> {
-    en_segundo_plano(app, move |n| n.vista_previa_reglas(&espacio, &reglas)).await?
+    en_segundo_plano(app, move |n| {
+        n.vista_previa_reglas_con_rafagas(&espacio, &reglas)
+    })
+    .await?
 }
 
 /// V-07-E08, Guardar.
@@ -222,9 +225,12 @@ async fn vista_previa_reglas(
 async fn cambiar_reglas(
     app: AppHandle,
     espacio: String,
-    reglas: Vec<(String, String)>,
+    reglas: Vec<(String, String, Option<u32>)>,
 ) -> Resultado<CambioVista> {
-    en_segundo_plano(app, move |n| n.cambiar_reglas(&espacio, &reglas)).await?
+    en_segundo_plano(app, move |n| {
+        n.cambiar_reglas_con_rafagas(&espacio, &reglas)
+    })
+    .await?
 }
 
 /// V-01-E01.
@@ -350,6 +356,25 @@ async fn guardar_version(
     .map_err(|e| format!("La tarea se interrumpió: {e}"))?
 }
 
+// ── Restaurar (set G) ───────────────────────────────────────────────────────────────────
+
+/// A-07 «Restaurar» (HU-1.17). Si el archivo está en uso, queda pendiente (A-13).
+#[tauri::command]
+async fn restaurar(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    version: i64,
+) -> Resultado<RestauracionVista> {
+    en_segundo_plano(app, move |n| n.restaurar(&espacio, &id, version)).await?
+}
+
+/// A-13 «Cancelar la restauración».
+#[tauri::command]
+async fn cancelar_restauracion(app: AppHandle, espacio: String, id: String) -> Resultado<bool> {
+    en_segundo_plano(app, move |n| n.cancelar_restauracion(&espacio, &id)).await?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -465,6 +490,8 @@ pub fn run() {
             comparar,
             abrir_version,
             guardar_version,
+            restaurar,
+            cancelar_restauracion,
             salir
         ])
         .run(tauri::generate_context!())

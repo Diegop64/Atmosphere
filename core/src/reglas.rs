@@ -100,6 +100,10 @@ pub struct Regla {
     pub politica: Politica,
     /// De dónde viene.
     pub origen: Origen,
+    /// Ráfagas de guardados (`D-80`): `None`, lo de la carpeta (`space.burst_threshold`);
+    /// `Some(0)`, nunca agrupar; `Some(n)`, más de `n` guardados en un minuto dejan una
+    /// versión por minuto.
+    pub rafaga: Option<u32>,
 }
 
 impl Regla {
@@ -109,6 +113,7 @@ impl Regla {
             patron: patron.trim().to_string(),
             politica,
             origen,
+            rafaga: None,
         }
     }
 }
@@ -241,6 +246,18 @@ pub fn politica<'a>(
         }
     }
     (Politica::Versionar, None)
+}
+
+/// El umbral de ráfagas de una ruta (`D-80`): el de la primera regla que casa con ella (o
+/// con una de sus carpetas) y lo dice; si ninguna lo dice, `por_defecto` (el de la carpeta
+/// compartida). 0 = nunca agrupar.
+pub fn rafaga(reglas: &[Regla], ruta: &str, carpeta: bool, por_defecto: u32) -> u32 {
+    match politica(reglas, ruta, carpeta).1 {
+        Some(Regla {
+            rafaga: Some(n), ..
+        }) => *n,
+        _ => por_defecto,
+    }
 }
 
 /// Si es un archivo o carpeta que no se suele querer compartir (ARQ 6.11), y de qué tipo.

@@ -181,10 +181,11 @@ fn origen(v: &VersionHistorial) -> String {
     }
 }
 
-/// V-03-E03: un hecho del registro en palabras.
-fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> String {
+/// V-03-E03: un hecho del registro en palabras. `None` si ya lo cuenta una versión (restaurar
+/// una versión deja la suya, «restaurada de la v3»).
+fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> Option<String> {
     let detalle = detalle.unwrap_or("");
-    match accion {
+    Some(match accion {
         "purgar" => {
             let v = numero_de_purga(detalle).map_or(String::new(), |n| format!("la v{n}"));
             let cuantas = if conserva == 0 {
@@ -195,11 +196,12 @@ fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> String {
             format!("Contenido de {v} no conservado{cuantas}")
         }
         "retirar" => "Dejó de tener historial por una regla de la carpeta".into(),
-        "restaurar" => "Restaurado".into(),
+        "restaurar" if detalle.contains(" → v") => return None,
+        "restaurar" => "Volvió a la lista al quitar una regla".into(),
         "mover" => format!("Movido o renombrado: «{detalle}»"),
         "borrar" => "Enviado a la papelera".into(),
         otro => otro.into(),
-    }
+    })
 }
 
 /// El número de versión de una entrada «purgar» del registro («ruta (vN)»).
@@ -315,9 +317,11 @@ impl Nucleo {
             .collect();
         let eventos = hechos
             .into_iter()
-            .map(|e| EventoVista {
-                fecha_ms: e.fecha_ms,
-                texto: evento(&e.accion, e.detalle.as_deref(), conserva),
+            .filter_map(|e| {
+                Some(EventoVista {
+                    fecha_ms: e.fecha_ms,
+                    texto: evento(&e.accion, e.detalle.as_deref(), conserva)?,
+                })
             })
             .collect();
         Ok(HistorialVista {
@@ -702,9 +706,13 @@ mod tests {
     #[test]
     fn eventos_en_palabras() {
         assert_eq!(
-            evento("purgar", Some("docs/informe.docx (v3)"), 10),
-            "Contenido de la v3 no conservado (de cada documento se guardan las 10 últimas)"
+            evento("purgar", Some("docs/informe.docx (v3)"), 10).as_deref(),
+            Some("Contenido de la v3 no conservado (de cada documento se guardan las 10 últimas)")
         );
-        assert_eq!(evento("borrar", None, 10), "Enviado a la papelera");
+        assert_eq!(
+            evento("borrar", None, 10).as_deref(),
+            Some("Enviado a la papelera")
+        );
+        assert_eq!(evento("restaurar", Some("a.md (v3 → v6)"), 10), None);
     }
 }

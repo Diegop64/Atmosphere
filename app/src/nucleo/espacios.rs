@@ -92,6 +92,10 @@ pub struct InfoEspacio {
     pub antivirus: Option<super::analisis::AntivirusVista>,
     /// Los cambios en el disco (set E).
     pub vigilancia: super::vigilancia::InfoVigilancia,
+    /// Restauraciones esperando a que otro programa suelte el archivo (set G, A-13).
+    pub restauraciones: Vec<super::restaurar::PendienteVista>,
+    /// Restauraciones pendientes que se han completado solas en esta sesión.
+    pub restauradas: u64,
 }
 
 /// El avance de la preparación del historial (V-12-E03).
@@ -255,6 +259,10 @@ pub struct Abierto {
     pub(super) antivirus: Option<Arc<Mutex<super::analisis::Antivirus>>>,
     /// La vigilancia de los cambios en el disco (set E).
     vigilancia: super::vigilancia::Estado,
+    /// Hay un hilo reintentando restauraciones pendientes (set G).
+    pub(super) restaurando: AtomicBool,
+    /// Restauraciones pendientes que se han completado solas en esta sesión.
+    pub(super) restauradas: AtomicU64,
 }
 
 impl Abierto {
@@ -275,6 +283,8 @@ impl Abierto {
             cola: Mutex::new(None),
             antivirus: None,
             vigilancia: super::vigilancia::Estado::default(),
+            restaurando: AtomicBool::new(false),
+            restauradas: AtomicU64::new(0),
         }
     }
 
@@ -466,6 +476,8 @@ impl Nucleo {
                 if alta || preparar {
                     self.lanzar(&a, eq, alta);
                 }
+                // Restauraciones que quedaron esperando (set G): siguen solas.
+                self.reintentar_restauraciones(&a, eq);
             }
         }
     }
@@ -771,6 +783,10 @@ impl Nucleo {
             .as_ref()
             .and_then(|l| l.por_indexar().ok())
             .map_or(0, |(n, _)| n);
+        let restauraciones = lector
+            .as_ref()
+            .map(super::restaurar::pendientes_vista)
+            .unwrap_or_default();
         let ocupacion = lector
             .as_ref()
             .and_then(|l| l.ocupacion().ok())
@@ -822,6 +838,8 @@ impl Nucleo {
             preparar: info_preparar(p),
             por_preparar,
             vigilancia: a.vigilancia.info(),
+            restauraciones,
+            restauradas: a.restauradas.load(Ordering::SeqCst),
             antivirus: a
                 .antivirus
                 .as_ref()
@@ -1085,6 +1103,7 @@ fn estado_fila(carpeta: bool, estado: Option<&str>) -> &'static str {
         (false, Some("indexando")) => "Preparando historial",
         (false, Some("ok")) => "Al día",
         (false, Some("en_uso")) => "En uso",
+        (false, Some("cambia_sin_parar")) => "Cambia sin parar",
         (false, Some("ausente")) => "No está en el disco",
         (false, _) => "Desconocido",
     }

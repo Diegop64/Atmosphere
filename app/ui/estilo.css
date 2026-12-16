@@ -449,7 +449,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .pestanas-ajustes { background: var(--superficie); padding: 0 18px; }
 .pestanas-ajustes button { flex: 0 0 auto; padding: 10px 14px; }
 .tabla-reglas { border: 1px solid var(--borde); border-radius: 8px; background: var(--superficie); margin: 10px 0; }
-.fila-regla { display: grid; grid-template-columns: minmax(160px, 1.4fr) 140px 130px 130px; gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--borde-suave); }
+.fila-regla { display: grid; grid-template-columns: minmax(110px, 1fr) 125px 130px 90px 96px; gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--borde-suave); }
 .fila-regla:last-child { border-bottom: 0; }
 .fila-regla.cabecera { color: var(--tenue); font-weight: 600; }
 .fila-regla.editando { background: var(--acento-suave); }
@@ -546,3 +546,4 @@ button.flecha:hover { background: var(--borde-suave); color: var(--texto, #1f243
 .fila-datos.cabecera { font-weight: 600; color: var(--tenue); }
 .fila-datos.distinta span:not(.tenue) { font-weight: 600; }
 .comparacion { padding-bottom: 8px; }
+.his-nota.aviso { background: var(--aviso-fondo); border-color: var(--aviso-borde); color: var(--aviso); }

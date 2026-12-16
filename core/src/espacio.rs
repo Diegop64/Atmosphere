@@ -179,12 +179,14 @@ pub fn crear(n: &NuevoEspacio<'_>) -> Result<Creado, ErrorEspacio> {
                 ErrorEspacio::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
             })?;
             t.execute(
-                "INSERT INTO rules (position, pattern, policy, source) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO rules (position, pattern, policy, source, burst_threshold)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
                     i64::try_from(i).unwrap_or(i64::MAX),
                     r.patron,
                     r.politica.columna(),
-                    r.origen.columna()
+                    r.origen.columna(),
+                    r.rafaga
                 ],
             )?;
         }
@@ -722,7 +724,8 @@ impl Lector {
             self.conn
                 .query_row("SELECT coalesce(sum(size), 0) FROM packs", [], |r| r.get(0))?;
         // Un archivo entero cuyo contenido es el actual de algún archivo de la carpeta es un
-        // enlace duro a ese archivo: no ocupa nada aparte.
+        // enlace duro a ese archivo: no ocupa nada aparte. Salvo si esa versión actual es una
+        // restauración: el archivo restaurado es una copia (set G), no el enlace.
         let enteros: i64 = self.conn.query_row(
             "SELECT coalesce(sum(c.size), 0) FROM contents c
               WHERE c.storage = 'whole'
@@ -730,6 +733,7 @@ impl Lector {
                     SELECT 1 FROM entries e
                       JOIN versions v ON v.version_id = e.current_version_id
                      WHERE e.deleted = 0 AND v.storage = 'whole'
+                       AND v.origin <> 'restauracion'
                        AND v.content_hash = c.content_hash)",
             [],
             |r| r.get(0),
@@ -814,6 +818,48 @@ impl Lector {
         Ok(v)
     }
 
+    /// Cuántos guardados en un minuto empiezan una ráfaga (`space.burst_threshold`, 5; 0 =
+    /// nunca agrupar; `D-80`). En una base anterior a la migración 5, 5.
+    pub fn rafaga(&self) -> Result<u32, ErrorEspacio> {
+        let n: Option<i64> = self
+            .conn
+            .query_row("SELECT burst_threshold FROM space", [], |f| f.get(0))
+            .ok();
+        Ok(n.and_then(|x| u32::try_from(x).ok()).unwrap_or(5))
+    }
+
+    /// El archivo o carpeta de una ruta relativa (con `/`), si está en la lista.
+    pub fn id_de_ruta(&self, ruta: &str) -> Result<Option<[u8; 16]>, ErrorEspacio> {
+        let mut actual: [u8; 16] = self
+            .conn
+            .query_row("SELECT root_file_id FROM space", [], |f| {
+                f.get::<_, Vec<u8>>(0)
+            })?
+            .try_into()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        if ruta.is_empty() {
+            return Ok(Some(actual));
+        }
+        let mut st = self.conn.prepare_cached(
+            "SELECT file_id FROM entries WHERE parent_id = ?1 AND name = ?2 AND deleted = 0",
+        )?;
+        for parte in ruta.split('/') {
+            let id: Option<Vec<u8>> = st
+                .query_row(params![&actual[..], parte], |f| f.get(0))
+                .optional()?;
+            match id.and_then(|v| <[u8; 16]>::try_from(v).ok()) {
+                Some(x) => actual = x,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(actual))
+    }
+
+    /// Las restauraciones pendientes (el archivo estaba en uso; HU-1.17, HU-1.25).
+    pub fn restauraciones_pendientes(&self) -> Result<Vec<crate::cola::Pendiente>, ErrorEspacio> {
+        Ok(crate::cola::restauraciones_pendientes(&self.conn)?)
+    }
+
     /// El umbral de texto del espacio (`space.text_threshold`, 5 MB): por encima no se
     /// comparan líneas (`D-76`).
     pub fn umbral_texto(&self) -> Result<u64, ErrorEspacio> {
@@ -896,7 +942,8 @@ impl Lector {
         let mut enteros = 0u64;
         for (huella, storage, n, manifiesto, tam, actual) in filas {
             if storage == "whole" {
-                if !actual {
+                // Una vez por contenido (una restauración repite la huella de otra versión).
+                if !actual && bloques.insert(huella) {
                     enteros += tam.and_then(|t| u64::try_from(t).ok()).unwrap_or(0);
                 }
                 continue;
@@ -960,22 +1007,33 @@ impl Lector {
 /// Las reglas de un espacio, en orden (`rules`).
 pub fn reglas_de(conn: &Connection) -> rusqlite::Result<Vec<crate::reglas::Regla>> {
     use crate::reglas::{Origen, Politica, Regla};
-    let mut st = conn.prepare("SELECT pattern, policy, source FROM rules ORDER BY position")?;
+    // `burst_threshold` llega con la migración 5; una base más antigua abierta para leer
+    // (`Lector::solo_lectura`) no la tiene.
+    let con_rafaga = conn
+        .prepare("SELECT burst_threshold FROM rules LIMIT 0")
+        .is_ok();
+    let mut st = conn.prepare(if con_rafaga {
+        "SELECT pattern, policy, source, burst_threshold FROM rules ORDER BY position"
+    } else {
+        "SELECT pattern, policy, source, NULL FROM rules ORDER BY position"
+    })?;
     let v = st
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, Option<i64>>(3)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(v.into_iter()
-        .filter_map(|(p, pol, src)| {
+        .filter_map(|(p, pol, src, rafaga)| {
             Some(Regla {
                 patron: p,
                 politica: Politica::de_columna(&pol)?,
                 origen: Origen::de_columna(&src),
+                rafaga: rafaga.and_then(|n| u32::try_from(n).ok()),
             })
         })
         .collect())

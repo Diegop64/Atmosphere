@@ -27,6 +27,11 @@ pub(super) const SPACE: &[Migration] = &[
         version: 4,
         sql: include_str!("../../../docs/esquema/migraciones/space-4.sql"),
     },
+    // Esquema v1.7 (set G de la fase 1): ráfagas de guardados (D-80).
+    Migration {
+        version: 5,
+        sql: include_str!("../../../docs/esquema/migraciones/space-5.sql"),
+    },
 ];
 
 pub(super) const DEVICE: &[Migration] = &[

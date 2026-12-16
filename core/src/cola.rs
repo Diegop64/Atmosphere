@@ -31,6 +31,12 @@ use crate::reconciliar::CambioDisco;
 use crate::registro;
 use crate::reglas::{self, Politica, Regla};
 
+mod restaurar;
+pub use restaurar::{
+    pendientes as restauraciones_pendientes, preparar_temporal, ruta_en, Pendiente, Restauracion,
+    INTENCION_RESTAURAR,
+};
+
 /// Un elemento leído del disco durante el alta inicial.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementoDisco {
@@ -114,6 +120,21 @@ enum Peticion {
         cifras: Vec<(i64, u64, u64)>,
         respuesta: Sender<Result<(), String>>,
     },
+    Restaurar {
+        file_id: [u8; 16],
+        desde: i64,
+        raiz: PathBuf,
+        temporal: PathBuf,
+        respuesta: Sender<Result<Restauracion, String>>,
+    },
+    CancelarRestauracion {
+        file_id: [u8; 16],
+        respuesta: Sender<Result<bool, String>>,
+    },
+    Estados {
+        estados: Vec<([u8; 16], &'static str)>,
+        respuesta: Sender<Result<(), String>>,
+    },
 }
 
 /// Lo que hizo un grupo de cambios de origen `disco` (set E, `D-78`).
@@ -170,6 +191,9 @@ impl Cola {
     pub fn abrir(carpeta_interna: &Path, equipo: [u8; 32]) -> Result<Self, espacio::ErrorEspacio> {
         let (alm, _apertura) = Almacen::abrir_espacio(carpeta_interna)?;
         let mut escritor = Escritor::nuevo(alm, equipo)?;
+        // D-69: las restauraciones cortadas entre apartar y colocar, antes de que nadie lea
+        // la carpeta.
+        escritor.recuperar_restauraciones()?;
         let (tx, rx) = mpsc::channel::<Peticion>();
         let hilo = std::thread::Builder::new()
             .name("atm-escritor".into())
@@ -205,6 +229,28 @@ impl Cola {
                         Peticion::Sincronia { normal } => escritor.sincronia_normal = normal,
                         Peticion::Cifras { cifras, respuesta } => {
                             let r = escritor.anotar_cifras(&cifras).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Restaurar {
+                            file_id,
+                            desde,
+                            raiz,
+                            temporal,
+                            respuesta,
+                        } => {
+                            let r = escritor
+                                .restaurar(&file_id, desde, &raiz, &temporal)
+                                .map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::CancelarRestauracion { file_id, respuesta } => {
+                            let r = escritor
+                                .cancelar_restauracion(&file_id)
+                                .map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Estados { estados, respuesta } => {
+                            let r = escritor.marcar_estado(&estados).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
                     }
@@ -331,6 +377,72 @@ impl Cola {
     /// se pueden perder los últimos, pero la base queda bien y la siguiente lectura de la
     /// carpeta los vuelve a ver (ARQ 6.4.1). El resto, siempre con `FULL`. Lo decide el
     /// usuario con las medidas del set E (TT-0.11).
+    /// Restaura la v`desde` de un archivo (HU-1.17, `D-69`): `temporal` ya tiene su contenido
+    /// ([`preparar_temporal`]) junto al archivo, en la carpeta compartida de raíz `raiz`. Si
+    /// el archivo está en uso, queda pendiente en el diario ([`Restauracion::EnUso`]).
+    ///
+    /// # Errors
+    ///
+    /// Si la versión no se conserva, el archivo ya no existe o falla el disco o SQLite.
+    pub fn restaurar(
+        &self,
+        file_id: [u8; 16],
+        desde: i64,
+        raiz: &Path,
+        temporal: &Path,
+    ) -> Result<Restauracion, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Restaurar {
+                file_id,
+                desde,
+                raiz: raiz.to_path_buf(),
+                temporal: temporal.to_path_buf(),
+                respuesta,
+            })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Cancela la restauración pendiente de un archivo (A-13). `false` si no había.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn cancelar_restauracion(&self, file_id: [u8; 16]) -> Result<bool, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::CancelarRestauracion { file_id, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Pone el estado en el disco de unos archivos (`en_uso`, `cambia_sin_parar`, `ok`) sin
+    /// tocar lo demás (HU-1.25). No es una revisión.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn marcar_estado(&self, estados: Vec<([u8; 16], &'static str)>) -> Result<(), String> {
+        if estados.is_empty() {
+            return Ok(());
+        }
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Estados { estados, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
     pub fn sincronia_disco_normal(&self, normal: bool) {
         if let Some(tx) = self.tx.as_ref() {
             let _ = tx.send(Peticion::Sincronia { normal });
@@ -352,6 +464,89 @@ type EstadoDisco = ([u8; 16], i64, i64, Option<u64>, &'static str);
 
 /// Id, padre, ruta relativa, si es carpeta y si está ignorada.
 type EntradaConRuta = ([u8; 16], [u8; 16], String, bool, bool);
+
+/// Quién hace una operación, para el registro.
+struct Autor<'a> {
+    space_id: &'a [u8; 16],
+    equipo: &'a [u8; 32],
+    device_no: i64,
+}
+
+/// D-59: de un documento, las `space.binary_versions_kept` últimas versiones con contenido.
+/// Las anteriores pasan a `storage = 'none'` (con su entrada «purgar») y se quitan sus filas
+/// de `contents` que ya nadie usa. Devuelve cuántas y las huellas cuyo archivo de `whole\`
+/// hay que borrar después de confirmar.
+fn purgar_d59(
+    t: &rusqlite::Connection,
+    autor: &Autor<'_>,
+    file_id: &[u8; 16],
+    ruta: &str,
+    ahora: i64,
+    seq: Option<i64>,
+) -> rusqlite::Result<(u64, Vec<[u8; 32]>)> {
+    let mut purgadas = 0;
+    let mut borrar_whole = Vec::new();
+    let quedan: i64 = t.query_row("SELECT binary_versions_kept FROM space", [], |f| f.get(0))?;
+    if quedan <= 0 {
+        return Ok((0, borrar_whole));
+    }
+    let mut st = t.prepare_cached(
+        "SELECT version_id, content_hash, version_no FROM versions
+          WHERE file_id = ?1 AND category = 'binario' AND storage <> 'none'
+          ORDER BY version_no DESC LIMIT -1 OFFSET ?2",
+    )?;
+    let viejas: Vec<(i64, Vec<u8>, i64)> = st
+        .query_map(params![&file_id[..], quedan], |f| {
+            Ok((f.get(0)?, f.get(1)?, f.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(st);
+    for (vid, huella, no) in viejas {
+        t.execute(
+            "UPDATE versions SET storage = 'none' WHERE version_id = ?1",
+            params![vid],
+        )?;
+        let otras: i64 = t.query_row(
+            "SELECT count(*) FROM versions WHERE content_hash = ?1 AND storage <> 'none'",
+            params![&huella[..]],
+            |f| f.get(0),
+        )?;
+        if otras == 0 {
+            let antes: Option<String> = t
+                .query_row(
+                    "SELECT storage FROM contents WHERE content_hash = ?1",
+                    params![&huella[..]],
+                    |f| f.get(0),
+                )
+                .optional()?;
+            t.execute(
+                "DELETE FROM contents WHERE content_hash = ?1",
+                params![&huella[..]],
+            )?;
+            if antes.as_deref() == Some("whole") {
+                if let Ok(h) = <[u8; 32]>::try_from(huella.as_slice()) {
+                    borrar_whole.push(h);
+                }
+            }
+        }
+        purgadas += 1;
+        registro::anotar(
+            t,
+            autor.space_id,
+            &registro::Nueva {
+                fecha: ahora,
+                device_no: autor.device_no,
+                equipo: autor.equipo,
+                accion: "purgar",
+                file_id: Some(file_id),
+                ruta: Some(&format!("{ruta} (v{no})")),
+                resultado: "aplicada",
+                seq,
+            },
+        )?;
+    }
+    Ok((purgadas, borrar_whole))
+}
 
 /// El único que escribe en `space.sqlite`.
 struct Escritor {
@@ -779,14 +974,16 @@ impl Escritor {
         t.execute("DELETE FROM rules", [])?;
         {
             let mut ins = t.prepare(
-                "INSERT INTO rules (position, pattern, policy, source) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO rules (position, pattern, policy, source, burst_threshold)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
             for (i, r) in nuevas.iter().enumerate() {
                 ins.execute(params![
                     i64::try_from(i).unwrap_or(i64::MAX),
                     r.patron,
                     r.politica.columna(),
-                    r.origen.columna()
+                    r.origen.columna(),
+                    r.rafaga
                 ])?;
             }
         }
@@ -1266,67 +1463,20 @@ impl Escritor {
                 }
                 r.versiones += 1;
                 if n.categoria == "binario" {
-                    // D-59: de cada documento, las N últimas versiones con contenido.
-                    let quedan: i64 =
-                        t.query_row("SELECT binary_versions_kept FROM space", [], |f| f.get(0))?;
-                    if quedan > 0 {
-                        let mut st = t.prepare_cached(
-                            "SELECT version_id, content_hash, version_no FROM versions
-                              WHERE file_id = ?1 AND category = 'binario' AND storage <> 'none'
-                              ORDER BY version_no DESC LIMIT -1 OFFSET ?2",
-                        )?;
-                        let viejas: Vec<(i64, Vec<u8>, i64)> = st
-                            .query_map(params![&n.file_id[..], quedan], |f| {
-                                Ok((f.get(0)?, f.get(1)?, f.get(2)?))
-                            })?
-                            .collect::<rusqlite::Result<_>>()?;
-                        drop(st);
-                        for (vid, huella, no) in viejas {
-                            t.execute(
-                                "UPDATE versions SET storage = 'none' WHERE version_id = ?1",
-                                params![vid],
-                            )?;
-                            let otras: i64 = t.query_row(
-                                "SELECT count(*) FROM versions
-                                  WHERE content_hash = ?1 AND storage <> 'none'",
-                                params![&huella[..]],
-                                |f| f.get(0),
-                            )?;
-                            if otras == 0 {
-                                let antes: Option<String> = t
-                                    .query_row(
-                                        "SELECT storage FROM contents WHERE content_hash = ?1",
-                                        params![&huella[..]],
-                                        |f| f.get(0),
-                                    )
-                                    .optional()?;
-                                t.execute(
-                                    "DELETE FROM contents WHERE content_hash = ?1",
-                                    params![&huella[..]],
-                                )?;
-                                if antes.as_deref() == Some("whole") {
-                                    if let Ok(h) = <[u8; 32]>::try_from(huella.as_slice()) {
-                                        borrar_whole.push(h);
-                                    }
-                                }
-                            }
-                            r.purgadas += 1;
-                            registro::anotar(
-                                t,
-                                &space_id,
-                                &registro::Nueva {
-                                    fecha: ahora,
-                                    device_no,
-                                    equipo: &equipo,
-                                    accion: "purgar",
-                                    file_id: Some(&n.file_id),
-                                    ruta: Some(&format!("{} (v{no})", n.ruta)),
-                                    resultado: "aplicada",
-                                    seq: if hay_revision { Some(seq) } else { None },
-                                },
-                            )?;
-                        }
-                    }
+                    let (purgadas, quitar) = purgar_d59(
+                        t,
+                        &Autor {
+                            space_id: &space_id,
+                            equipo: &equipo,
+                            device_no,
+                        },
+                        &n.file_id,
+                        &n.ruta,
+                        ahora,
+                        if hay_revision { Some(seq) } else { None },
+                    )?;
+                    r.purgadas += purgadas;
+                    borrar_whole.extend(quitar);
                 }
                 if hay_revision {
                     registro::anotar(

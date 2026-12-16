@@ -211,8 +211,31 @@ pub fn nube_de(ruta: &Path) -> Option<&'static str> {
 
 /// Las reglas que llegan de la ventana (patrón y política) ya validadas, con su origen.
 pub fn reglas_de_vista(aceptadas: &[(String, String)]) -> Resultado<Vec<Regla>> {
+    let con: Vec<ReglaEntrada> = aceptadas
+        .iter()
+        .map(|(p, q)| (p.clone(), q.clone(), None))
+        .collect();
+    reglas_con_rafagas(&con)
+}
+
+/// Una regla como la manda la ventana: patrón, política y ráfagas (`D-80`: `None`, lo de la
+/// carpeta; `Some(0)`, nunca agrupar; `Some(n)`, más de `n` guardados por minuto).
+pub type ReglaEntrada = (String, String, Option<u32>);
+
+/// Como [`reglas_de_vista`], con el umbral de ráfagas de cada regla (set G).
+///
+/// # Errors
+///
+/// Un patrón que no vale, una política desconocida, una regla repetida o un umbral de más
+/// de 1.000.
+pub fn reglas_con_rafagas(aceptadas: &[ReglaEntrada]) -> Resultado<Vec<Regla>> {
     let mut v: Vec<Regla> = Vec::new();
-    for (patron, politica) in aceptadas {
+    for (patron, politica, rafaga) in aceptadas {
+        if rafaga.is_some_and(|n| n > 1_000) {
+            return Err(
+                "Las ráfagas van de 0 (nunca agrupar) a 1.000 guardados por minuto.".into(),
+            );
+        }
         let patron = reglas::validar_patron(patron)?;
         let politica = Politica::de_columna(politica)
             .ok_or_else(|| format!("No se sabe qué hacer con «{politica}»."))?;
@@ -227,7 +250,9 @@ pub fn reglas_de_vista(aceptadas: &[(String, String)]) -> Resultado<Vec<Regla>> 
         } else {
             Origen::Usuario
         };
-        v.push(Regla::nueva(&patron, politica, origen));
+        let mut r = Regla::nueva(&patron, politica, origen);
+        r.rafaga = *rafaga;
+        v.push(r);
     }
     Ok(v)
 }
@@ -513,6 +538,9 @@ pub struct ReglaVista {
     pub politica: &'static str,
     /// En palabras.
     pub texto: &'static str,
+    /// Ráfagas (`D-80`): `None`, lo de la carpeta; 0, nunca agrupar; `n`, más de `n` por
+    /// minuto.
+    pub rafaga: Option<u32>,
     /// `plantilla` o `usuario`.
     pub origen: &'static str,
     /// Elementos del catálogo que decide esta regla (V-07-E07).
@@ -588,6 +616,7 @@ impl Nucleo {
                     patron: r.patron.clone(),
                     politica: r.politica.columna(),
                     texto: r.politica.texto(),
+                    rafaga: r.rafaga,
                     origen: r.origen.columna(),
                     afecta: n,
                 })
@@ -606,7 +635,19 @@ impl Nucleo {
         espacio_id: &str,
         nuevas: &[(String, String)],
     ) -> Resultado<PreviaVista> {
-        let nuevas = reglas_de_vista(nuevas)?;
+        self.vista_previa_de(espacio_id, reglas_de_vista(nuevas)?)
+    }
+
+    /// Como [`Nucleo::vista_previa_reglas`], con las ráfagas de cada regla (set G).
+    pub fn vista_previa_reglas_con_rafagas(
+        &self,
+        espacio_id: &str,
+        nuevas: &[ReglaEntrada],
+    ) -> Resultado<PreviaVista> {
+        self.vista_previa_de(espacio_id, reglas_con_rafagas(nuevas)?)
+    }
+
+    fn vista_previa_de(&self, espacio_id: &str, nuevas: Vec<Regla>) -> Resultado<PreviaVista> {
         let a = self.abierto(espacio_id)?;
         let l = self.lector_de(&a)?;
         let actuales = l.reglas().map_err(super::texto)?;
@@ -652,7 +693,19 @@ impl Nucleo {
         espacio_id: &str,
         nuevas: &[(String, String)],
     ) -> Resultado<CambioVista> {
-        let nuevas = reglas_de_vista(nuevas)?;
+        self.cambiar_reglas_de(espacio_id, reglas_de_vista(nuevas)?)
+    }
+
+    /// Como [`Nucleo::cambiar_reglas`], con las ráfagas de cada regla (set G).
+    pub fn cambiar_reglas_con_rafagas(
+        &self,
+        espacio_id: &str,
+        nuevas: &[ReglaEntrada],
+    ) -> Resultado<CambioVista> {
+        self.cambiar_reglas_de(espacio_id, reglas_con_rafagas(nuevas)?)
+    }
+
+    fn cambiar_reglas_de(&self, espacio_id: &str, nuevas: Vec<Regla>) -> Resultado<CambioVista> {
         let a = self.abierto(espacio_id)?;
         if a.leyendo() {
             return Err(

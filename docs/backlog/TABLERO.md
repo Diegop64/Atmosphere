@@ -1,18 +1,18 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-12-15 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-16 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 24 %
+## Avance global: 26 %
 
-`██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 56 de 236 puntos · 29 de 125 historias
+`██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░` 61 de 236 puntos · 32 de 125 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 54 | 16 | 30/97 | `██████░░░░░░░░░░░░░░` 31 % |
+| 1 · Motor local (Windows) | 54 | 19 | 35/97 | `███████░░░░░░░░░░░░░` 36 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -27,8 +27,8 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
 | E1.1 Esqueleto de la app | 10 | 4 | `████░░░░░░` 39 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 7 | `████████░░` 78 % |
-| E1.3 Versiones | 10 | 5 | `█████░░░░░` 50 % |
-| E1.4 Organizar | 5 | 0 | `░░░░░░░░░░` 0 % |
+| E1.3 Versiones | 10 | 7 | `███████░░░` 72 % |
+| E1.4 Organizar | 5 | 1 | `█░░░░░░░░░` 12 % |
 | E1.5 Borrar y recuperar | 3 | 0 | `░░░░░░░░░░` 0 % |
 | E1.6 Fotos y archivos pesados | 4 | 0 | `░░░░░░░░░░` 0 % |
 | E1.7 Viaje en el tiempo | 3 | 0 | `░░░░░░░░░░` 0 % |
@@ -62,8 +62,6 @@ Ninguna.
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | S | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.17](historias/F1/HU-1.17.md) | Restaurar una versión anterior | M | E1.3 Versiones |
-| [HU-1.18](historias/F1/HU-1.18.md) | El historial ocupa solo lo que cambia | M | E1.3 Versiones |
 | [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | S | E1.3 Versiones |
 | [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | M | E1.3 Versiones |
 | [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | M | E1.3 Versiones |
@@ -117,15 +115,15 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 14. [ ] [HU-1.11](historias/F1/HU-1.11.md) Dejar de compartir una carpeta y reanudar (S)
 15. [x] [HU-1.15](historias/F1/HU-1.15.md) Ver las diferencias entre dos versiones de texto (M)
 16. [x] [HU-1.16](historias/F1/HU-1.16.md) Historial de documentos y otros binarios (S)
-17. [ ] [HU-1.17](historias/F1/HU-1.17.md) Restaurar una versión anterior (M)
-18. [ ] [HU-1.18](historias/F1/HU-1.18.md) El historial ocupa solo lo que cambia (M)
+17. [x] [HU-1.17](historias/F1/HU-1.17.md) Restaurar una versión anterior (M)
+18. [x] [HU-1.18](historias/F1/HU-1.18.md) El historial ocupa solo lo que cambia (M)
 19. [ ] [HU-1.19](historias/F1/HU-1.19.md) Autoguardado: una versión cada diez minutos (S)
 20. [ ] [HU-1.20](historias/F1/HU-1.20.md) Archivos grandes: aviso y protección (M)
 21. [ ] [HU-1.21](historias/F1/HU-1.21.md) Recoger los cambios hechos con la app cerrada (M)
 22. [ ] [HU-1.22](historias/F1/HU-1.22.md) Renombrar y mover desde el Explorador sin perder el historial (M)
 23. [ ] [HU-1.23](historias/F1/HU-1.23.md) Renombrar, mover y crear carpetas desde la app (M)
 24. [ ] [HU-1.24](historias/F1/HU-1.24.md) Nombres que no valen en otros sistemas (S)
-25. [ ] [HU-1.25](historias/F1/HU-1.25.md) Archivos en uso o que no dejan de cambiar (S)
+25. [x] [HU-1.25](historias/F1/HU-1.25.md) Archivos en uso o que no dejan de cambiar (S)
 26. [ ] [HU-1.26](historias/F1/HU-1.26.md) Borrar desde la app y recuperar de la papelera (M)
 27. [ ] [HU-1.27](historias/F1/HU-1.27.md) Borrar desde el Explorador (S)
 28. [ ] [HU-1.28](historias/F1/HU-1.28.md) Borrar y restaurar una carpeta entera (M)
@@ -246,15 +244,15 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.14](historias/F1/HU-1.14.md) | Ver el historial de un archivo | 1 | M | Hecha | HU-1.12 |
 | [HU-1.15](historias/F1/HU-1.15.md) | Ver las diferencias entre dos versiones de texto | 1 | M | Hecha | HU-1.14 |
 | [HU-1.16](historias/F1/HU-1.16.md) | Historial de documentos y otros binarios | 1 | S | Hecha | HU-1.14 |
-| [HU-1.17](historias/F1/HU-1.17.md) | Restaurar una versión anterior | 1 | M | Pendiente | HU-1.14 |
-| [HU-1.18](historias/F1/HU-1.18.md) | El historial ocupa solo lo que cambia | 1 | M | Pendiente | HU-1.10, HU-1.12 |
+| [HU-1.17](historias/F1/HU-1.17.md) | Restaurar una versión anterior | 1 | M | Hecha | HU-1.14 |
+| [HU-1.18](historias/F1/HU-1.18.md) | El historial ocupa solo lo que cambia | 1 | M | Hecha | HU-1.10, HU-1.12 |
 | [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | 1 | S | Pendiente | HU-1.12 |
 | [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | 1 | M | Pendiente | HU-1.12 |
 | [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | 1 | M | Pendiente | HU-1.12 |
 | [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | 1 | M | Pendiente | HU-1.14 |
 | [HU-1.23](historias/F1/HU-1.23.md) | Renombrar, mover y crear carpetas desde la app | 1 | M | Pendiente | HU-1.22 |
 | [HU-1.24](historias/F1/HU-1.24.md) | Nombres que no valen en otros sistemas | 1 | S | Pendiente | HU-1.23 |
-| [HU-1.25](historias/F1/HU-1.25.md) | Archivos en uso o que no dejan de cambiar | 1 | S | Pendiente | HU-1.17 |
+| [HU-1.25](historias/F1/HU-1.25.md) | Archivos en uso o que no dejan de cambiar | 1 | S | Hecha | HU-1.17 |
 | [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | 1 | M | Pendiente | HU-1.14 |
 | [HU-1.27](historias/F1/HU-1.27.md) | Borrar desde el Explorador | 1 | S | Pendiente | HU-1.26 |
 | [HU-1.28](historias/F1/HU-1.28.md) | Borrar y restaurar una carpeta entera | 1 | M | Pendiente | HU-1.26 |

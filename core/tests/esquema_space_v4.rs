@@ -13,7 +13,10 @@ fn una_space_v3_migra_a_la_v4_con_10() {
     db::configure(&conn).unwrap();
     migrate(&mut conn, &DbKind::Space.migrations()[..3]).unwrap();
     assert_eq!(schema_version(&conn).unwrap(), 3);
-    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 4);
+    assert_eq!(
+        migrate(&mut conn, &DbKind::Space.migrations()[..4]).unwrap(),
+        4
+    );
     let col: i64 = conn
         .query_row(
             "SELECT count(*) FROM pragma_table_info('space') WHERE name = 'binary_versions_kept'

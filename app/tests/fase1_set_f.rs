@@ -336,6 +336,17 @@ fn fase1_set_f_historial_y_diferencias() {
     let interna = espacio::carpeta_interna(&vol.raiz, &espacio::id_de_hex(&e.id).unwrap());
     internas.lock().unwrap().push(interna.clone());
     let fin = esperar_listo(&n, &e.id, Duration::from_secs(120));
+    // D-80 (set G): muchos guardados seguidos son una ráfaga y dejan una versión por minuto.
+    // Esta batería comprueba que cada guardado es una versión, así que estos archivos no
+    // agrupan (una regla «nunca agrupar», como la haría el usuario).
+    let mut sin_agrupar: Vec<(String, String, Option<u32>)> = plantilla
+        .iter()
+        .map(|(p, q)| (p.clone(), q.clone(), None))
+        .collect();
+    for x in ["informe.md", "propuesta.docx"] {
+        sin_agrupar.push((x.into(), "versionar".into(), Some(0)));
+    }
+    n.cambiar_reglas_con_rafagas(&e.id, &sin_agrupar).unwrap();
     r.ok(&format!("leída y preparada: {} archivos", fin.archivos));
 
     // 3 ─────────────────────────────────────────────────────────────────────────────────

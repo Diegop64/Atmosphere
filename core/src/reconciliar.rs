@@ -578,6 +578,11 @@ pub struct Grupo {
     /// Rutas que hay que volver a mirar más tarde (cambiaban mientras se leían, o las tenía
     /// otro programa sin dejar leer).
     pub reintentar: Vec<String>,
+    /// De las anteriores, las que tenía otro programa sin dejar leer (HU-1.25: «en uso»),
+    /// con su archivo.
+    pub en_uso: Vec<(String, [u8; 16])>,
+    /// Rutas que tienen una versión nueva (para las ráfagas, `D-80`).
+    pub versionadas: Vec<String>,
     /// Si entraron archivos nuevos (hay que preparar su historial).
     pub hay_nuevos: bool,
 }
@@ -646,9 +651,20 @@ pub fn aplicar(
                         .insert(crate::almacen::compresor(&param).map_err(|e| e.to_string())?),
                 };
                 let x = crate::indexar::procesar(&pendiente, &param, umbral, c);
+                let ocupado = matches!(x, Indexado::EnUso(_));
                 match leido(pendiente.file_id, &ruta, &actual, &disco, x, &whole) {
-                    Some(c) => cambios.push(c),
-                    None => g.reintentar.push(ruta),
+                    Some(c) => {
+                        if matches!(c, CambioDisco::Version { .. }) {
+                            g.versionadas.push(ruta);
+                        }
+                        cambios.push(c);
+                    }
+                    None => {
+                        if ocupado {
+                            g.en_uso.push((ruta.clone(), pendiente.file_id));
+                        }
+                        g.reintentar.push(ruta);
+                    }
                 }
             }
         }

@@ -9,6 +9,8 @@
 //!   hilo que solo anota rutas) y les pone la hora del último aviso.
 //! - Una ruta que lleva **2 s sin avisos** está lista. Se mandan en grupos de hasta **500**
 //!   a [`reconciliar::aplicar`]: una revisión y una transacción por grupo (ARQ 6.4.1).
+//!   Cuándo se mira cada ruta (ráfagas, lo que no deja de cambiar, lo que está en uso; set G,
+//!   `D-80`, HU-1.25) lo decide [`super::ritmo`].
 //! - Si Windows dice que perdió avisos, y al abrir la app, **lectura completa**: se recorre la
 //!   carpeta con las reglas y se compara con la lista ([`reconciliar::comparar_con_disco`]);
 //!   lo que no cuadra se revisa igual que lo avisado.
@@ -18,7 +20,7 @@
 //! Fuera de Windows (por ahora, el Mac usará FSEvents) no hay avisos: se hace una lectura
 //! completa cada 3 s. Es lo que usan las pruebas en Linux.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -32,9 +34,9 @@ use atmosphere_platform::carpetas;
 use serde::Serialize;
 
 use super::espacios::Abierto;
+use super::ritmo::{Mirada, Ritmo};
 
-/// Tiempo sin avisos que tiene que llevar una ruta para mirarla (ARQ 6.5).
-pub const VENTANA: Duration = Duration::from_secs(2);
+pub use super::ritmo::VENTANA;
 /// Cada cuánto se recoge y se miran las rutas listas.
 const TICK: Duration = Duration::from_millis(100);
 /// Rutas por grupo (ARQ 6.4.1).
@@ -45,8 +47,8 @@ const BUFER: usize = 1 << 20;
 /// Lectura completa periódica donde no hay avisos del sistema.
 #[cfg(not(windows))]
 const SIN_AVISOS: Duration = Duration::from_secs(3);
-/// Intentos con una ruta que cambia mientras se lee o que tiene otro programa (2 s cada uno).
-const INTENTOS: u32 = 30;
+/// Cada cuánto se vuelven a leer las reglas y el umbral de ráfagas.
+const RELEER_REGLAS: Duration = Duration::from_secs(2);
 
 /// Lo que se ve de la vigilancia de una carpeta.
 #[derive(Debug, Default)]
@@ -146,6 +148,21 @@ pub fn en_disco(raiz: &Path, rel: &str) -> Option<EnDisco> {
     })
 }
 
+/// Si la fecha de un archivo en el disco es de hace menos de [`VENTANA`]: se sigue
+/// escribiendo aunque el sistema no avise (las lecturas completas). Una fecha en el futuro
+/// (de otro equipo, o copiada) no cuenta.
+fn escribiendo_ahora(raiz: &Path, rel: &str) -> bool {
+    let Some(d) = en_disco(raiz, rel) else {
+        return false;
+    };
+    let ahora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |x| i64::try_from(x.as_nanos()).unwrap_or(i64::MAX));
+    let hace = ahora.saturating_sub(d.mtime_ns);
+    let ventana = i64::try_from(VENTANA.as_nanos()).unwrap_or(i64::MAX);
+    (0..ventana).contains(&hace)
+}
+
 fn ignorar_con(reglas: &[Regla]) -> impl Fn(&str, bool) -> bool + '_ {
     move |ruta: &str, carpeta: bool| reglas::politica(reglas, ruta, carpeta).0 == Politica::Excluir
 }
@@ -236,8 +253,10 @@ fn bucle(
     };
     est.activa.store(true, Ordering::SeqCst);
     let _ = armada.send(());
-    // Ruta → (último aviso, intentos).
-    let mut pend: HashMap<String, (Instant, u32)> = HashMap::new();
+    let mut ritmo = Ritmo::default();
+    let mut reglas: Vec<Regla> = Vec::new();
+    let mut umbral_carpeta = 5u32;
+    let mut reglas_leidas: Option<Instant> = None;
     let mut leer_todo = leer_al_empezar;
     #[cfg(windows)]
     let mut desbordes_vistos = 0u64;
@@ -251,7 +270,7 @@ fn bucle(
                 Some(v) => {
                     for p in v.tomar_pendientes() {
                         let rel = p.to_string_lossy().replace('\\', "/");
-                        pend.insert(rel, (ahora, 0));
+                        ritmo.aviso(&rel, ahora);
                     }
                     let c = v.contadores();
                     let d = c.desbordes_vacios.load(Ordering::SeqCst)
@@ -275,7 +294,8 @@ fn bucle(
         }
         // Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo juntar.
         if a.leyendo() {
-            est.pendientes.store(pend.len() as u64, Ordering::SeqCst);
+            est.pendientes
+                .store(ritmo.pendientes() as u64, Ordering::SeqCst);
             continue;
         }
         if leer_todo {
@@ -284,29 +304,27 @@ fn bucle(
             match lectura_completa(&raiz, &interna) {
                 Ok(rutas) => {
                     est.lecturas_completas.fetch_add(1, Ordering::SeqCst);
-                    // Lo que encuentra ya estaba quieto: se mira sin esperar la ventana (si
-                    // cambia mientras se lee, se repite).
-                    let listo = ahora.checked_sub(VENTANA).unwrap_or(ahora);
+                    // Lo que encuentra se mira sin esperar la ventana, salvo que su fecha
+                    // diga que se sigue escribiendo.
                     for r in rutas {
-                        pend.entry(r).or_insert((listo, 0));
+                        ritmo.encontrada(&r, ahora);
                     }
                 }
                 Err(e) => est.apuntar_error(e),
             }
         }
-        est.pendientes.store(pend.len() as u64, Ordering::SeqCst);
-        let mut listas: Vec<String> = pend
-            .iter()
-            .filter(|(_, (t, _))| ahora.duration_since(*t) >= VENTANA)
-            .map(|(r, _)| r.clone())
-            .collect();
-        if listas.is_empty() {
-            continue;
+        if reglas_leidas.is_none_or(|t| t.elapsed() >= RELEER_REGLAS) {
+            if let Ok(l) = Lector::abrir(&interna) {
+                reglas = l.reglas().unwrap_or_default();
+                umbral_carpeta = l.rafaga().unwrap_or(5);
+            }
+            reglas_leidas = Some(Instant::now());
         }
-        listas.sort();
-        let reglas = Lector::abrir(&interna)
-            .and_then(|l| l.reglas())
-            .unwrap_or_default();
+        let umbral = |ruta: &str| reglas::rafaga(&reglas, ruta, false, umbral_carpeta);
+        let escribiendo = |ruta: &str| escribiendo_ahora(&raiz, ruta);
+        let listas = ritmo.listas(ahora, &umbral, &escribiendo);
+        est.pendientes
+            .store(ritmo.pendientes() as u64, Ordering::SeqCst);
         for grupo in listas.chunks(POR_GRUPO) {
             if cerrando.load(Ordering::SeqCst) || a.leyendo() {
                 break;
@@ -321,29 +339,22 @@ fn bucle(
             let r = reconciliar::aplicar(cola, &raiz, &obs, &mut |ruta, d| {
                 leer_nuevo(&raiz, &reglas, ruta, d)
             });
+            let fin = Instant::now();
             match r {
                 Ok(g) => {
-                    let intentos: HashMap<&str, u32> = grupo
-                        .iter()
-                        .map(|x| (x.as_str(), pend.get(x).map_or(0, |p| p.1)))
-                        .collect();
-                    let otra_vez: Vec<(String, u32)> = g
-                        .reintentar
-                        .iter()
-                        .map(|x| {
-                            (
-                                x.clone(),
-                                intentos.get(x.as_str()).copied().unwrap_or(0) + 1,
-                            )
-                        })
-                        .collect();
+                    let versionadas: HashSet<&str> =
+                        g.versionadas.iter().map(String::as_str).collect();
+                    let en_uso: HashSet<&str> = g.en_uso.iter().map(|x| x.0.as_str()).collect();
+                    let otra_vez: HashSet<&str> = g.reintentar.iter().map(String::as_str).collect();
                     for x in grupo {
-                        pend.remove(x);
-                    }
-                    for (x, n) in otra_vez {
-                        if n < INTENTOS {
-                            pend.insert(x, (Instant::now(), n));
-                        }
+                        let m = if en_uso.contains(x.as_str()) {
+                            Mirada::EnUso
+                        } else if otra_vez.contains(x.as_str()) {
+                            Mirada::Reintentar
+                        } else {
+                            Mirada::Hecha(versionadas.contains(x.as_str()))
+                        };
+                        ritmo.mirada(x, m, fin);
                     }
                     est.grupos.fetch_add(1, Ordering::SeqCst);
                     est.versiones
@@ -362,13 +373,28 @@ fn bucle(
                     est.apuntar_error(format!("No se han podido guardar los cambios: {e}"));
                     // Se vuelve a intentar con la próxima lectura completa.
                     for x in grupo {
-                        pend.remove(x);
+                        ritmo.mirada(x, Mirada::Hecha(false), fin);
                     }
                     leer_todo = true;
                 }
             }
         }
-        est.pendientes.store(pend.len() as u64, Ordering::SeqCst);
+        // «En uso» y «cambia sin parar» (HU-1.25): solo el estado, sin revisión.
+        let marcas = ritmo.marcas(Instant::now());
+        if !marcas.is_empty() {
+            if let Ok(l) = Lector::abrir(&interna) {
+                let estados: Vec<([u8; 16], &'static str)> = marcas
+                    .iter()
+                    .filter_map(|(ruta, m)| l.id_de_ruta(ruta).ok().flatten().map(|id| (id, *m)))
+                    .collect();
+                drop(l);
+                if let Err(e) = cola.marcar_estado(estados) {
+                    est.apuntar_error(format!("No se ha podido anotar el estado: {e}"));
+                }
+            }
+        }
+        est.pendientes
+            .store(ritmo.pendientes() as u64, Ordering::SeqCst);
     }
     est.activa.store(false, Ordering::SeqCst);
     #[cfg(windows)]

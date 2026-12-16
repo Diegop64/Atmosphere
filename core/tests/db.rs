@@ -123,7 +123,7 @@ fn rejected(conn: &Connection, sql: &str) {
 #[test]
 fn crea_las_tres_bases_desde_el_esquema() {
     for (kind, tables, version) in [
-        (DbKind::Space, 21, 4),
+        (DbKind::Space, 21, 5),
         (DbKind::Device, 20, 3),
         (DbKind::Replica, 2, 2),
     ] {
@@ -159,7 +159,7 @@ fn en_disco_usa_wal_y_reabrir_no_cambia_nada() {
         .unwrap();
     }
     let conn = db::open(&path, DbKind::Space).unwrap();
-    assert_eq!(schema_version(&conn).unwrap(), 4);
+    assert_eq!(schema_version(&conn).unwrap(), 5);
     assert_eq!(table_count(&conn), 21);
     let devices: i64 = conn
         .query_row("SELECT count(*) FROM devices", [], |r| r.get(0))

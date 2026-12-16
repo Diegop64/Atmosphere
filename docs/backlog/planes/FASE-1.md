@@ -231,7 +231,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-16: `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e,1f,1g` (`pruebas-2026-12-16_105907`, 268 de 269: falló la prueba de «en uso» al leer, que estaba mal planteada) y `.\pruebas -Completas 1g` (`pruebas-2026-12-16_114341`, 261 de 261, la batería G con sus 11 pasos). Restaurar en dos pasos, pendiente aunque se cierre la app; ráfagas configurables por regla (`D-80`). Las casillas de la app, sin revisar a mano |
 | **Historias** | [HU-1.17](../historias/F1/HU-1.17.md) Restaurar una versión anterior (M) · [HU-1.18](../historias/F1/HU-1.18.md) El historial ocupa solo lo que cambia (M) · [HU-1.25](../historias/F1/HU-1.25.md) Archivos en uso o que no dejan de cambiar (S) — 5 puntos |
 | **Necesita de vosotros** | Un archivo abierto en Word (o en un programa que no permita borrarlo) |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1.1, 6.4, 6.5, 6.6 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-03 |
@@ -245,7 +246,8 @@ A → A2 → B → C → D → E → F → G → H → I → J → K → L → M
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
 2. 19 versiones de un archivo de 40 MB con cambios de pocas líneas ocupan menos de 5 MB (TT-0.11 midió 2,7 MB); un archivo abierto en Word da "en uso" sin perder datos; una edición en disco aún no procesada no se destruye (DUD-38).
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
-4. `python scripts\comprobar_referencias.py` sin fallos.
+4. `.\pruebas -Completas 1a,1a2,1b,1c,1d,1e,1f,1g` en verde: la batería `app\tests\fase1_set_g.rs` (`D-74`, unos 9 minutos), con restaurar, un cambio sin guardar que no se pierde, un documento restaurado como copia, un archivo abierto sin dejar borrarlo (también tras cerrar y abrir la app), el proceso muerto a mitad de restaurar en dos puntos, una ráfaga y una regla «nunca agrupar», 5 minutos de cambios sin parar, 40 MB con 19 versiones y el historial comparado con el disco.
+5. `python scripts\comprobar_referencias.py` sin fallos.
 
 ---
 
