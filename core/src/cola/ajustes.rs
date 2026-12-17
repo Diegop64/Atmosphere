@@ -7,6 +7,7 @@ use rusqlite::params;
 
 use super::{fallo, Escritor};
 use crate::espacio::ahora_ms;
+use crate::puntos::{self, PuntoFirmado};
 
 /// Un ajuste que guarda [`super::Cola::ajustar`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,14 @@ pub const UMBRAL_GRANDE_MIN: u64 = 1024 * 1024;
 pub const UMBRAL_GRANDE_MAX: u64 = 100 * 1024 * 1024 * 1024;
 
 impl Escritor {
+    /// Guarda un punto de control firmado, en su transacción ([`crate::puntos::guardar`]).
+    pub(super) fn guardar_punto(&mut self, p: &PuntoFirmado) -> rusqlite::Result<i64> {
+        let t = self.alm.conexion().transaction()?;
+        let id = puntos::guardar(&t, p)?;
+        t.commit()?;
+        Ok(id)
+    }
+
     pub(super) fn ajustar(&mut self, a: &Ajuste) -> rusqlite::Result<()> {
         let t = self.alm.conexion().transaction()?;
         match a {

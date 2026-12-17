@@ -1283,6 +1283,70 @@ Además, decidido al hacerlo:
 
 **Revisar si** algún retoque de distribución resulta tocar el comportamiento de una pantalla: entonces se anota en su ficha de INTERFAZ.md y se avisa.
 
+**Al hacerlo (usuario, 2026-12-16):** de las tres propuestas (A · Sereno, B · Técnico, C · Cálido; lienzo «Atmosphere · propuestas visuales del set H2») eligió **B · Técnico**. Pidió que lo importante fuera la colocación, para que menús y textos se entiendan solos. Tras repasar las pantallas, aprobó la «B revisada»:
+
+- menús solo con lo que funciona;
+- barra lateral con las carpetas arriba y los ajustes abajo;
+- barra superior con la ruta, el buscador y Tareas;
+- una cabecera común en cada vista;
+- panel solo donde hay selección;
+- historial con una fila de botones;
+- ajustes con pestañas.
+
+Lo que aún no funciona **se oculta hasta que funcione**, en lugar de verse apagado. Todo queda en [GUIA-ESTILO.md](GUIA-ESTILO.md) y en una nota de INTERFAZ.md (sección 2).
+
+### D-83 — Registro de actividad: puntos de control, comprobación y poco espacio · Decidido (set I de la fase 1, 2026-12-17)
+
+**Problema.** HU-1.36 pide ver la actividad de cada carpeta con filtros. HU-1.37 pide comprobar que nadie ha alterado el registro, también un millón de entradas en menos de 30 s. HU-1.40 pide avisar cuando el disco se queda por debajo de la reserva (ARQ 6.1, DUD-32) y seguir registrando sin copia. Había que decidir:
+
+- qué hacer con la huella del catálogo de los puntos de control, que todavía no se calcula;
+- qué pasa con lo que cambió mientras faltaba espacio;
+- cómo se prueba el millón.
+
+**Opciones y elegido.** El usuario eligió (2026-12-17):
+
+1. **La huella del catálogo, a cero hasta la fase 3.** Los puntos de control siguen PROTOCOLO 5.3: firmados con la identidad, con la clave 8 (`catalog_hash`) a 32 bytes a cero. La huella solo la comprueban los miembros, y estos llegan en la fase 3 (HU-3.02). Un punto con la huella a cero nunca se envía a otro equipo: en la fase 3 se crea uno nuevo con la huella real. La otra opción era calcularla ya (LtHash, unos 2 puntos más) sin poder contrastarla con nadie.
+2. **Al volver a haber espacio, se recupera la copia.** Un texto cuya versión actual quedó sin copia por falta de espacio recupera la copia si el archivo sigue siendo igual (misma huella): la versión pasa a `chunks`. Las versiones intermedias perdidas no vuelven.
+3. **El millón, aparte.** La batería comprueba **100 000 entradas de verdad** y exige menos de 3 s, que es el mismo ritmo. El **millón de verdad** (10 000 textos cambiados 100 veces, unos 30 minutos) es una prueba extensa: solo se lanza con `.\pruebas -Completas 1i -Extensas`.
+4. **Cada paso de las baterías dice cuánto ha tardado** (las diez de la fase 1 y las siguientes). Así se puede ver dónde se fue el tiempo de la batería H en la ejecución del 2026-12-16 (6 842 s frente a 982 s).
+
+Además, decidido al hacerlo:
+
+- **Cuándo se crea un punto:**
+  - lo hace un hilo de la app (`atm-puntos`) que mira cada 250 ms lo que queda sin cubrir;
+  - toca con la carpeta sin ningún punto (al crearla, o la primera vez que se abre una de antes), con 1 000 entradas sin cubrir, a los 60 s de la primera sin cubrir y al cerrar la app, cuando ya han parado la vigilancia y las lecturas;
+  - se firma fuera del escritor (el chip tarda) y lo guarda la cola, que comprueba que la entrada sigue teniendo esa cabeza.
+- **El testigo propio.** El último punto que firma este equipo se apunta también en `device.sqlite` (`settings`, clave `testigo:<carpeta>`: entrada, cabeza y número de puntos). Antes de firmar uno nuevo, la app comprueba que el registro sigue al testigo. Si no, **no firma nada encima**, porque si firmara daría por bueno lo que alguien ha cambiado: lo dice en Ajustes y estado y en Actividad.
+- **«Comprobar el registro»** recorre todo de una pasada: la cadena, cada punto (sus bytes, la firma con `s` bajo y la cabeza igual a la de su entrada) y el testigo. Distingue tres casos:
+  - una entrada cambiada sin rehacer la cadena: falla esa entrada;
+  - una entrada cambiada con la cadena recalculada: falla el primer punto firmado posterior, y la alteración está entre el anterior y ese;
+  - los puntos borrados: hay menos de los que dice el testigo.
+
+  El resultado se guarda en `device.sqlite` (`registro_comprobado:<carpeta>`) para Ajustes y estado.
+- **La actividad** lee el registro y pone cada entrada en palabras según su tipo (`core::actividad`: compartir, añadir, versión, versión sin copia, sustituido sin poder recuperar, versión antigua que deja de conservarse, restauración, deja de ignorarse, pasa a ignorarse).
+  - Filtros: carpeta compartida (o todas), subcarpeta, tipo, fechas y «Solo avisos».
+  - Páginas de 200. Con todas las carpetas, cada una sigue su propia posición.
+  - La columna Equipo no se muestra en la fase 1 (D-82), porque siempre sería «Este equipo».
+- **Sin espacio:**
+  - la vigilancia mira el espacio libre al empezar, cada 30 s y antes de cada grupo (una llamada a Windows, sin coste);
+  - los textos se guardan sin copia y el registro lleva «ruta (sin copia: falta espacio)»;
+  - los documentos siguen con su enlace duro, que no ocupa;
+  - la primera copia de lo nuevo espera a que haya espacio;
+  - A-11 sale en la franja (con «Ver qué ocupa espacio» y «Entendido», que lo quita mientras dure), con «Poco espacio» en la carpeta y en Ajustes › Discos.
+- **Arreglo encontrado al probar el millón:** un aviso de un archivo nuevo que se decidía mientras su primera copia aún se estaba preparando («indexando») podía llegar al escritor después de que la preparación lo dejara «ok», y lo devolvía a «indexando», donde se quedaba para siempre (la carpeta, «Preparando» sin acabar hasta reiniciar la app). Ahora el escritor no deshace un «ok»: si el archivo sigue igual no hace nada, y si ha cambiado, pide volver a mirarlo (`ResumenDisco.reintentar`).
+- **Lo que aún no se registra:** que un archivo deje de estar en el disco solo cambia su estado («No está en el disco», `D-78`); entra en el registro con la papelera (sets J y K).
+
+**Lo que cuesta.**
+
+- Una firma del chip cada 1 000 entradas o cada minuto con actividad.
+- Comprobar el registro relee todo. Medido en el contenedor (Linux): 101 277 entradas y 95 puntos en 274 ms; el millón de verdad (1 000 003 entradas y 947 puntos), en 1,8 s.
+- Mientras falta espacio, cada cambio de un texto pierde la versión anterior.
+
+**Revisar si**:
+
+- la comprobación de carpetas muy grandes necesita hacerse en segundo plano con avance, o periódicamente (eso es la fase 5, `PA-04`);
+- conviene registrar también lo que desaparece del disco antes de la papelera.
+
 ---
 
 ## Índice de decisiones
@@ -1371,3 +1435,4 @@ Además, decidido al hacerlo:
 | D-80 | Restaurar en dos pasos y ráfagas de guardados | Decidido (usuario, set G de la fase 1; revisa D-36) | 12 |
 | D-81 | Cambios hechos fuera de la app: «Ahorrar espacio», archivos grandes y el diario USN | Decidido (usuario, set H de la fase 1) | 12 |
 | D-82 | Set H2: refactorización visual de la app | Decidido (usuario, 2026-12-16) | 12 |
+| D-83 | Registro de actividad: puntos de control, comprobación y poco espacio | Decidido (usuario, 2026-12-17) | 12 |

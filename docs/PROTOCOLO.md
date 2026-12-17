@@ -925,6 +925,8 @@ Firmado por la **identidad** del anfitrión. Se crea cuando hay entradas del reg
 
 **`hash_punto`** = `SHA-256(signed_bytes)`.
 
+**Fase 1 (`D-83`):** antes de que haya miembros, el anfitrión ya firma sus puntos con estas reglas, pero con `catalog_hash` a 32 bytes a cero (la huella de 5.3.2 llega con la fase 3, HU-3.02). Un punto así **no se envía nunca** a un miembro: para `CHECKPOINT` se crea uno nuevo con la huella real aunque cubra lo mismo.
+
 #### 5.3.1 Cadena del registro
 
 Cada entrada del registro del espacio (`space.sqlite`, tabla `log`) tiene un **cuerpo** CBOR determinista:
@@ -1468,3 +1470,4 @@ Lo que no estaba decidido en la arquitectura, o que la cambia. Cada punto lleva 
 |---|---|---|
 | 1.0 | 2026-11-28 | Primera versión (set H, sesión 1). Revisión independiente (sesión 2): 0 críticos, 13 altos, 15 medios, 9 bajos. Corregidos los 13 altos (RP-01 a RP-13) y RP-29 |
 | 1.1 | 2026-11-28 | Decisiones de los autores: `D-64` a `D-68`, P-1 a P-19 (P-6 y P-15 cambiados respecto a la propuesta). Aplicados los hallazgos medios y bajos RP-14 a RP-37 |
+| 1.1 | 2026-12-17 | Aclaración sin cambio de formato: en la fase 1 los puntos de control llevan `catalog_hash` a cero y no se envían (5.3, `D-83`) |

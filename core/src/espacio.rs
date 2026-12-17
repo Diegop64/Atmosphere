@@ -521,6 +521,44 @@ impl Lector {
         })
     }
 
+    /// Una página de la actividad ([`crate::actividad::pagina`]; V-05, HU-1.36).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite, o un tipo que no existe.
+    pub fn actividad(
+        &self,
+        filtro: &crate::actividad::Filtro,
+        antes_de: Option<i64>,
+        por_pagina: usize,
+    ) -> Result<crate::actividad::Pagina, ErrorEspacio> {
+        Ok(crate::actividad::pagina(
+            &self.conn, filtro, antes_de, por_pagina,
+        )?)
+    }
+
+    /// Lo que falta por cubrir con un punto de control ([`crate::puntos::sin_cubrir`]).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn sin_cubrir(&self) -> Result<Option<crate::puntos::SinCubrir>, ErrorEspacio> {
+        Ok(crate::puntos::sin_cubrir(&self.conn)?)
+    }
+
+    /// Comprueba el registro entero ([`crate::puntos::verificar`]).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn verificar_registro(
+        &self,
+        publica: &[u8; crate::identidad::TAM_PUBLICA],
+        testigo: Option<crate::puntos::Testigo>,
+    ) -> Result<crate::puntos::Verificacion, ErrorEspacio> {
+        Ok(crate::puntos::verificar(&self.conn, publica, testigo)?)
+    }
+
     /// Datos fijos.
     pub fn datos(&self) -> Result<Datos, ErrorEspacio> {
         Ok(self.conn.query_row(

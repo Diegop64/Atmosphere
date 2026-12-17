@@ -22,49 +22,44 @@
     <div id="franja" class="franja" role="alert" hidden></div>
 
     <!-- Barra superior: navegación, ruta, búsqueda e indicadores (V-01-E08 a E10, V-15-E02) -->
+    <!-- Set H2 (D-82): a la izquierda la navegación y la ruta, en el centro el buscador y a la
+         derecha solo lo que funciona (Tareas, con su número). La red, en la barra de estado. -->
     <header class="superior">
-      <div class="nav" aria-label="Navegación">
-        <button type="button" id="nav-atras" disabled title="Atrás (Alt+←)" aria-label="Atrás">←</button>
-        <button type="button" id="nav-adelante" disabled title="Adelante (Alt+→)" aria-label="Adelante">→</button>
-        <button type="button" id="nav-subir" disabled title="Subir (Alt+↑)" aria-label="Subir">↑</button>
+      <div class="superior-izq">
+        <div class="nav" aria-label="Navegación">
+          <button type="button" id="nav-atras" disabled title="Atrás (Alt+←)" aria-label="Atrás">←</button>
+          <button type="button" id="nav-adelante" disabled title="Adelante (Alt+→)" aria-label="Adelante">→</button>
+          <button type="button" id="nav-subir" disabled title="Subir (Alt+↑)" aria-label="Subir">↑</button>
+        </div>
+        <nav id="ruta" class="ruta" aria-label="Ruta">Ninguna carpeta abierta</nav>
       </div>
-      <nav id="ruta" class="ruta" aria-label="Ruta">Ninguna carpeta abierta</nav>
       <input id="buscar" class="buscar" type="search" placeholder="Buscar" disabled aria-label="Buscar">
       <div class="indicadores">
-        <button type="button" disabled title="Pendientes (próximamente)">Pend —</button>
-        <button type="button" disabled title="Aprobaciones">Aprob 0</button>
-        <button type="button" id="indicador-tareas" title="Tareas y transferencias (Ctrl+J)">Tareas 0</button>
-        <span class="indicador" title="La red llega en la fase 2">Red: desactivada</span>
+        <button type="button" id="indicador-tareas" class="boton-tareas" title="Tareas y transferencias (Ctrl+J)">Tareas <span id="indicador-cuenta" class="insignia" hidden></span></button>
       </div>
     </header>
 
     <div id="cuerpo" class="cuerpo">
       <!-- Barra lateral (V-01-E01 a E07) -->
       <aside id="lateral" class="lateral" aria-label="Barra lateral">
+        <!-- Set H2 (D-82): arriba las carpetas compartidas y cómo añadir otra; debajo, las vistas
+             que ya funcionan; abajo del todo, fijos, los ajustes y su resumen. Lo que llega en
+             sets o fases posteriores no se muestra hasta que funcione. -->
         <div class="lateral-lista">
-          <h2>En este equipo</h2>
+          <h2>Carpetas compartidas</h2>
           <div id="lista-espacios" class="lista-espacios"></div>
           <p id="vacio-espacios" class="vacio-lateral">Todavía no hay carpetas compartidas.</p>
-          <button type="button" id="anadir-carpeta" class="enlace-lateral" title="Añadir carpeta compartida (Ctrl+Mayús+O)">+ Añadir carpeta…</button>
+          <button type="button" id="anadir-carpeta" class="anadir-carpeta" title="Añadir carpeta compartida (Ctrl+Mayús+O)">+ Añadir carpeta…</button>
 
-          <h2>En otros equipos</h2>
-          <p class="vacio-lateral">Próximamente</p>
-
-          <h2>Bandejas</h2>
-          <button type="button" class="enlace-lateral" disabled>Pendientes <span>—</span></button>
-          <button type="button" class="enlace-lateral" disabled>Aprobaciones <span>0</span></button>
-          <button type="button" id="ir-tareas" class="enlace-lateral">Tareas y transferencias</button>
-
-          <h2>Registro</h2>
-          <button type="button" class="enlace-lateral" disabled>Actividad</button>
-          <button type="button" class="enlace-lateral" disabled>Papelera</button>
-
-          <hr>
-          <button type="button" class="enlace-lateral" disabled title="Llega en la fase 2">Equipos</button>
-          <button type="button" id="ir-ajustes" class="enlace-lateral">Ajustes y estado</button>
+          <h2>Vistas</h2>
+          <button type="button" id="ir-actividad" class="enlace-lateral"><span>Actividad</span></button>
+          <button type="button" id="ir-tareas" class="enlace-lateral"><span>Tareas y transferencias</span><span id="tareas-cuenta" class="cuenta" hidden></span></button>
         </div>
-        <!-- V-01-E07: resumen de V-13-E01 -->
-        <button type="button" id="pie-estado" class="pie-estado">Comprobando…</button>
+        <div class="lateral-pie">
+          <button type="button" id="ir-ajustes" class="enlace-lateral">Ajustes y estado</button>
+          <!-- V-01-E07: resumen de V-13-E01 -->
+          <button type="button" id="pie-estado" class="pie-estado">Comprobando…</button>
+        </div>
       </aside>
 
       <div class="separador" data-lado="lateral" role="separator" aria-orientation="vertical" aria-label="Ancho de la barra lateral" tabindex="0"></div>
@@ -77,9 +72,8 @@
       <!-- Panel derecho (V-02) -->
       <aside id="panel" class="panel" aria-label="Panel de detalles">
         <div class="pestanas" role="tablist">
+          <!-- Versiones y Actividad, cuando funcionen (D-82) -->
           <button type="button" role="tab" aria-selected="true">Detalles</button>
-          <button type="button" role="tab" disabled>Versiones</button>
-          <button type="button" role="tab" disabled>Actividad</button>
         </div>
         <div id="panel-contenido" class="panel-vacio">
           <p>No hay nada seleccionado.</p>
@@ -94,7 +88,7 @@
       <span id="estado-elementos">0 elementos</span>
       <button type="button" id="estado-ocupacion" class="boton-estado" title="Lo que ocupan los archivos y lo que cuesta gestionarlos"></button>
       <span id="estado-espacio"></span>
-      <span>Red: desactivada</span>
+      <span class="estado-red">Red: desactivada</span>
     </footer>
   </div>
 

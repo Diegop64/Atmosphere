@@ -1,0 +1,369 @@
+//! La actividad de una carpeta compartida: el registro leído para mostrarlo (V-05; set I de
+//! la fase 1, HU-1.36).
+//!
+//! El registro guarda la acción de la lista cerrada de PROTOCOLO 5.3.1 y la ruta legible en
+//! ese momento, a veces con una marca entre paréntesis al final («`ruta` (v3)», «`ruta` (v2,
+//! sobrescrita)», «`ruta` (v4 → v6)», «`ruta` (sin copia: falta espacio)»). Aquí se convierte
+//! en un **tipo** que la ventana pone en palabras, y se separan el elemento y la marca.
+//!
+//! | Tipo | Acción en el registro | Aviso |
+//! |---|---|---|
+//! | `compartir` | `crear` de la raíz (el alta) | |
+//! | `anadir` | `crear` de otra cosa (apareció en el disco, o volvió al dejar de ignorarse) | |
+//! | `version` | `nueva_version` | |
+//! | `version_sin_copia` | `nueva_version` «(sin copia: falta espacio)» (HU-1.40) | Sí |
+//! | `sobrescrita` | `purgar` «(vN, sobrescrita)» (HU-1.20) | Sí |
+//! | `purgada` | `purgar` «(vN)»: pasó del límite de versiones (`D-59`) | |
+//! | `restauracion` | `restaurar` «(vN → vM)» (HU-1.17) | |
+//! | `incluida` | `restaurar` sin marca: deja de ignorarse (HU-1.08) | |
+//! | `ignorada` | `retirar`: pasa a ignorarse (HU-1.08) | |
+//!
+//! Lo que no está en la tabla (de otros equipos, o de fases posteriores) sale con su acción
+//! tal cual (5.3.1: «un valor desconocido se muestra tal cual»).
+
+use rusqlite::types::Value;
+use rusqlite::Connection;
+
+use crate::cola::SOBRESCRITA;
+
+/// Marca de una versión guardada sin copia porque falta espacio en el disco (HU-1.40).
+pub const SIN_ESPACIO: &str = "sin copia: falta espacio";
+
+/// Los tipos que entiende el filtro, en el orden en que se ofrecen.
+pub const TIPOS: &[&str] = &[
+    "compartir",
+    "anadir",
+    "version",
+    "version_sin_copia",
+    "sobrescrita",
+    "purgada",
+    "restauracion",
+    "incluida",
+    "ignorada",
+];
+
+/// Entradas por página.
+pub const POR_PAGINA: usize = 200;
+
+/// Filtros de V-05-E02. Todo vacío: todo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filtro {
+    /// Tipos (de [`TIPOS`]); vacío = todos.
+    pub tipos: Vec<String>,
+    /// Desde (ms, incluido).
+    pub desde_ms: Option<i64>,
+    /// Hasta (ms, excluido).
+    pub hasta_ms: Option<i64>,
+    /// Solo lo que está dentro de esta carpeta (ruta relativa, sin barra final); vacía =
+    /// toda la carpeta compartida.
+    pub carpeta: String,
+    /// Solo avisos.
+    pub solo_avisos: bool,
+}
+
+/// Una fila de la actividad.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entrada {
+    /// Nº de entrada del registro.
+    pub log_id: i64,
+    /// Fecha (ms).
+    pub fecha_ms: i64,
+    /// Tipo ([`TIPOS`], o la acción tal cual si no se conoce).
+    pub tipo: String,
+    /// Acción tal cual en el registro.
+    pub accion: String,
+    /// Resultado tal cual.
+    pub resultado: String,
+    /// El elemento (la ruta, sin la marca).
+    pub elemento: String,
+    /// La marca, sin paréntesis («v3», «v2, sobrescrita», «v4 → v6»…).
+    pub marca: Option<String>,
+    /// Archivo o carpeta.
+    pub file_id: Option<[u8; 16]>,
+    /// Revisión del espacio.
+    pub seq: Option<i64>,
+    /// ID completo del equipo que la escribió.
+    pub equipo: Option<[u8; 32]>,
+    /// Si es un aviso (V-05-E04).
+    pub aviso: bool,
+}
+
+/// Una página.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pagina {
+    /// Las entradas, la más reciente primero.
+    pub entradas: Vec<Entrada>,
+    /// Entradas que cumplen los filtros, en total.
+    pub total: u64,
+    /// `log_id` desde el que pedir la siguiente página (`None`: no hay más).
+    pub siguiente: Option<i64>,
+}
+
+/// Condición SQL de un tipo (sobre `log l`, con `:raiz` el `file_id` de la raíz).
+fn condicion(tipo: &str) -> Option<&'static str> {
+    Some(match tipo {
+        "compartir" => "(l.action = 'crear' AND l.file_id = :raiz)",
+        "anadir" => "(l.action = 'crear' AND (l.file_id IS NULL OR l.file_id <> :raiz))",
+        "version" => {
+            "(l.action = 'nueva_version' AND coalesce(l.target, '') NOT LIKE :sin_espacio)"
+        }
+        "version_sin_copia" => "(l.action = 'nueva_version' AND l.target LIKE :sin_espacio)",
+        "sobrescrita" => "(l.action = 'purgar' AND l.target LIKE :sobrescrita)",
+        "purgada" => "(l.action = 'purgar' AND coalesce(l.target, '') NOT LIKE :sobrescrita)",
+        "restauracion" => "(l.action = 'restaurar' AND l.target LIKE '% (v% → v%)')",
+        "incluida" => "(l.action = 'restaurar' AND coalesce(l.target, '') NOT LIKE '% (v% → v%)')",
+        "ignorada" => "(l.action = 'retirar')",
+        _ => return None,
+    })
+}
+
+/// Separa «`ruta` (marca)» si la marca es de las que pone la app.
+pub fn separar(accion: &str, target: &str) -> (String, Option<String>) {
+    let con_marca = matches!(accion, "purgar" | "restaurar" | "nueva_version");
+    if con_marca && target.ends_with(')') {
+        if let Some(i) = target.rfind(" (") {
+            let marca = &target[i + 2..target.len() - 1];
+            let es_de_la_app = marca == SIN_ESPACIO
+                || (marca.starts_with('v')
+                    && marca[1..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_digit()));
+            if es_de_la_app {
+                return (target[..i].to_string(), Some(marca.to_string()));
+            }
+        }
+    }
+    (target.to_string(), None)
+}
+
+/// El tipo de una entrada (ver la tabla del módulo).
+pub fn tipo(accion: &str, es_raiz: bool, marca: Option<&str>) -> String {
+    let t = match accion {
+        "crear" if es_raiz => "compartir",
+        "crear" => "anadir",
+        "nueva_version" if marca == Some(SIN_ESPACIO) => "version_sin_copia",
+        "nueva_version" => "version",
+        "purgar" if marca.is_some_and(|m| m.ends_with(&format!(", {SOBRESCRITA}"))) => {
+            "sobrescrita"
+        }
+        "purgar" => "purgada",
+        "restaurar" if marca.is_some_and(|m| m.contains('→')) => "restauracion",
+        "restaurar" => "incluida",
+        "retirar" => "ignorada",
+        otra => otra,
+    };
+    t.to_string()
+}
+
+/// Si un tipo es un aviso.
+pub fn es_aviso(tipo: &str) -> bool {
+    matches!(tipo, "version_sin_copia" | "sobrescrita")
+}
+
+/// Una página de la actividad, la más reciente primero, empezando por debajo de `antes_de`
+/// (`None`: desde la última).
+///
+/// # Errors
+///
+/// Los de SQLite, o un tipo que no existe.
+pub fn pagina(
+    conn: &Connection,
+    filtro: &Filtro,
+    antes_de: Option<i64>,
+    por_pagina: usize,
+) -> rusqlite::Result<Pagina> {
+    let t = conn.unchecked_transaction()?;
+    let raiz: Vec<u8> = t.query_row("SELECT root_file_id FROM space WHERE id = 1", [], |r| {
+        r.get(0)
+    })?;
+    let mut donde: Vec<String> = Vec::new();
+    let mut valores: Vec<(&str, Value)> = vec![
+        (":raiz", Value::Blob(raiz.clone())),
+        (":sin_espacio", Value::Text(format!("% ({SIN_ESPACIO})"))),
+        (":sobrescrita", Value::Text(format!("%, {SOBRESCRITA})"))),
+    ];
+    let mut tipos: Vec<&str> = filtro.tipos.iter().map(String::as_str).collect();
+    if filtro.solo_avisos {
+        tipos = if tipos.is_empty() {
+            TIPOS.iter().copied().filter(|t| es_aviso(t)).collect()
+        } else {
+            tipos.into_iter().filter(|t| es_aviso(t)).collect()
+        };
+        if tipos.is_empty() {
+            donde.push("0".into());
+        }
+    }
+    if !tipos.is_empty() {
+        let c: Option<Vec<&str>> = tipos.iter().map(|t| condicion(t)).collect();
+        let c = c.ok_or_else(|| {
+            rusqlite::Error::ToSqlConversionFailure("tipo de actividad desconocido".into())
+        })?;
+        donde.push(format!("({})", c.join(" OR ")));
+    }
+    if let Some(d) = filtro.desde_ms {
+        donde.push("l.ts >= :desde".into());
+        valores.push((":desde", Value::Integer(d)));
+    }
+    if let Some(h) = filtro.hasta_ms {
+        donde.push("l.ts < :hasta".into());
+        valores.push((":hasta", Value::Integer(h)));
+    }
+    let carpeta = filtro.carpeta.trim_matches('/');
+    if !carpeta.is_empty() {
+        // La carpeta misma («crear» de lo que vuelve, por ejemplo) o lo de dentro. El LIKE se
+        // escapa: un nombre puede tener «%» o «_».
+        let esc = carpeta
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        donde.push(
+            "(l.target = :carpeta OR l.target LIKE :carpeta_dentro ESCAPE '\\' \
+              OR l.target LIKE :carpeta_marca ESCAPE '\\')"
+                .into(),
+        );
+        valores.push((":carpeta", Value::Text(carpeta.to_string())));
+        valores.push((":carpeta_dentro", Value::Text(format!("{esc}/%"))));
+        valores.push((":carpeta_marca", Value::Text(format!("{esc} (%"))));
+    }
+    let filtros = if donde.is_empty() {
+        "1".to_string()
+    } else {
+        donde.join(" AND ")
+    };
+    // Solo se pasan los parámetros que aparecen en la consulta.
+    let usados = |sql: &str| -> Vec<(&str, Value)> {
+        valores
+            .iter()
+            .filter(|(k, _)| sql.contains(k))
+            .map(|(k, v)| (*k, v.clone()))
+            .collect()
+    };
+    let sql_total = format!("SELECT count(*) FROM log l WHERE {filtros}");
+    let p = usados(&sql_total);
+    let total: i64 = {
+        let mut st = t.prepare(&sql_total)?;
+        let nombres: Vec<(&str, &dyn rusqlite::ToSql)> = p
+            .iter()
+            .map(|(k, v)| (*k, v as &dyn rusqlite::ToSql))
+            .collect();
+        st.query_row(nombres.as_slice(), |r| r.get(0))?
+    };
+    let sql = format!(
+        "SELECT l.id, l.ts, l.action, l.result, l.target, l.file_id, l.seq, d.device_id
+           FROM log l LEFT JOIN devices d ON d.device_no = l.device_no
+          WHERE {filtros} {} ORDER BY l.id DESC LIMIT :limite",
+        if antes_de.is_some() {
+            "AND l.id < :antes"
+        } else {
+            ""
+        }
+    );
+    let mut p = usados(&sql);
+    if let Some(a) = antes_de {
+        p.push((":antes", Value::Integer(a)));
+    }
+    p.push((
+        ":limite",
+        Value::Integer(i64::try_from(por_pagina + 1).unwrap_or(i64::MAX)),
+    ));
+    let mut entradas = Vec::new();
+    {
+        let mut st = t.prepare(&sql)?;
+        let nombres: Vec<(&str, &dyn rusqlite::ToSql)> = p
+            .iter()
+            .map(|(k, v)| (*k, v as &dyn rusqlite::ToSql))
+            .collect();
+        let mut filas = st.query(nombres.as_slice())?;
+        while let Some(f) = filas.next()? {
+            let accion: String = f.get(2)?;
+            let target: Option<String> = f.get(4)?;
+            let file_id: Option<Vec<u8>> = f.get(5)?;
+            let (elemento, marca) = separar(&accion, target.as_deref().unwrap_or(""));
+            let es_raiz = file_id.as_deref() == Some(&raiz[..]);
+            let tipo = tipo(&accion, es_raiz, marca.as_deref());
+            let equipo: Option<Vec<u8>> = f.get(7)?;
+            entradas.push(Entrada {
+                log_id: f.get(0)?,
+                fecha_ms: f.get(1)?,
+                aviso: es_aviso(&tipo),
+                tipo,
+                accion,
+                resultado: f.get(3)?,
+                elemento,
+                marca,
+                file_id: file_id.and_then(|v| v.try_into().ok()),
+                seq: f.get(6)?,
+                equipo: equipo.and_then(|v| v.try_into().ok()),
+            });
+        }
+    }
+    let siguiente = if entradas.len() > por_pagina {
+        entradas.truncate(por_pagina);
+        entradas.last().map(|e| e.log_id)
+    } else {
+        None
+    };
+    t.finish()?;
+    Ok(Pagina {
+        entradas,
+        total: u64::try_from(total).unwrap_or(0),
+        siguiente,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn se_separan_el_elemento_y_la_marca() {
+        assert_eq!(
+            separar("purgar", "a/informe.docx (v2, sobrescrita)"),
+            ("a/informe.docx".into(), Some("v2, sobrescrita".into()))
+        );
+        assert_eq!(
+            separar("restaurar", "nota.txt (v3 → v7)"),
+            ("nota.txt".into(), Some("v3 → v7".into()))
+        );
+        assert_eq!(
+            separar("nueva_version", "nota.txt (sin copia: falta espacio)"),
+            ("nota.txt".into(), Some(SIN_ESPACIO.into()))
+        );
+        // Un nombre con paréntesis no es una marca.
+        assert_eq!(
+            separar("nueva_version", "foto (1).jpg"),
+            ("foto (1).jpg".into(), None)
+        );
+        assert_eq!(
+            separar("purgar", "copia (version final)"),
+            ("copia (version final)".into(), None)
+        );
+        assert_eq!(separar("crear", "a (v2)"), ("a (v2)".into(), None));
+    }
+
+    #[test]
+    fn cada_accion_tiene_su_tipo() {
+        assert_eq!(tipo("crear", true, None), "compartir");
+        assert_eq!(tipo("crear", false, None), "anadir");
+        assert_eq!(tipo("nueva_version", false, None), "version");
+        assert_eq!(
+            tipo("nueva_version", false, Some(SIN_ESPACIO)),
+            "version_sin_copia"
+        );
+        assert_eq!(
+            tipo("purgar", false, Some("v2, sobrescrita")),
+            "sobrescrita"
+        );
+        assert_eq!(tipo("purgar", false, Some("v2")), "purgada");
+        assert_eq!(tipo("restaurar", false, Some("v1 → v4")), "restauracion");
+        assert_eq!(tipo("restaurar", false, None), "incluida");
+        assert_eq!(tipo("retirar", false, None), "ignorada");
+        assert_eq!(tipo("miembro", false, None), "miembro");
+        for t in TIPOS {
+            assert!(condicion(t).is_some(), "{t}");
+        }
+        assert!(es_aviso("sobrescrita") && es_aviso("version_sin_copia"));
+        assert!(!es_aviso("version"));
+    }
+}

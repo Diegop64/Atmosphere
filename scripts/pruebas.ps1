@@ -19,6 +19,9 @@
                Después, las pruebas manuales de esas baterías, si las hay
                (scripts\manuales\<batería>.ps1; por ejemplo, la de Word del set C).
 
+  Extensas: los tests con "extensa" en el nombre (por ejemplo, el millón de entradas del
+  registro del set I) tardan mucho y solo se lanzan con -Extensas.
+
   Administrador: los tests que lo necesitan llevan "admin" en el nombre. Sin permisos de
   administrador se saltan y, al final, el script ofrece lanzarlos en una ventana elevada
   (Windows pide confirmación). Con permisos, se lanzan con los demás.
@@ -31,6 +34,7 @@
   .\scripts\pruebas.ps1 -Completas                       # TODO: todas las baterías
   .\scripts\pruebas.ps1 -Completas 1a,1a2,1b             # las de los sets A, A2 y B de la fase 1
   .\scripts\pruebas.ps1 -Completas 0                     # todas las de la fase 0
+  .\scripts\pruebas.ps1 -Completas 1i -Extensas          # con la prueba extensa (el millón de entradas)
   .\scripts\pruebas.ps1 -Modo Completas                  # TODO: todas las fases
   .\scripts\pruebas.ps1 -Modo Completas -Fase 0          # todo, baterías de la fase 0
   .\scripts\pruebas.ps1 -Modo Completas -Fase 0 -Set c   # todo, batería del set C
@@ -59,6 +63,9 @@ param(
     [switch]$SoloLargas,
     # Sin las pruebas manuales (las que necesitan algo del equipo, como Word).
     [switch]$SinManuales,
+    # También las pruebas extensas (tests con «extensa» en el nombre): tardan mucho y solo
+    # se lanzan a propósito.
+    [switch]$Extensas,
     # Solo los tests largos que necesitan administrador. Lo usa el propio script al
     # relanzarse elevado.
     [switch]$SoloAdmin,
@@ -358,6 +365,7 @@ if ($Modo -eq "Completas") {
             $extra += $Filtro
         }
         $extra += @("--ignored", "--nocapture", "--test-threads=1")
+        if (-not $Extensas) { $extra += @("--skip", "extensa") }
         if (-not $admin -and -not $SoloAdmin) {
             $extra += @("--skip", "admin")
             # ¿Tiene esta batería tests de administrador? (ya está compilada: es rápido)
@@ -448,6 +456,7 @@ if ($Modo -eq "Completas") {
             $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"",
                        "-SoloAdmin", "-Informe", "`"$informeAdmin`"")
             if ($env:ATM_CARPETA_PRUEBAS) { $args2 += @("-Carpeta", "`"$Carpeta`"") }
+            if ($Extensas) { $args2 += "-Extensas" }
             if ($elegidas) {
                 $args2 += @("-Completas", ((@($elegidas | ForEach-Object { "$($_.Fase)$($_.Set)" })) -join ","))
             } else {

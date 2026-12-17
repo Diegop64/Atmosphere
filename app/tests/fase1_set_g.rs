@@ -38,6 +38,8 @@ use atmosphere_platform::carpetas;
 
 struct Relato {
     paso: u32,
+    /// Cuándo empezó el paso en curso, para contar cuánto tarda cada uno.
+    inicio_paso: std::time::Instant,
     saltados: u32,
     nombre: &'static str,
 }
@@ -50,13 +52,16 @@ impl Relato {
         println!("══════════════════════════════════════════════════════════════════════");
         Relato {
             paso: 0,
+            inicio_paso: std::time::Instant::now(),
             saltados: 0,
             nombre,
         }
     }
 
     fn paso(&mut self, que: &str) {
+        self.tiempo_del_paso();
         self.paso += 1;
+        self.inicio_paso = std::time::Instant::now();
         println!();
         println!("[{:>2}] {que}", self.paso);
     }
@@ -69,7 +74,19 @@ impl Relato {
         println!("     · {clave}: {valor}");
     }
 
+    /// Cuánto tardó el paso en curso (no hace nada antes del primero).
+    fn tiempo_del_paso(&self) {
+        if self.paso > 0 {
+            println!(
+                "     ⏱ paso {}: {:.1} s",
+                self.paso,
+                self.inicio_paso.elapsed().as_secs_f64()
+            );
+        }
+    }
+
     fn fin(&self) {
+        self.tiempo_del_paso();
         println!();
         if self.saltados == 0 {
             println!(" {}: {} pasos, todo correcto.", self.nombre, self.paso);

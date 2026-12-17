@@ -21,6 +21,8 @@ atmosphere-core.workspace = true
 # Set A de la fase 1: la clave de identidad en el chip y el estado del disco.
 atmosphere-platform = { path = "../platform" }
 serde = { version = "1.0.229", features = ["derive"] }
+# Set I de la fase 1: la última comprobación del registro, guardada en `device.sqlite`.
+serde_json = "1"
 tauri = { version = "2.12.5", features = [] }
 # Set B de la fase 1: el selector de carpetas nativo (V-06-E01). Plugin oficial de Tauri;
 # se usa solo desde Rust (la ventana no tiene permiso para abrir diálogos). Trae rfd, que

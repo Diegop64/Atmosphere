@@ -27,12 +27,14 @@ use crate::espacio::{self, ahora_ms, uuid7, INTENCION_ALTA};
 use crate::identidad::sha256;
 use crate::indexar::{Guardar, HechoLote, Indexado};
 use crate::nombres::{self, categoria_por_extension};
+use crate::puntos::PuntoFirmado;
 use crate::reconciliar::CambioDisco;
 use crate::registro;
 use crate::reglas::{self, Politica, Regla};
 
 mod ajustes;
 mod restaurar;
+pub mod sin_espacio;
 
 pub use ajustes::{Ajuste, UMBRAL_GRANDE_MAX, UMBRAL_GRANDE_MIN};
 pub use restaurar::{
@@ -142,6 +144,14 @@ enum Peticion {
         ajuste: Ajuste,
         respuesta: Sender<Result<(), String>>,
     },
+    Punto {
+        punto: Box<PuntoFirmado>,
+        respuesta: Sender<Result<i64, String>>,
+    },
+    Recuperar {
+        lote: Vec<sin_espacio::Recuperar>,
+        respuesta: Sender<Result<u64, String>>,
+    },
 }
 
 /// Lo que hizo un grupo de cambios de origen `disco` (set E, `D-78`).
@@ -161,6 +171,12 @@ pub struct ResumenDisco {
     pub purgadas: u64,
     /// Bytes nuevos en los paquetes.
     pub bytes_en_paquetes: u64,
+    /// Versiones de texto que se quedaron sin copia porque falta espacio (HU-1.40).
+    pub sin_espacio: u64,
+    /// Archivos cuyo «preparando» llegó tarde: la preparación terminó entre la decisión y
+    /// este grupo, y el archivo ya no es como lo leyó. No se tocan; hay que volver a
+    /// mirarlos (set I: antes se quedaban «indexando» para siempre).
+    pub reintentar: Vec<[u8; 16]>,
     /// Revisión creada, si cambió algo de lo que se comparte.
     pub seq: Option<i64>,
     /// Lo que tardó la transacción (con su confirmación en disco), en microsegundos.
@@ -190,6 +206,8 @@ pub struct Cola {
     tx: Option<Sender<Peticion>>,
     hilo: Option<JoinHandle<()>>,
     carpeta_interna: PathBuf,
+    /// Falta espacio en el disco por encima de la reserva (HU-1.40): lo dice la app.
+    sin_espacio: std::sync::atomic::AtomicBool,
 }
 
 impl Cola {
@@ -264,6 +282,14 @@ impl Cola {
                             let r = escritor.ajustar(&ajuste).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
+                        Peticion::Recuperar { lote, respuesta } => {
+                            let r = escritor.recuperar_copias(lote).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::Punto { punto, respuesta } => {
+                            let r = escritor.guardar_punto(&punto).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
                     }
                 }
             })?;
@@ -271,6 +297,7 @@ impl Cola {
             tx: Some(tx),
             hilo: Some(hilo),
             carpeta_interna: carpeta_interna.to_path_buf(),
+            sin_espacio: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -466,6 +493,27 @@ impl Cola {
             .as_ref()
             .ok_or("la cola está cerrada")?
             .send(Peticion::Ajuste { ajuste, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Guarda un punto de control ya firmado ([`crate::puntos`]; set I, HU-1.37). No es una
+    /// revisión. Devuelve su `checkpoint_id` (el que ya había, si cubría lo mismo).
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, si el punto ya no corresponde al registro, o los de
+    /// SQLite.
+    pub fn guardar_punto(&self, punto: PuntoFirmado) -> Result<i64, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Punto {
+                punto: Box::new(punto),
+                respuesta,
+            })
             .map_err(|_| "el escritor del espacio no responde".to_string())?;
         rx.recv()
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
@@ -1305,6 +1353,7 @@ impl Escritor {
             storage: &'static str,
             perdida: Option<(i64, [u8; 32])>,
             sin_copia: bool,
+            sin_espacio: bool,
         }
         let a_i64 = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
         let mut nuevas: Vec<Nueva> = Vec::new();
@@ -1355,6 +1404,7 @@ impl Escritor {
                     fs_id,
                     perdida,
                     sin_copia,
+                    sin_espacio,
                 } => {
                     let storage = match &guardar {
                         Guardar::Bloques(p) => {
@@ -1392,6 +1442,7 @@ impl Escritor {
                         storage,
                         perdida,
                         sin_copia,
+                        sin_espacio,
                     });
                 }
                 CambioDisco::Version { .. } | CambioDisco::Nuevos(_) => {}
@@ -1533,7 +1584,17 @@ impl Escritor {
                     r.purgadas += purgadas;
                     borrar_whole.extend(quitar);
                 }
+                if n.sin_espacio {
+                    r.sin_espacio += 1;
+                }
                 if hay_revision {
+                    // Sin copia por falta de espacio: queda marcado en el registro (HU-1.40;
+                    // V-05-E04 «Contenido no conservado: falta espacio»).
+                    let ruta = if n.sin_espacio {
+                        format!("{} ({})", n.ruta, crate::actividad::SIN_ESPACIO)
+                    } else {
+                        n.ruta.clone()
+                    };
                     registro::anotar(
                         t,
                         &space_id,
@@ -1543,7 +1604,7 @@ impl Escritor {
                             equipo: &equipo,
                             accion: "nueva_version",
                             file_id: Some(&n.file_id),
-                            ruta: Some(&n.ruta),
+                            ruta: Some(&ruta),
                             resultado: "aplicada",
                             seq: Some(seq),
                         },
@@ -1555,7 +1616,25 @@ impl Escritor {
                         fs_id = coalesce(?5, fs_id), checked_at = ?6
                   WHERE file_id = ?1",
             )?;
+            let mut actual = t.prepare_cached(
+                "SELECT status, size, mtime_ns FROM disk_state WHERE file_id = ?1",
+            )?;
             for (id, tam, mtime, f, status) in &estados {
+                // «indexando» se decide fuera del escritor: si mientras tanto la preparación
+                // ya lo dejó «ok», no se vuelve atrás (nadie lo volvería a preparar).
+                if *status == "indexando" {
+                    let hoy: Option<(String, i64, i64)> = actual
+                        .query_row(params![&id[..]], |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)))
+                        .optional()?;
+                    if let Some((s, t2, m2)) = hoy {
+                        if s == "ok" {
+                            if (t2, m2) != (*tam, *mtime) {
+                                r.reintentar.push(*id);
+                            }
+                            continue;
+                        }
+                    }
+                }
                 est.execute(params![&id[..], status, tam, mtime, fs(*f), ahora])?;
             }
             if hay_revision {

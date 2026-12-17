@@ -127,6 +127,9 @@ pub enum CambioDisco {
         /// grande, o multimedia; ARQ 6.5, HU-1.20) y su contenido se ha perdido al cambiar el
         /// archivo. No cuenta lo que tiene la regla «sin historial».
         sin_copia: bool,
+        /// Esta versión se queda sin copia porque falta espacio en el disco (HU-1.40): un
+        /// texto que, con espacio, se habría guardado por bloques.
+        sin_espacio: bool,
     },
     /// Solo el estado en disco.
     Estado {
@@ -456,6 +459,7 @@ pub fn leido(
                 fs_id: disco.fs_id,
                 perdida,
                 sin_copia: false,
+                sin_espacio: false,
             })
         }
         Indexado::Ausente(id) => Some(CambioDisco::Estado {
@@ -614,11 +618,18 @@ pub fn aplicar(
     let (param, umbral) =
         crate::indexar::parametros(lector.conexion()).map_err(|e| e.to_string())?;
     drop(lector);
+    // Sin espacio por encima de la reserva (HU-1.40, ARQ 6.1): los textos no se copian; los
+    // documentos siguen con su enlace, que no ocupa.
+    let sin_espacio = cola.sin_espacio();
     let whole = cola.carpeta_interna().join("whole");
     let mut compresor = None;
     let mut g = Grupo::default();
     let mut cambios = Vec::new();
-    for d in decisiones {
+    let mut ruta_de_estado: HashMap<[u8; 16], String> = HashMap::new();
+    for (d, o) in decisiones.into_iter().zip(observados) {
+        if let Decision::Estado { file_id, .. } = &d {
+            ruta_de_estado.insert(*file_id, o.ruta.clone());
+        }
         match d {
             Decision::Nada => {}
             Decision::Estado {
@@ -657,14 +668,33 @@ pub fn aplicar(
                     None => compresor
                         .insert(crate::almacen::compresor(&param).map_err(|e| e.to_string())?),
                 };
-                let x = crate::indexar::procesar(&pendiente, &param, umbral, c);
+                let x = crate::indexar::procesar(
+                    &pendiente,
+                    &param,
+                    if sin_espacio { 0 } else { umbral },
+                    c,
+                );
+                let se_habria_copiado = matches!(
+                    &x,
+                    Indexado::Hecho { deteccion, tamano, .. }
+                        if deteccion.categoria == crate::nombres::Categoria::Texto
+                            && *tamano > 0
+                            && *tamano <= umbral
+                            && !pendiente.sin_historial
+                );
                 let ocupado = matches!(x, Indexado::EnUso(_));
                 match leido(pendiente.file_id, &ruta, &actual, &disco, x, &whole) {
                     Some(mut c) => {
-                        if let CambioDisco::Version { sin_copia, .. } = &mut c {
+                        if let CambioDisco::Version {
+                            sin_copia,
+                            sin_espacio: falta,
+                            ..
+                        } = &mut c
+                        {
                             *sin_copia = actual.storage == "none"
                                 && actual.huella.is_some()
                                 && !pendiente.sin_historial;
+                            *falta = sin_espacio && se_habria_copiado;
                         }
                         if matches!(c, CambioDisco::Version { .. }) {
                             g.versionadas.push(ruta);
@@ -682,5 +712,10 @@ pub fn aplicar(
         }
     }
     g.resumen = cola.aplicar_disco(cambios)?;
+    for id in &g.resumen.reintentar {
+        if let Some(r) = ruta_de_estado.get(id) {
+            g.reintentar.push(r.clone());
+        }
+    }
     Ok(g)
 }

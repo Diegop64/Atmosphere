@@ -278,7 +278,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-16: `.\pruebas -Completas 1` (`pruebas-2026-12-16_190949`), 288 de 288, con las diez baterías de la fase 1; la H2 con sus 8 pasos (contraste AA en claro y en oscuro). Propuesta B · Técnico con la colocación revisada; lo que no funciona, oculto (`D-82`); guía en `docs\GUIA-ESTILO.md`. La revisión en la app, en claro y en oscuro, sin confirmar por el usuario. |
 | **Historias** | [HU-1.55](../historias/F1/HU-1.55.md) Refactorización visual de la app, con modo oscuro y guía de estilo (L) — 3 puntos |
 | **Necesita de vosotros** | Elegir entre 2 o 3 propuestas visuales antes de programar y revisar la app en el PC, en claro y en oscuro |
 | **Cargar** | La historia · `D-82` · `arquitectura\` sección 9.8 (política de contenido) · `INTERFAZ.md`, apartados 1 a 3 y las fichas de las pantallas hechas (V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13) · `app\ui\` |
@@ -300,7 +301,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-17: `.\pruebas -Completas 1i,1h` (`pruebas-2026-12-17_123125`), 296 de 296, con la batería I (12 pasos), la de administrador (poco espacio en un disco virtual de 11 GB, 5 pasos) y la H otra vez (998 s; los 6 842 s del 2026-12-16 no se repiten, y el paso 7 se lleva 843 s, como está pensado). El millón de verdad, solo en el contenedor (1 000 003 entradas en 1,8 s). Decisiones en `D-83`. La revisión en la app, sin confirmar por el usuario. |
 | **Historias** | [HU-1.36](../historias/F1/HU-1.36.md) Registro de actividad (M) · [HU-1.37](../historias/F1/HU-1.37.md) Verificar que el registro no se ha manipulado (M) · [HU-1.40](../historias/F1/HU-1.40.md) Aviso de poco espacio libre (S) — 5 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1, 9.5 · `INTERFAZ.md`, solo las fichas V-01, V-05, V-13 |

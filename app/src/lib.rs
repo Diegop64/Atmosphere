@@ -16,11 +16,13 @@ pub mod nucleo;
 pub mod navegacion;
 
 use atmosphere_core::equipo::Ventana;
+use std::collections::BTreeMap;
+
 use nucleo::{
-    Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes, CambioVista,
-    Candidatura, ComparacionVista, DetalleVista, GrandeVista, HistorialVista, InfoEspacio,
-    InfoIdentidad, InfoVolumen, Inicio, Nucleo, PreviaVista, ReglasVista, RestauracionVista,
-    Resultado, Vista,
+    ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes,
+    CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FiltroVista,
+    GrandeVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
+    PreviaVista, ReglasVista, RestauracionVista, Resultado, UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -422,6 +424,39 @@ async fn grandes_vistos(
     en_segundo_plano(app, move |n| n.grandes_vistos(&espacio, &ids, no_volver)).await?
 }
 
+/// V-05: una página de la actividad (`espacio` vacío: todas las carpetas; HU-1.36).
+#[tauri::command]
+async fn actividad(
+    app: AppHandle,
+    espacio: String,
+    filtro: FiltroVista,
+    desde: Option<BTreeMap<String, i64>>,
+) -> Resultado<ActividadVista> {
+    en_segundo_plano(app, move |n| {
+        n.actividad(
+            (!espacio.is_empty()).then_some(espacio.as_str()),
+            &filtro,
+            desde.as_ref(),
+        )
+    })
+    .await?
+}
+
+/// V-05-E05: dónde está ahora el elemento de una entrada.
+#[tauri::command]
+async fn ubicar(app: AppHandle, espacio: String, id: String) -> Resultado<UbicacionVista> {
+    en_segundo_plano(app, move |n| n.ubicar(&espacio, &id)).await?
+}
+
+/// V-05-E06 y V-13-E05: comprobar el registro (`espacio` vacío: todas; HU-1.37).
+#[tauri::command]
+async fn comprobar_registro(app: AppHandle, espacio: String) -> Resultado<Vec<ComprobacionVista>> {
+    en_segundo_plano(app, move |n| {
+        n.comprobar_registro((!espacio.is_empty()).then_some(espacio.as_str()))
+    })
+    .await?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -543,6 +578,9 @@ pub fn run() {
             cambiar_ajustes_carpeta,
             grandes,
             grandes_vistos,
+            actividad,
+            ubicar,
+            comprobar_registro,
             salir
         ])
         .run(tauri::generate_context!())

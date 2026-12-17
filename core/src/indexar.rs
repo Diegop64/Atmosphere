@@ -434,7 +434,11 @@ fn una_pasada(
                         return;
                     };
                     loop {
-                        while pausa.load(Ordering::SeqCst) && !parar.load(Ordering::SeqCst) {
+                        // También espera mientras falta espacio en el disco (HU-1.40): la
+                        // primera copia de un texto ocuparía lo que no hay.
+                        while (pausa.load(Ordering::SeqCst) || cola.sin_espacio())
+                            && !parar.load(Ordering::SeqCst)
+                        {
                             std::thread::sleep(Duration::from_millis(100));
                         }
                         if parar.load(Ordering::SeqCst) {

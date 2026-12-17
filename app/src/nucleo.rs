@@ -9,24 +9,27 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use atmosphere_core::db::{self, DbKind};
 use atmosphere_core::equipo::{self, Equipo, Identidad, Modo, Paso, Ventana};
 use atmosphere_core::identidad;
-use atmosphere_platform::claves::identidad::{self as clave_identidad, IdentidadDelEquipo};
+use atmosphere_platform::claves::identidad::{self as clave_identidad};
 use atmosphere_platform::volumen::{self, Cifrado, EstadoVolumen};
 use serde::Serialize;
 
+mod actividad;
 mod analisis;
 mod arranque;
 mod espacios;
 mod grandes;
 mod historial;
+mod puntos;
 mod restaurar;
 mod ritmo;
 mod vigilancia;
 
+pub use actividad::{ActividadVista, EntradaVista, FiltroVista, UbicacionVista};
 pub use analisis::{
     AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
 };
@@ -39,6 +42,7 @@ pub use historial::{
     nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
+pub use puntos::{Comprobacion, ComprobacionVista, InfoRegistro};
 pub use restaurar::{PendienteVista, RestauracionVista};
 pub use vigilancia::{InfoArranque, InfoVigilancia};
 
@@ -109,6 +113,12 @@ pub struct InfoVolumen {
     pub libre: Option<u64>,
     /// Tamaño total.
     pub total: Option<u64>,
+    /// Tiene alguna carpeta compartida (set I).
+    pub con_carpetas: bool,
+    /// La reserva de espacio libre (ARQ 6.1), si se sabe el tamaño.
+    pub reserva: Option<u64>,
+    /// Con carpetas compartidas y por debajo de la reserva: historial en pausa (A-11).
+    pub poco_espacio: bool,
 }
 
 impl From<EstadoVolumen> for InfoVolumen {
@@ -122,6 +132,9 @@ impl From<EstadoVolumen> for InfoVolumen {
             },
             libre: v.libre,
             total: v.total,
+            con_carpetas: false,
+            reserva: v.total.map(atmosphere_core::comprobar::reserva),
+            poco_espacio: false,
         }
     }
 }
@@ -167,8 +180,12 @@ pub struct Aviso {
     pub texto: String,
     /// Si lleva «Cómo activarlo».
     pub ayuda_cifrado: bool,
-    /// Si lleva «Recordármelo más tarde».
+    /// Si se puede posponer, y con qué botón («Recordármelo más tarde», «Entendido»).
     pub posponer: bool,
+    /// El texto del botón de posponer.
+    pub texto_posponer: &'static str,
+    /// Si lleva «Ver qué ocupa espacio» (A-11).
+    pub ver_espacio: bool,
 }
 
 // ── El núcleo ───────────────────────────────────────────────────────────────────────────
@@ -179,12 +196,15 @@ pub struct Nucleo {
     carpeta: PathBuf,
     nombre_clave: String,
     equipo: Mutex<Option<Equipo>>,
-    identidad: Mutex<Option<IdentidadDelEquipo>>,
+    /// Compartida con el hilo que firma los puntos de control (set I).
+    identidad: puntos::Identidad,
     /// Error al arrancar (no se pudo abrir `device.sqlite`, o la clave del chip falta o no
     /// coincide). Se muestra en la franja de aviso y en Ajustes.
     error_inicio: Mutex<Option<String>>,
     /// A-10 pospuesto en esta sesión: vuelve al reiniciar mientras siga sin cifrar.
     cifrado_pospuesto: AtomicBool,
+    /// A-11 con «Entendido»: no vuelve mientras dure esta vez la falta de espacio.
+    espacio_pospuesto: AtomicBool,
     /// Turno para crear la identidad: dos llamadas a la vez no crean dos claves (HU-1.54).
     creando: Mutex<()>,
     /// Carpetas compartidas (set B).
@@ -223,16 +243,44 @@ impl Nucleo {
             carpeta: carpeta.to_path_buf(),
             nombre_clave: nombre_clave.to_string(),
             equipo: Mutex::new(equipo),
-            identidad: Mutex::new(None),
+            identidad: Arc::new(Mutex::new(None)),
             error_inicio: Mutex::new(error),
             cifrado_pospuesto: AtomicBool::new(false),
+            espacio_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
         };
         n.comprobar_identidad_guardada();
         n.limpiar_abiertas();
         n.abrir_espacios();
+        n.empezar_puntos();
         n
+    }
+
+    /// El hilo que firma los puntos de control del registro (set I, HU-1.37).
+    fn empezar_puntos(&self) {
+        match puntos::empezar(
+            self.espacios.lista.clone(),
+            self.identidad.clone(),
+            self.carpeta.clone(),
+            self.espacios.cerrando.clone(),
+        ) {
+            Ok(h) => {
+                if let Ok(mut x) = self.espacios.puntos.lock() {
+                    *x = Some(h);
+                }
+            }
+            Err(e) => {
+                if let Ok(mut err) = self.error_inicio.lock() {
+                    *err = Some(format!("No se ha podido empezar a firmar el registro: {e}"));
+                }
+            }
+        }
+    }
+
+    /// La identidad, compartida con el hilo de los puntos.
+    pub(super) fn identidad_compartida(&self) -> &puntos::Identidad {
+        &self.identidad
     }
 
     fn sin_datos(error: String) -> Self {
@@ -240,9 +288,10 @@ impl Nucleo {
             carpeta: PathBuf::new(),
             nombre_clave: clave_identidad::NOMBRE_CLAVE.to_string(),
             equipo: Mutex::new(None),
-            identidad: Mutex::new(None),
+            identidad: Arc::new(Mutex::new(None)),
             error_inicio: Mutex::new(Some(error)),
             cifrado_pospuesto: AtomicBool::new(false),
+            espacio_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
         }
@@ -268,7 +317,7 @@ impl Nucleo {
             Ok(Some(clave)) => match equipo.comprobar_firmante(&clave) {
                 Ok(()) => {
                     if let Ok(mut i) = self.identidad.lock() {
-                        *i = Some(clave);
+                        *i = Some(Arc::new(clave));
                     }
                     None
                 }
@@ -358,7 +407,7 @@ impl Nucleo {
             }
             Ok(i)
         })?;
-        *self.identidad.lock().map_err(texto)? = Some(clave);
+        *self.identidad.lock().map_err(texto)? = Some(Arc::new(clave));
         Ok(InfoIdentidad::from(&guardada))
     }
 
@@ -375,22 +424,32 @@ impl Nucleo {
     /// V-11-E05 y V-13-E02/E03: estado del volumen del sistema y de los discos de las
     /// carpetas compartidas (set B), sin repetir.
     pub fn volumenes(&self) -> Vec<InfoVolumen> {
-        let mut raices = vec![volumen::raiz_del_sistema()];
+        let mut raices = vec![(volumen::raiz_del_sistema(), false)];
         for r in self
             .con_equipo(|e| e.espacios().map_err(texto))
             .unwrap_or_default()
         {
             if let Ok(v) = atmosphere_platform::carpetas::volumen_de(&r.raiz) {
-                let ya = raices.iter().any(|x| {
-                    x.to_string_lossy()
+                let ya = raices.iter().position(|x| {
+                    x.0.to_string_lossy()
                         .eq_ignore_ascii_case(&v.raiz.to_string_lossy())
                 });
-                if !ya {
-                    raices.push(v.raiz);
+                match ya {
+                    Some(i) => raices[i].1 = true,
+                    None => raices.push((v.raiz, true)),
                 }
             }
         }
-        raices.iter().map(|r| volumen::estado(r).into()).collect()
+        raices
+            .iter()
+            .map(|(r, con)| {
+                let mut i: InfoVolumen = volumen::estado(r).into();
+                i.con_carpetas = *con;
+                i.poco_espacio =
+                    *con && matches!((i.libre, i.reserva), (Some(l), Some(r)) if l < r);
+                i
+            })
+            .collect()
     }
 
     /// V-13: todo lo de Ajustes y estado.
@@ -433,6 +492,8 @@ impl Nucleo {
                 texto: e,
                 ayuda_cifrado: false,
                 posponer: false,
+                texto_posponer: "",
+                ver_espacio: false,
             });
         }
         if !self.cifrado_pospuesto.load(Ordering::Relaxed) {
@@ -464,16 +525,75 @@ impl Nucleo {
                         .into(),
                     ayuda_cifrado: true,
                     posponer: true,
+                    texto_posponer: "Recordármelo más tarde",
+                    ver_espacio: false,
                 });
+            }
+        }
+        // A-11 (HU-1.40): por cada disco con carpetas compartidas sin espacio por encima de la
+        // reserva. Va antes que A-10: es peligro.
+        let poco = self.poco_espacio();
+        if poco.is_empty() {
+            self.espacio_pospuesto.store(false, Ordering::Relaxed);
+        } else if !self.espacio_pospuesto.load(Ordering::Relaxed) {
+            for (disco, libre, reserva) in poco {
+                let aviso = Aviso {
+                    id: "A-11",
+                    nivel: "peligro",
+                    titulo: format!("Queda poco espacio en {disco}."),
+                    texto: format!(
+                        "Quedan {} libres y Atmosphere reserva {}. Seguimos registrando los \
+                         cambios, pero no podemos guardar las versiones anteriores de lo que \
+                         cambies fuera de Atmosphere hasta que liberes espacio. Aparecerán como \
+                         «contenido no conservado».",
+                        espacios::tamano_legible(libre),
+                        espacios::tamano_legible(reserva)
+                    ),
+                    ayuda_cifrado: false,
+                    posponer: true,
+                    texto_posponer: "Entendido",
+                    ver_espacio: true,
+                };
+                let i = usize::from(lista.first().is_some_and(|a| a.id == "error"));
+                lista.insert(i, aviso);
             }
         }
         lista
     }
 
+    /// Discos con carpetas compartidas por debajo de la reserva: (disco, libre, reserva).
+    fn poco_espacio(&self) -> Vec<(String, u64, u64)> {
+        let mut v: Vec<(String, u64, u64)> = Vec::new();
+        for a in self.abiertos() {
+            let est = a.vigilancia();
+            if !est.sin_espacio.load(Ordering::SeqCst) {
+                continue;
+            }
+            let disco = atmosphere_platform::carpetas::volumen_de(a.raiz()).map_or_else(
+                |_| a.raiz().display().to_string(),
+                |vol| {
+                    let s = vol.raiz.display().to_string();
+                    s.trim_end_matches(['\\', '/']).to_string()
+                },
+            );
+            if !v.iter().any(|x| x.0 == disco) {
+                v.push((
+                    disco,
+                    est.libre.load(Ordering::SeqCst),
+                    est.reserva.load(Ordering::SeqCst),
+                ));
+            }
+        }
+        v
+    }
+
     /// A-10: «Recordármelo más tarde». Vale para esta sesión.
     pub fn posponer_aviso(&self, id: &str) {
-        if id == "A-10" {
-            self.cifrado_pospuesto.store(true, Ordering::Relaxed);
+        match id {
+            "A-10" => self.cifrado_pospuesto.store(true, Ordering::Relaxed),
+            // «Entendido» en A-11: hasta que vuelva a faltar espacio otra vez.
+            "A-11" => self.espacio_pospuesto.store(true, Ordering::Relaxed),
+            _ => {}
         }
     }
 

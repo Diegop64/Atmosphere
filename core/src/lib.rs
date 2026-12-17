@@ -9,6 +9,7 @@
 //! comprobaciones al elegirlas ([`comprobar`]), la cola con un único escritor ([`cola`]) y
 //! el registro encadenado ([`registro`], [`cbor`]).
 
+pub mod actividad;
 pub mod almacen;
 pub mod categoria;
 pub mod cbor;
@@ -23,6 +24,7 @@ pub mod identidad;
 pub mod indexar;
 pub mod nombres;
 pub mod pruebas;
+pub mod puntos;
 pub mod reconciliar;
 pub mod registro;
 pub mod reglas;

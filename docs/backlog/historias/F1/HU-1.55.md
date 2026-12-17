@@ -4,7 +4,7 @@ titulo: Refactorización visual de la app, con modo oscuro y guía de estilo
 fase: 1
 epica: E1.1 Esqueleto de la app
 tamano: L
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.03, HU-1.20, HU-1.21]
 vistas: [V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13]
 avisos: [A-02, A-07, A-10, A-13]
@@ -48,3 +48,8 @@ avisos: [A-02, A-07, A-10, A-13]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-12-16 (`D-82`): elegida la propuesta **B · Técnico** y, después, su colocación revisada. El usuario pidió que lo importante fuera dónde va cada cosa. Lo que aún no funciona se oculta.
+  - Código: `app/ui/estilo.css` (fichas en `:root` y en el bloque oscuro), `app/ui/index.html` (barra superior y lateral), `app/ui/main.js` (`entradasVisibles`, `cabeceraVista`, `marcarLateral` con `vista-sin-panel`, `barraOcupacion`, `anchoVersiones`, Ajustes con pestañas y tablas).
+  - Guía en `docs/GUIA-ESTILO.md` y batería `app/tests/fase1_set_h2.rs`.
+  - Capturas en el entorno de Claude: explorador, menú, historial, comparación, Ajustes, Tareas, ajustes de la carpeta (las tres pestañas), A-02, restaurar y el asistente de crear. En claro y en oscuro, a 1280 px y a 1024 px.
+- 2026-12-16, cierre: `.\pruebas -Completas 1` en el PC (`pruebas-2026-12-16_190949`), 288 de 288. Pasan las diez baterías de la fase 1, y la H2 con sus 8 pasos. En el PC, la batería H tardó 6842 s, frente a 982 s la vez anterior. El código de Rust no cambió, así que el H2 no es la causa; la batería no dice en qué paso se fue el tiempo. La revisión en la app, en claro y en oscuro, sin confirmar por el usuario.

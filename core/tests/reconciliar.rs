@@ -510,3 +510,129 @@ fn sincronia_normal_da_el_mismo_resultado() {
     assert_eq!(c.aplicar(&["nota.txt"]).resumen.versiones, 1);
     assert_eq!(c.versiones("nota.txt").len(), 2);
 }
+
+/// HU-1.40: sin espacio por encima de la reserva, los textos cambian sin copia (y el
+/// registro lo dice); los documentos siguen con su enlace. Al volver el espacio, la versión
+/// actual recupera su copia si el archivo sigue igual.
+#[test]
+fn hu140_sin_espacio_los_textos_no_se_copian_y_luego_se_recuperan() {
+    use atmosphere_core::actividad::SIN_ESPACIO;
+    use atmosphere_core::cola::sin_espacio;
+    let mut c = preparar("reconciliar-sin-espacio", &plantilla());
+    assert!(!c.cola().poner_sin_espacio(true));
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"version 2\n");
+    escribir(&c.raiz, "informe.docx", &[0x50, 0x4B, 3, 4, 7, 7, 7]);
+    let g = c.aplicar(&["nota.txt", "informe.docx"]);
+    assert_eq!(g.resumen.versiones, 2);
+    assert_eq!(g.resumen.sin_espacio, 1, "solo el texto");
+    let v = c.versiones("nota.txt");
+    assert_eq!(v[1].2, "none", "la v2 sin copia");
+    assert_eq!(
+        c.versiones("informe.docx")[1].2,
+        "whole",
+        "el enlace no ocupa"
+    );
+    let ultima_del_registro = |c: &Caso| -> String {
+        Lector::abrir(&c.interna)
+            .unwrap()
+            .conexion()
+            .query_row(
+                "SELECT target FROM log WHERE action = 'nueva_version' AND target LIKE 'nota.txt%'
+                  ORDER BY id DESC LIMIT 1",
+                [],
+                |f| f.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(ultima_del_registro(&c), format!("nota.txt ({SIN_ESPACIO})"));
+    // Otro cambio sin espacio: la v2 se pierde (sobrescrita) y la v3 tampoco tiene copia.
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"version 3\n");
+    c.aplicar(&["nota.txt"]);
+    assert_eq!(c.versiones("nota.txt")[2].2, "none");
+    let sobrescrita: i64 = Lector::abrir(&c.interna)
+        .unwrap()
+        .conexion()
+        .query_row(
+            "SELECT count(*) FROM log WHERE action = 'purgar' AND target = 'nota.txt (v2, sobrescrita)'",
+            [],
+            |f| f.get(0),
+        )
+        .unwrap();
+    assert_eq!(sobrescrita, 1);
+    // Mientras falta espacio no se recupera nada.
+    let r = sin_espacio::recuperar(c.cola(), &c.raiz).unwrap();
+    assert_eq!(r, sin_espacio::Recuperacion::default());
+    // Vuelve el espacio: la v3 (la actual, igual que el archivo) recupera su copia.
+    assert!(c.cola().poner_sin_espacio(false));
+    let r = sin_espacio::recuperar(c.cola(), &c.raiz).unwrap();
+    assert_eq!(r.recuperadas, 1);
+    assert_eq!(r.cambiados, 0);
+    let v = c.versiones("nota.txt");
+    assert_eq!(v[2].2, "chunks");
+    assert_eq!(v[1].2, "none", "la intermedia no vuelve");
+    assert_eq!(
+        c.contenido(v[2].1.as_ref().unwrap()),
+        b"version 3\n".to_vec()
+    );
+    assert!(
+        sin_espacio::por_recuperar(Lector::abrir(&c.interna).unwrap().conexion())
+            .unwrap()
+            .is_empty()
+    );
+    // Si el archivo cambió después (y aún no se ha mirado), no se guarda nada.
+    c.cola().poner_sin_espacio(true);
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"version 4\n");
+    c.aplicar(&["nota.txt"]);
+    escribir(&c.raiz, "nota.txt", b"version 5, sin mirar\n");
+    c.cola().poner_sin_espacio(false);
+    let r = sin_espacio::recuperar(c.cola(), &c.raiz).unwrap();
+    assert_eq!((r.recuperadas, r.cambiados), (0, 1));
+    assert_eq!(c.versiones("nota.txt")[3].2, "none");
+    // Con espacio, todo vuelve a ser normal.
+    let g = c.aplicar(&["nota.txt"]);
+    assert_eq!(g.resumen.sin_espacio, 0);
+    assert_eq!(c.versiones("nota.txt")[4].2, "chunks");
+}
+
+/// Set I: un «indexando» decidido antes de que termine la preparación no deja el archivo
+/// «indexando» para siempre (la preparación ya lo dejó «ok»). Si el archivo cambió
+/// después, se pide volver a mirarlo.
+#[test]
+fn un_indexando_que_llega_tarde_no_deshace_la_preparacion() {
+    use atmosphere_core::reconciliar::CambioDisco;
+    let c = preparar("reconciliar-indexando-tarde", &plantilla());
+    escribir(&c.raiz, "nuevo.txt", b"nuevo\n");
+    // Lo nuevo entra y se prepara (lo hace `aplicar`).
+    c.aplicar(&["nuevo.txt"]);
+    assert_eq!(c.estado("nuevo.txt"), "ok");
+    let id: [u8; 16] = Lector::abrir(&c.interna)
+        .unwrap()
+        .id_de_ruta("nuevo.txt")
+        .unwrap()
+        .unwrap();
+    let d = en_disco(&c.raiz.join("nuevo.txt")).unwrap();
+    // La decisión que se tomó cuando aún estaba «indexando», aplicada ahora.
+    let tarde = |tamano: u64, mtime_ns: i64| CambioDisco::Estado {
+        file_id: id,
+        tamano,
+        mtime_ns,
+        fs_id: d.fs_id,
+        status: "indexando",
+    };
+    let r = c
+        .cola()
+        .aplicar_disco(vec![tarde(d.tamano, d.mtime_ns)])
+        .unwrap();
+    assert!(r.reintentar.is_empty());
+    assert_eq!(c.estado("nuevo.txt"), "ok", "sigue preparado");
+    // Si el archivo ya es otro, no se toca y se pide volver a mirarlo.
+    let r = c
+        .cola()
+        .aplicar_disco(vec![tarde(d.tamano + 3, d.mtime_ns + 1)])
+        .unwrap();
+    assert_eq!(r.reintentar, vec![id]);
+    assert_eq!(c.estado("nuevo.txt"), "ok");
+}

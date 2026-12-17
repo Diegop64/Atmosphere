@@ -105,6 +105,8 @@ pub struct InfoEspacio {
     pub ahorrar_espacio: bool,
     /// Minutos de la ventana de «Ahorrar espacio».
     pub ventana_ahorro_min: u32,
+    /// Puntos de control y última comprobación del registro (set I, HU-1.37).
+    pub registro: super::puntos::InfoRegistro,
 }
 
 /// El avance de la preparación del historial (V-12-E03).
@@ -272,6 +274,8 @@ pub struct Abierto {
     pub(super) restaurando: AtomicBool,
     /// Restauraciones pendientes que se han completado solas en esta sesión.
     pub(super) restauradas: AtomicU64,
+    /// Puntos de control y comprobaciones del registro (set I).
+    puntos: super::puntos::Estado,
 }
 
 impl Abierto {
@@ -294,7 +298,16 @@ impl Abierto {
             vigilancia: super::vigilancia::Estado::default(),
             restaurando: AtomicBool::new(false),
             restauradas: AtomicU64::new(0),
+            puntos: super::puntos::Estado::default(),
         }
+    }
+
+    pub(super) fn space_id(&self) -> [u8; 16] {
+        self.space_id
+    }
+
+    pub(super) fn puntos(&self) -> &super::puntos::Estado {
+        &self.puntos
     }
 
     /// La cola del espacio (se abre la primera vez).
@@ -336,12 +349,15 @@ impl Abierto {
 /// Las carpetas compartidas de esta sesión y la carpeta elegida en V-06.
 #[derive(Debug, Default)]
 pub(super) struct Espacios {
-    lista: Mutex<Vec<Arc<Abierto>>>,
+    /// Compartida con el hilo de los puntos de control.
+    pub(super) lista: super::puntos::Lista,
     pub(super) candidata: Mutex<Option<(PathBuf, Volumen)>>,
     /// El análisis de la carpeta elegida (V-06.b, set D).
     pub(super) analisis: Mutex<Option<Arc<super::analisis::EnCurso>>>,
     hilos: Mutex<Vec<JoinHandle<()>>>,
     pub(super) cerrando: Arc<AtomicBool>,
+    /// El hilo que firma los puntos de control (set I); para el último, al cerrar.
+    pub(super) puntos: Mutex<Option<super::puntos::Hilo>>,
 }
 
 impl Espacios {
@@ -380,6 +396,11 @@ impl Espacios {
         for h in hilos {
             let _ = h.join();
         }
+        // Con todo parado, el último punto de control de cada carpeta (PROTOCOLO 5.3).
+        let puntos = self.puntos.lock().ok().and_then(|mut p| p.take());
+        if let Some(p) = puntos {
+            p.terminar();
+        }
     }
 }
 
@@ -403,6 +424,25 @@ pub(super) fn hex(id: &[u8; 16]) -> String {
 
 pub(super) fn id(s: &str) -> Resultado<[u8; 16]> {
     espacio::id_de_hex(s).ok_or_else(|| format!("identificador no válido: {s}"))
+}
+
+/// Un tamaño como lo lee una persona: «12,4 GB» (decimales con coma, como la ventana).
+pub(super) fn tamano_legible(b: u64) -> String {
+    const UNIDADES: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
+    #[allow(clippy::cast_precision_loss)]
+    let mut x = b as f64;
+    let mut u = 0;
+    while x >= 1024.0 && u < UNIDADES.len() - 1 {
+        x /= 1024.0;
+        u += 1;
+    }
+    if u == 0 {
+        format!("{b} bytes")
+    } else if x >= 100.0 || (x - x.round()).abs() < 0.05 {
+        format!("{x:.0} {}", UNIDADES[u])
+    } else {
+        format!("{x:.1} {}", UNIDADES[u]).replace('.', ",")
+    }
 }
 
 fn plural(n: u64, uno: &str, varios: &str) -> String {
@@ -868,6 +908,7 @@ impl Nucleo {
                 .as_ref()
                 .and_then(|x| x.lock().ok().map(|x| x.vista())),
             ocupacion,
+            registro: a.puntos.info(self.ultima_comprobacion(&a.space_id)),
         }
     }
 
@@ -978,6 +1019,15 @@ impl Nucleo {
             .map(|l| l.clone())
             .unwrap_or_default();
         lista.iter().map(|a| self.info(a)).collect()
+    }
+
+    /// Las carpetas abiertas.
+    pub(super) fn abiertos(&self) -> Vec<Arc<Abierto>> {
+        self.espacios
+            .lista
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn abierto(&self, espacio_id: &str) -> Resultado<Arc<Abierto>> {

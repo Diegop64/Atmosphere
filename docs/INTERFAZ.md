@@ -143,6 +143,16 @@ Regla: en la interfaz se usa siempre la columna central. Si una palabra no está
 
 ## 2. Estructura general de la ventana
 
+> **Set H2 de la fase 1 (2026-12-16, `D-82`), cómo se ve y dónde va cada cosa.** El estilo y la colocación los fija [GUIA-ESTILO.md](GUIA-ESTILO.md) (propuesta «B · Técnico», con modo oscuro según Windows). Además, en toda la ventana:
+>
+> - **Lo que todavía no funciona no se muestra**: ni en los menús, ni en la barra lateral, ni en pestañas ni ajustes. Cada set lo añade al hacerlo. Lo que funciona pero ahora no se puede usar (nada seleccionado) sale deshabilitado.
+> - **Barra superior:** a la izquierda la navegación y la ruta, en el centro el buscador y a la derecha solo los indicadores que funcionan (en la fase 1, Tareas con su número). La red se ve en la barra de estado.
+> - **Barra lateral:** «Carpetas compartidas» (V-01-E01, antes «En este equipo») con el botón de añadir debajo; «Vistas» con las bandejas que funcionan (desde el set I, «Actividad» y «Tareas y transferencias»); abajo, fijos, «Ajustes y estado» y su resumen (V-01-E07). Una carpeta sin espacio por encima de la reserva lleva «(!) Poco espacio» (EE-06, set I).
+> - **Cada vista empieza por una cabecera común**: título, una línea de dónde estás y sus acciones a la derecha. El explorador la tiene con «Ajustes de la carpeta».
+> - **El panel derecho solo aparece donde hay algo que seleccionar** (explorador e historial). En Tareas y Ajustes no se muestra.
+> - **Ajustes y estado (V-13) va con pestañas**, como los de la carpeta (V-07). Cifrado y espacio libre van juntos en una tabla de discos, y el espacio de cada carpeta compartida (V-13-E04), en otra.
+> - **Historial (V-03.a):** los botones en una fila, comparar a la izquierda y restaurar a la derecha; abrir y guardar una copia, en el panel.
+
 ### 2.1 Disposición
 
 ```
@@ -590,6 +600,15 @@ V-03.b
 ---
 
 ### V-05 Actividad
+
+> **Set I de la fase 1 (2026-12-17, `D-83`).**
+>
+> - **Cómo se abre:** «Actividad», en «Vistas» de la barra lateral; Ir › Actividad (Ctrl+Mayús+L); el botón «Actividad» de la cabecera del explorador y Carpeta › Actividad de esta carpeta (con la subcarpeta abierta como filtro).
+> - **Lo que no sale en la fase 1** (`D-82`): el ámbito «Este equipo», el filtro y la columna Equipo (sería siempre «Este equipo»; se ve en el panel) y la columna Resultado (todo es «hecho» o «aplicada»).
+> - **Los filtros (E02):** carpeta compartida (o todas, que añade la columna Carpeta), acción, desde, hasta y «Solo avisos». La subcarpeta sale como etiqueta con ✕.
+> - **Las acciones de E03 en la fase 1:** «Compartió la carpeta», «Añadió», «Nueva versión (fuera de Atmosphere)», «Nueva versión sin copia: falta espacio», «Sustituido sin poder recuperar la vN», «Dejó de conservar la vN (límite de versiones)», «Restauró la vN (ahora es la vM)», «Dejó de ignorarse», «Pasó a ignorarse (reglas)».
+> - **El panel (E05):** **Ir al elemento** (con doble clic o Intro) y **Ver el historial**.
+> - **«Comprobar el registro» (E06):** comprueba también los puntos de control firmados y el testigo de `device.sqlite`. Si dura más de 2 s, sale en Tareas como «Comprobando el registro».
 
 **Propósito.** Registro de quién hizo qué, cuándo y desde dónde, en cada carpeta compartida y en este equipo. Es el sitio donde se ven los cambios hechos fuera de Atmosphere, los irrecuperables y los duplicados.
 
@@ -1165,9 +1184,9 @@ V-13.a
 |---|---|---|---|
 | V-13-E01 | Resumen de estado | «Todo bien» o «`n` cosas necesitan tu atención», con la lista enlazada. Es lo que alimenta el indicador del pie de la barra lateral (V-01-E07). | 1 |
 | V-13-E02 | Cifrado del disco | Por volumen: el del sistema y cada uno que aloje una carpeta compartida, con las carpetas que contiene. ✓ activado / (!) sin cifrar con **Cómo activarlo** (abre el panel de BitLocker de Windows) / «No se puede comprobar». | 1 (`D-73`) |
-| V-13-E03 | Espacio libre | Por volumen con carpetas compartidas: libre, reservado, y estado (A-11 si se agota la reserva). | 1 |
+| V-13-E03 | Espacio libre | Por volumen con carpetas compartidas: libre, reservado, y estado (A-11 si se agota la reserva). Set I: en la tabla de discos, «(!) x libres de y» en rojo y una línea «Historial en pausa…» debajo; con espacio, una línea que explica la reserva. | 1 |
 | V-13-E04 | Espacio por carpeta compartida | Por carpeta, y en total: Archivos · Gestión (Historial · Papelera · Lista y registro), con el mismo desglose que V-02-E16 (`H-22`, `D-70`). | 1 |
-| V-13-E05 | Registro | Última comprobación y resultado; **Comprobar ahora** (igual que V-05-E06, para todas las carpetas). | 1 |
+| V-13-E05 | Registro | Última comprobación y resultado; **Comprobar ahora** (igual que V-05-E06, para todas las carpetas). Set I: tabla «Registro de actividad» con Carpeta, Comprobado y Resultado; un registro modificado, o uno que la app no puede firmar, entra en el resumen E01. | 1 |
 | V-13-E06 | Integridad del historial | Última comprobación completa (recalcular huellas del historial y del disco), resultado, **Comprobar ahora**, y frecuencia automática. | 5 |
 | V-13-E07 | Copias de seguridad | Guía: «Atmosphere no protege de que se rompa el disco. Haz copias de F:\Proyectos y F:\.atmosphere en otro disco.» y la comprobación de la fase 5. Desde la fase 1 se muestra la frase de aviso, sin comprobación. | 1 (texto) / 5 |
 | V-13-E08 | Este equipo (V-13.b) | Nombre (editable), huella e identificador completo, dónde se guarda la identidad, clave de administración («Se creará al emparejar el primer equipo» hasta la fase 2, `D-71`), modo («Entre mis equipos»; el otro, próximamente), versión de la app y del esquema de datos. | 1 |

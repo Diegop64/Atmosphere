@@ -75,6 +75,13 @@ pub fn estado(raiz: &Path) -> EstadoVolumen {
     }
 }
 
+/// Bytes libres para este usuario y tamaño total del volumen donde está `ruta` (cualquier
+/// carpeta de él). Es una sola llamada a Windows, sin COM: se puede pedir a menudo (set I,
+/// HU-1.40). Fuera de Windows, por ahora, `None`.
+pub fn espacio_libre(ruta: &Path) -> Option<(u64, u64)> {
+    sistema::espacio(ruta)
+}
+
 /// `C:\` se muestra como `C:`.
 fn mostrar(raiz: &Path) -> String {
     let s = raiz.display().to_string();

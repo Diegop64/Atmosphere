@@ -21,6 +21,11 @@
 //! - Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo junta.
 //! - Si entran archivos nuevos, pide la preparación de su historial.
 //!
+//! - **El espacio libre** del disco (set I, HU-1.40): al empezar, cada 30 s y antes de cada
+//!   grupo. Por debajo de la reserva (ARQ 6.1), la cola no copia los textos (A-11); al
+//!   volver a haber espacio, recupera la copia de lo que sigue igual
+//!   ([`atmosphere_core::cola::sin_espacio`]).
+//!
 //! Fuera de Windows (por ahora, el Mac usará FSEvents) no hay avisos: se hace una lectura
 //! completa cada 3 s. Es lo que usan las pruebas en Linux.
 
@@ -60,6 +65,8 @@ const LECTURA_PERIODICA: Duration = Duration::from_secs(6 * 3600);
 const MARCAR: Duration = Duration::from_secs(30);
 /// Lo que espera la lectura completa del arranque a que se mire lo que dijo el diario.
 const ESPERA_DIARIO: Duration = Duration::from_secs(10);
+/// Cada cuánto se mira el espacio libre, además de antes de cada grupo (HU-1.40).
+const MIRAR_ESPACIO: Duration = Duration::from_secs(30);
 
 /// Lo que se ve de la vigilancia de una carpeta.
 #[derive(Debug, Default)]
@@ -86,6 +93,16 @@ pub struct Estado {
     pub arranque: Mutex<Option<InfoArranque>>,
     /// Veces que se ha guardado la marca del diario USN.
     pub marcas_usn: AtomicU64,
+    /// Falta espacio por encima de la reserva en el disco de la carpeta (HU-1.40).
+    pub sin_espacio: AtomicBool,
+    /// Bytes libres en el disco la última vez que se miró (`u64::MAX`: no se sabe).
+    pub libre: AtomicU64,
+    /// La reserva de ese disco (ARQ 6.1).
+    pub reserva: AtomicU64,
+    /// Versiones que se quedaron sin copia por falta de espacio en esta sesión.
+    pub sin_copia_por_espacio: AtomicU64,
+    /// Copias recuperadas al volver el espacio, en esta sesión.
+    pub recuperadas: AtomicU64,
     /// Último error.
     pub error: Mutex<Option<String>>,
 }
@@ -135,6 +152,16 @@ pub struct InfoVigilancia {
     pub arranque: Option<InfoArranque>,
     /// Veces que se ha guardado la marca del diario USN.
     pub marcas_usn: u64,
+    /// Falta espacio por encima de la reserva (A-11, EE-06).
+    pub sin_espacio: bool,
+    /// Bytes libres en su disco (si se sabe).
+    pub libre: Option<u64>,
+    /// La reserva de su disco.
+    pub reserva: u64,
+    /// Versiones sin copia por falta de espacio en esta sesión.
+    pub sin_copia_por_espacio: u64,
+    /// Copias recuperadas al volver el espacio, en esta sesión.
+    pub recuperadas: u64,
     /// Último error.
     pub error: Option<String>,
 }
@@ -155,6 +182,12 @@ impl Estado {
             max_ms_transaccion: self.max_us_transaccion.load(Ordering::SeqCst) as f64 / 1000.0,
             arranque: self.arranque.lock().ok().and_then(|a| a.clone()),
             marcas_usn: self.marcas_usn.load(Ordering::SeqCst),
+            sin_espacio: self.sin_espacio.load(Ordering::SeqCst),
+            libre: Some(self.libre.load(Ordering::SeqCst))
+                .filter(|l| *l != u64::MAX && self.reserva.load(Ordering::SeqCst) > 0),
+            reserva: self.reserva.load(Ordering::SeqCst),
+            sin_copia_por_espacio: self.sin_copia_por_espacio.load(Ordering::SeqCst),
+            recuperadas: self.recuperadas.load(Ordering::SeqCst),
             error: self.error.lock().ok().and_then(|e| e.clone()),
         }
     }
@@ -398,6 +431,14 @@ fn bucle(
     };
     est.activa.store(true, Ordering::SeqCst);
     let _ = armada.send(());
+    // El espacio libre, antes de nada; y lo que se quedó sin copia en otra sesión, si ya hay
+    // espacio (HU-1.40).
+    est.libre.store(u64::MAX, Ordering::SeqCst);
+    mirar_espacio(&raiz, cola, est);
+    if !cola.sin_espacio() {
+        recuperar(&raiz, cola, est);
+    }
+    let mut espacio_mirado = Instant::now();
     // La marca del diario, tomada con la vigilancia ya armada: lo anterior lo recogen el
     // diario y la lectura del arranque; lo posterior, los avisos.
     let mut candidata = marca_ahora(&raiz);
@@ -473,6 +514,12 @@ fn bucle(
                 leer_todo = false;
             }
         }
+        if espacio_mirado.elapsed() >= MIRAR_ESPACIO {
+            espacio_mirado = Instant::now();
+            if mirar_espacio(&raiz, cola, est) {
+                recuperar(&raiz, cola, est);
+            }
+        }
         // Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo juntar.
         if a.leyendo() {
             est.pendientes
@@ -531,6 +578,10 @@ fn bucle(
             if cerrando.load(Ordering::SeqCst) || a.leyendo() {
                 break;
             }
+            // Antes de cada grupo, el espacio: decide si los textos llevan copia.
+            if mirar_espacio(&raiz, cola, est) {
+                recuperar(&raiz, cola, est);
+            }
             let obs: Vec<Observado> = grupo
                 .iter()
                 .map(|r| Observado {
@@ -564,6 +615,8 @@ fn bucle(
                     est.sin_cambios
                         .fetch_add(g.resumen.sin_cambios, Ordering::SeqCst);
                     est.nuevos.fetch_add(g.resumen.nuevos, Ordering::SeqCst);
+                    est.sin_copia_por_espacio
+                        .fetch_add(g.resumen.sin_espacio, Ordering::SeqCst);
                     est.max_us_transaccion
                         .fetch_max(g.resumen.us_transaccion, Ordering::SeqCst);
                     if g.hay_nuevos {
@@ -634,6 +687,33 @@ fn bucle(
     }
     for h in hilos {
         let _ = h.join();
+    }
+}
+
+/// Mira el espacio libre del disco de la carpeta y se lo dice a la cola. Devuelve `true` si
+/// acaba de volver a haber espacio. Si no se puede saber, no cambia nada.
+fn mirar_espacio(raiz: &Path, cola: &Cola, est: &Estado) -> bool {
+    let Some((libre, total)) = atmosphere_platform::volumen::espacio_libre(raiz) else {
+        return false;
+    };
+    let reserva = atmosphere_core::comprobar::reserva(total);
+    est.libre.store(libre, Ordering::SeqCst);
+    est.reserva.store(reserva, Ordering::SeqCst);
+    let falta = libre < reserva;
+    est.sin_espacio.store(falta, Ordering::SeqCst);
+    let antes = cola.poner_sin_espacio(falta);
+    antes && !falta
+}
+
+/// Recupera la copia de lo que se quedó sin ella por falta de espacio (HU-1.40).
+fn recuperar(raiz: &Path, cola: &Cola, est: &Estado) {
+    match atmosphere_core::cola::sin_espacio::recuperar(cola, raiz) {
+        Ok(r) => {
+            est.recuperadas.fetch_add(r.recuperadas, Ordering::SeqCst);
+        }
+        Err(e) => est.apuntar_error(format!(
+            "No se ha podido recuperar la copia de lo que cambió sin espacio: {e}"
+        )),
     }
 }
 

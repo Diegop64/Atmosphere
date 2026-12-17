@@ -63,6 +63,9 @@ pub enum ErrorEquipo {
     /// La clave firmó algo que no se verifica con su propia clave pública.
     #[error("la clave de identidad no firma correctamente: {0}")]
     FirmaNoValida(String),
+    /// El registro de una carpeta no es el que este equipo firmó (set I).
+    #[error("{0}")]
+    RegistroDistinto(String),
 }
 
 /// Dónde vive la clave privada de identidad (columna `identity.key_storage`).
@@ -373,6 +376,73 @@ impl Equipo {
         Ok(())
     }
 
+    // ── Registro de las carpetas compartidas (set I, HU-1.37) ────────────────
+
+    /// El último punto de control que firmó este equipo en una carpeta, apuntado aquí,
+    /// fuera de su `space.sqlite` ([`crate::puntos::Testigo`]).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn testigo_registro(
+        &self,
+        space_id: &[u8; 16],
+    ) -> Result<Option<crate::puntos::Testigo>, ErrorEquipo> {
+        Ok(self
+            .ajuste(&clave_espacio("testigo", space_id))?
+            .and_then(|t| crate::puntos::Testigo::de_texto(&t)))
+    }
+
+    /// Apunta el último punto de control de una carpeta. Solo avanza: uno anterior al
+    /// apuntado no lo sustituye, y otro con la misma entrada y distinta cabeza es un error.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn guardar_testigo_registro(
+        &self,
+        space_id: &[u8; 16],
+        testigo: &crate::puntos::Testigo,
+    ) -> Result<(), ErrorEquipo> {
+        if let Some(w) = self.testigo_registro(space_id)? {
+            if w.log_id > testigo.log_id {
+                return Ok(());
+            }
+            if w.log_id == testigo.log_id && w.log_head != testigo.log_head {
+                return Err(ErrorEquipo::RegistroDistinto(
+                    "el registro no es el que este equipo firmó: no se apunta encima".into(),
+                ));
+            }
+        }
+        self.poner_ajuste(&clave_espacio("testigo", space_id), &testigo.a_texto())
+    }
+
+    /// La última comprobación del registro de una carpeta, como la guardó la app (texto
+    /// JSON; el núcleo no lo interpreta).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn comprobacion_registro(
+        &self,
+        space_id: &[u8; 16],
+    ) -> Result<Option<String>, ErrorEquipo> {
+        self.ajuste(&clave_espacio("registro_comprobado", space_id))
+    }
+
+    /// Guarda la última comprobación del registro de una carpeta.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn guardar_comprobacion_registro(
+        &self,
+        space_id: &[u8; 16],
+        json: &str,
+    ) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(&clave_espacio("registro_comprobado", space_id), json)
+    }
+
     // ── Asistente ────────────────────────────────────────────────────────────
 
     /// Paso en el que está el asistente. Sin nada guardado, la bienvenida.
@@ -663,6 +733,10 @@ fn comprobar_que_firma(firmante: &dyn FirmanteIdentidad) -> Result<(), ErrorEqui
         ));
     }
     Ok(())
+}
+
+fn clave_espacio(que: &str, space_id: &[u8; 16]) -> String {
+    format!("{que}:{}", identidad::hex(space_id))
 }
 
 #[cfg(test)]
