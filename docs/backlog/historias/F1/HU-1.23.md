@@ -4,7 +4,7 @@ titulo: Renombrar, mover y crear carpetas desde la app
 fase: 1
 epica: E1.4 Organizar
 tamano: M
-estado: en_revision
+estado: hecha
 depende_de: [HU-1.22]
 vistas: [V-01]
 avisos: []

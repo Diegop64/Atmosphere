@@ -4,7 +4,7 @@ titulo: Renombrar y mover desde el Explorador sin perder el historial
 fase: 1
 epica: E1.4 Organizar
 tamano: M
-estado: en_revision
+estado: hecha
 depende_de: [HU-1.14]
 vistas: [V-01, V-05]
 avisos: []

@@ -324,8 +324,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | en curso |
-| **Avance** | 2026-12-19: `pruebas-2026-12-19_124116` en el PC, 307/307 (batería J, 15 pasos: carpeta de 1 000 movida en 2,1 s; con la app cerrada, por el diario USN; `limite_de_nombres` en NTFS). Antes, tres arreglos de Windows: el número de archivo en los tests de `core`, renombrar con `NtSetInformationFile` (error 87 con `SetFileInformationByHandle`) y el aviso tardío del nombre de antes de un choque. Falta `limite_de_nombres` en el Mac. Decisiones en `D-84`. |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-19: `.\pruebas -Completas 1j` (`pruebas-2026-12-19_124116`), 307 de 307, con la batería J (15 pasos en Windows: carpeta de 1 000 movida en 2,1 s, cambios con la app cerrada por el diario USN, nombres que Windows no deja escribir creados con `\\?\` y corregidos) y `limite_de_nombres` en NTFS; en el Mac, `limite_de_nombres` y los tests de `platform::organizar` en verde. Antes, tres arreglos de Windows (número de archivo en los tests de `core`, renombrar con `NtSetInformationFile`, aviso tardío del nombre de antes de un choque). Decisiones en `D-84`. La revisión en la app, sin confirmar por el usuario. |
 | **Historias** | [HU-1.22](../historias/F1/HU-1.22.md) Renombrar y mover desde el Explorador sin perder el historial (M) · [HU-1.23](../historias/F1/HU-1.23.md) Renombrar, mover y crear carpetas desde la app (M) · [HU-1.24](../historias/F1/HU-1.24.md) Nombres que no valen en otros sistemas (S) — 5 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.2, 6.5, 6.10, 9.7 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-05 |
