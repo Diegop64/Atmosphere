@@ -4,7 +4,7 @@ titulo: Nombres que no valen en otros sistemas
 fase: 1
 epica: E1.4 Organizar
 tamano: S
-estado: pendiente
+estado: en_revision
 depende_de: [HU-1.23]
 vistas: [V-01, V-02]
 avisos: [A-12]
@@ -30,3 +30,9 @@ avisos: [A-12]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-18, set J (`D-84`): `core::nombres` valida y propone (caracteres prohibidos → «_», invisibles fuera, punto o espacio final fuera, reservados con «_», nombres cortos de Windows, más de 255 bytes o 255 UTF-16 recortados por delante de la extensión). La clave de P-14 es la de verdad (Unicode 15.1, tabla generada por `scripts/generar_plegado.py`) y la migración 7 añade `entries.name_problem`.
+  - Lo creado fuera con un nombre así, o que choca con otro de la misma clave, queda «Nombre no válido en otros equipos» (EA-07), solo local, con el aviso V-02-E18 y su botón «Renombrar a "x"», que lo corrige en el disco y quita la marca. Al escribirlo en la app, el error sale debajo del campo con la propuesta (A-12).
+  - En Windows todo acceso a la carpeta usa `\\?\` (`nombres::ruta_en_disco`), para poder abrir y corregir `CON.txt` o `informe.`.
+  - El límite de 255: la prueba `platform/tests/limite_de_nombres.rs` crea en el disco los nombres más largos que se dan por válidos (pendiente de ejecutarla en el Mac).
+  - Pruebas: `core::nombres` (claves y propuestas), `core/tests/esquema_space_v7.rs` (migración), `core/tests/reconciliar.rs` (`hu124_…`) y la batería `fase1_set_j` (pasos 11 a 15, con la migración de una carpeta antigua de verdad).

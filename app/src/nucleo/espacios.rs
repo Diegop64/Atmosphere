@@ -182,6 +182,17 @@ pub struct DetalleVista {
     pub archivos: Option<u64>,
     /// En carpetas: carpetas dentro.
     pub carpetas: Option<u64>,
+    /// V-02-E18 (HU-1.24): su nombre no vale en otros equipos: por qué y qué se propone.
+    pub nombre_no_valido: Option<AvisoNombre>,
+}
+
+/// Un nombre que no vale en otros equipos (V-02-E18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AvisoNombre {
+    /// Por qué, en palabras.
+    pub motivo: String,
+    /// El nombre que se propone (botón «Renombrar a "x"»).
+    pub propuesta: String,
 }
 
 /// Una fila de la lista (V-01-E13).
@@ -205,6 +216,8 @@ pub struct Fila {
     pub ignorado: bool,
     /// La regla que decide qué se hace con él, si hay alguna (`node_modules/`).
     pub regla: Option<String>,
+    /// Su nombre no vale en otros equipos (EA-07, HU-1.24): solo es de este equipo.
+    pub nombre_no_valido: bool,
 }
 
 /// Un tramo de la ruta (V-01-E09).
@@ -1007,6 +1020,13 @@ impl Nucleo {
             proteccion,
             archivos,
             carpetas,
+            nombre_no_valido: if fid == raiz {
+                None
+            } else {
+                l.problema_de_nombre(&fid)
+                    .map_err(texto)?
+                    .map(|(motivo, propuesta)| AvisoNombre { motivo, propuesta })
+            },
         })
     }
 
@@ -1141,8 +1161,14 @@ impl Nucleo {
                     };
                     let (pol, regla) = reglas::politica(&reglas, &ruta, e.carpeta);
                     let sin_historial = pol == reglas::Politica::SinHistorial && !e.carpeta;
+                    let no_valido = e.nombre_problema.is_some() && !e.excluida;
                     let estado = if e.excluida {
                         "Ignorado"
+                    } else if no_valido
+                        && !matches!(e.estado.as_deref(), Some("ausente" | "en_uso"))
+                    {
+                        // EA-07 (HU-1.24): lo más importante que decir de él.
+                        "Nombre no válido en otros equipos"
                     } else if sin_historial && e.estado.as_deref() == Some("ok") {
                         "Sin historial"
                     } else {
@@ -1157,6 +1183,7 @@ impl Nucleo {
                             .then_some(e.versiones),
                         ignorado: e.excluida,
                         regla: regla.map(|r| r.patron.clone()),
+                        nombre_no_valido: no_valido,
                         nombre: e.nombre,
                         carpeta: e.carpeta,
                     }

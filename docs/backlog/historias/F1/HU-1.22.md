@@ -4,7 +4,7 @@ titulo: Renombrar y mover desde el Explorador sin perder el historial
 fase: 1
 epica: E1.4 Organizar
 tamano: M
-estado: pendiente
+estado: en_revision
 depende_de: [HU-1.14]
 vistas: [V-01, V-05]
 avisos: []
@@ -30,3 +30,7 @@ avisos: []
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-18, set J (`D-84`): lo que aparece con el `fs_id` de una entrada cuyo sitio de antes ya no existe es esa entrada, movida o renombrada (número de archivo de NTFS; inodo en macOS y Linux). Da igual que la desaparición llegue en el mismo grupo o antes («No está en el disco» ya no borra tamaño ni fecha). Una carpeta movida es **un** cambio (`mover`, «antes → después»), con lo de dentro. Cambiar solo mayúsculas también es renombrar. Lo movido se vuelve a mirar en su sitio, por si además cambió.
+  - Código: `core::reconciliar` (`movido_de`, `Decision::Mover`, `CambioDisco::Mover`) y `core::cola::mover_en`. En la actividad, «renombrado» o «movido» (`core::actividad::tipo_de`); en el historial, «Renombrado de "a" a "b"» o «Movido de "x" a "y"».
+  - Pruebas: `core/tests/reconciliar.rs` (`hu122_…`: renombrar, carpeta de 1 000 en 0,7 s, desaparición previa, renombrar y cambiar, mayúsculas, con la app cerrada, enlace duro) y la batería `fase1_set_j` (pasos 3 a 7). En el contenedor, la carpeta de 1 000 aparece en su sitio 3,1 s después del renombrado.

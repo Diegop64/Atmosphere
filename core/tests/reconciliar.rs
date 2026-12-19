@@ -27,7 +27,9 @@ fn en_disco(ruta: &Path) -> Option<EnDisco> {
     }
     #[cfg(unix)]
     let fs_id = Some(std::os::unix::fs::MetadataExt::ino(&m));
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let fs_id = numero_de_archivo(ruta);
+    #[cfg(not(any(unix, windows)))]
     let fs_id = None;
     Some(EnDisco {
         carpeta: m.is_dir(),
@@ -39,6 +41,40 @@ fn en_disco(ruta: &Path) -> Option<EnDisco> {
             .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap()),
         fs_id,
     })
+}
+
+/// El número de archivo de NTFS, como el que da `platform::carpetas` a la app: sin él no se
+/// reconoce un archivo movido (HU-1.22). El `std` estable no lo da en Windows.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn numero_de_archivo(ruta: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    let w: Vec<u16> = ruta.as_os_str().encode_wide().chain([0]).collect();
+    // SEGURIDAD: ruta terminada en cero; solo se leen atributos; el manejador se cierra aquí.
+    unsafe {
+        let h = CreateFileW(
+            w.as_ptr(),
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        );
+        if h == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        let ok = GetFileInformationByHandle(h, &mut info);
+        CloseHandle(h);
+        (ok != 0).then(|| (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
+    }
 }
 
 fn elemento(raiz: &Path, rel: &str, reglas: &[Regla]) -> Option<ElementoDisco> {
@@ -635,4 +671,318 @@ fn un_indexando_que_llega_tarde_no_deshace_la_preparacion() {
         .unwrap();
     assert_eq!(r.reintentar, vec![id]);
     assert_eq!(c.estado("nuevo.txt"), "ok");
+}
+
+// ── Renombrar y mover desde el disco (HU-1.22; set J de la fase 1) ──────────────────────────
+
+fn file_id_de(c: &Caso, nombre: &str) -> Vec<u8> {
+    Lector::abrir(&c.interna)
+        .unwrap()
+        .conexion()
+        .query_row(
+            "SELECT file_id FROM entries WHERE name = ?1 AND deleted = 0",
+            params![nombre],
+            |f| f.get(0),
+        )
+        .unwrap()
+}
+
+fn ultima_del_registro(c: &Caso) -> (String, String) {
+    Lector::abrir(&c.interna)
+        .unwrap()
+        .conexion()
+        .query_row(
+            "SELECT action, target FROM log ORDER BY id DESC LIMIT 1",
+            [],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )
+        .unwrap()
+}
+
+fn mover(c: &Caso, desde: &str, hacia: &str) {
+    let h = c.raiz.join(hacia);
+    std::fs::create_dir_all(h.parent().unwrap()).unwrap();
+    std::fs::rename(c.raiz.join(desde), h).unwrap();
+}
+
+/// Renombrar un archivo es el mismo archivo con otro nombre: conserva versiones e historia,
+/// el registro lo anota como «mover» con «antes → después», y es una revisión.
+#[test]
+fn hu122_renombrar_conserva_el_historial() {
+    let c = preparar("reconciliar-renombrar", &plantilla());
+    pausa();
+    escribir(&c.raiz, "nota.txt", b"version 2\n");
+    c.aplicar(&["nota.txt"]);
+    let id = file_id_de(&c, "nota.txt");
+    let seq0 = c.seq();
+    mover(&c, "nota.txt", "apunte.txt");
+    let g = c.aplicar(&["nota.txt", "apunte.txt"]);
+    assert_eq!(
+        (
+            g.resumen.movidos,
+            g.resumen.nuevos,
+            g.resumen.ausentes,
+            g.resumen.versiones
+        ),
+        (1, 0, 0, 0)
+    );
+    assert_eq!(g.resumen.seq, Some(seq0 + 1));
+    assert_eq!(file_id_de(&c, "apunte.txt"), id);
+    assert_eq!(c.versiones("apunte.txt").len(), 2, "con sus dos versiones");
+    assert_eq!(c.estado("apunte.txt"), "ok");
+    assert_eq!(
+        ultima_del_registro(&c),
+        ("mover".into(), "nota.txt → apunte.txt".into())
+    );
+    let revs: Vec<(String, Option<i64>)> = {
+        let l = Lector::abrir(&c.interna).unwrap();
+        let mut st = l
+            .conexion()
+            .prepare("SELECT name, seq_to FROM entry_revs WHERE file_id = ?1 ORDER BY seq_from")
+            .unwrap();
+        st.query_map(params![id], |f| Ok((f.get(0)?, f.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(revs.last().unwrap(), &("apunte.txt".to_string(), None));
+    assert!(revs
+        .iter()
+        .rev()
+        .skip(1)
+        .all(|(n, hasta)| n == "nota.txt" && hasta.is_some()));
+    // La lectura completa ya no ve nada que revisar.
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &plantilla(), &mut el);
+    let l = Lector::abrir(&c.interna).unwrap();
+    assert!(reconciliar::comparar_con_disco(l.conexion(), &el)
+        .unwrap()
+        .is_empty());
+}
+
+/// Mover una carpeta con 1 000 archivos es un solo cambio: lo de dentro va con ella, sin
+/// leer nada ni tocar sus entradas.
+#[test]
+fn hu122_mover_una_carpeta_con_mil_archivos_es_un_cambio() {
+    let c = preparar("reconciliar-mover-carpeta", &plantilla());
+    for i in 0..1000 {
+        escribir(
+            &c.raiz,
+            &format!("lote/f{i:04}.txt"),
+            format!("{i}\n").as_bytes(),
+        );
+    }
+    let g = c.aplicar(&["lote"]);
+    assert_eq!(g.resumen.nuevos, 1001);
+    let id = file_id_de(&c, "f0500.txt");
+    let seq0 = c.seq();
+    let t = std::time::Instant::now();
+    mover(&c, "lote", "sub/lote movido");
+    let g = c.aplicar(&["lote", "sub/lote movido"]);
+    let tarda = t.elapsed();
+    println!("carpeta de 1 000 archivos movida en {tarda:?}");
+    assert!(tarda < Duration::from_secs(5), "{tarda:?}");
+    assert_eq!(
+        (
+            g.resumen.movidos,
+            g.resumen.nuevos,
+            g.resumen.ausentes,
+            g.resumen.versiones
+        ),
+        (1, 0, 0, 0)
+    );
+    assert_eq!(g.resumen.seq, Some(seq0 + 1));
+    assert_eq!(file_id_de(&c, "f0500.txt"), id);
+    assert_eq!(
+        ultima_del_registro(&c),
+        ("mover".into(), "lote → sub/lote movido".into())
+    );
+    let l = Lector::abrir(&c.interna).unwrap();
+    let mal: i64 = l
+        .conexion()
+        .query_row(
+            "SELECT count(*) FROM disk_state WHERE status <> 'ok'",
+            [],
+            |f| f.get(0),
+        )
+        .unwrap();
+    assert_eq!(mal, 0);
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &plantilla(), &mut el);
+    assert!(reconciliar::comparar_con_disco(l.conexion(), &el)
+        .unwrap()
+        .is_empty());
+}
+
+/// Si la desaparición llegó antes (en otro grupo, o con la vigilancia que solo avisa del
+/// sitio de antes), lo que aparece después con su identificador se reconoce igual, y lo de
+/// dentro vuelve a estar al día sin leerlo.
+#[test]
+fn hu122_lo_que_no_estaba_aparece_en_otro_sitio() {
+    let c = preparar("reconciliar-reaparece", &plantilla());
+    let id = file_id_de(&c, "otra.txt");
+    mover(&c, "sub", "archivo/sub");
+    let g = c.aplicar(&["sub", "sub/otra.txt"]);
+    assert_eq!(g.resumen.ausentes, 2);
+    assert_eq!(c.estado("otra.txt"), "ausente");
+    let g = c.aplicar(&["archivo/sub/otra.txt"]);
+    assert_eq!(
+        (g.resumen.movidos, g.resumen.nuevos, g.resumen.versiones),
+        (1, 1, 0),
+        "«archivo» es nueva; «sub» se movió dentro"
+    );
+    assert_eq!(file_id_de(&c, "otra.txt"), id);
+    assert_eq!(c.estado("otra.txt"), "ok");
+    assert_eq!(c.estado("sub"), "ok");
+}
+
+/// Renombrar y cambiar a la vez: el mismo archivo, movido, con una versión más.
+#[test]
+fn hu122_renombrar_y_cambiar_a_la_vez() {
+    let c = preparar("reconciliar-renombrar-cambiar", &plantilla());
+    let id = file_id_de(&c, "otra.txt");
+    pausa();
+    mover(&c, "sub/otra.txt", "otra (final).txt");
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(c.raiz.join("otra (final).txt"))
+            .unwrap();
+        f.write_all(b"una linea mas\n").unwrap();
+    }
+    let g = c.aplicar(&["sub/otra.txt", "otra (final).txt"]);
+    assert_eq!(
+        (g.resumen.movidos, g.resumen.versiones, g.resumen.nuevos),
+        (1, 1, 0)
+    );
+    assert_eq!(file_id_de(&c, "otra (final).txt"), id);
+    assert_eq!(c.versiones("otra (final).txt").len(), 2);
+}
+
+/// Cambiar solo mayúsculas es un renombrado (en Windows y macOS no se distinguen, pero el
+/// nombre cambia).
+#[test]
+fn hu122_cambiar_solo_mayusculas() {
+    let c = preparar("reconciliar-mayusculas", &plantilla());
+    let id = file_id_de(&c, "nota.txt");
+    mover(&c, "nota.txt", "NOTA.txt");
+    let g = c.aplicar(&["nota.txt", "NOTA.txt"]);
+    assert_eq!(
+        (g.resumen.movidos, g.resumen.ausentes, g.resumen.nuevos),
+        (1, 0, 0)
+    );
+    assert_eq!(file_id_de(&c, "NOTA.txt"), id);
+    assert_eq!(
+        ultima_del_registro(&c),
+        ("mover".into(), "nota.txt → NOTA.txt".into())
+    );
+}
+
+/// Con la app cerrada: la lectura completa ve el sitio nuevo y el de antes, y el
+/// reconciliador lo junta en un movimiento (también si solo cambian mayúsculas).
+#[test]
+fn hu122_movido_con_la_app_cerrada() {
+    let c = preparar("reconciliar-cerrada", &plantilla());
+    let id = file_id_de(&c, "otra.txt");
+    let id_nota = file_id_de(&c, "nota.txt");
+    mover(&c, "sub", "Sub2");
+    mover(&c, "nota.txt", "Nota.txt");
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &plantilla(), &mut el);
+    let l = Lector::abrir(&c.interna).unwrap();
+    let r = reconciliar::comparar_con_disco(l.conexion(), &el).unwrap();
+    assert_eq!(
+        r,
+        [
+            "Nota.txt",
+            "Sub2",
+            "Sub2/otra.txt",
+            "nota.txt",
+            "sub",
+            "sub/otra.txt"
+        ]
+    );
+    let rutas: Vec<&str> = r.iter().map(String::as_str).collect();
+    let g = c.aplicar(&rutas);
+    assert_eq!(
+        (g.resumen.movidos, g.resumen.nuevos, g.resumen.ausentes),
+        (2, 0, 0)
+    );
+    assert_eq!(file_id_de(&c, "otra.txt"), id);
+    assert_eq!(file_id_de(&c, "Nota.txt"), id_nota);
+    let mut el = Vec::new();
+    recorrer(&c.raiz, "", &plantilla(), &mut el);
+    assert!(reconciliar::comparar_con_disco(l.conexion(), &el)
+        .unwrap()
+        .is_empty());
+}
+
+/// Un enlace duro (dos nombres del mismo archivo) no es un movimiento: el de antes sigue.
+#[cfg(unix)]
+#[test]
+fn hu122_un_enlace_duro_no_es_un_movimiento() {
+    let c = preparar("reconciliar-enlace", &plantilla());
+    std::fs::hard_link(c.raiz.join("nota.txt"), c.raiz.join("copia.txt")).unwrap();
+    let g = c.aplicar(&["copia.txt"]);
+    assert_eq!((g.resumen.movidos, g.resumen.nuevos), (0, 1));
+    assert_eq!(c.estado("nota.txt"), "ok");
+}
+
+/// Dos nombres con la misma clave de P-14 en una carpeta que distingue mayúsculas (Linux):
+/// el segundo queda marcado como choque y solo local; si el primero se va, deja de chocar.
+#[cfg(target_os = "linux")]
+#[test]
+fn hu124_un_choque_se_marca_y_se_resuelve_al_renombrar() {
+    let c = preparar("reconciliar-choque", &plantilla());
+    escribir(&c.raiz, "Straße.txt", b"a\n");
+    c.aplicar(&["Straße.txt"]);
+    escribir(&c.raiz, "STRASSE.txt", b"b\n");
+    c.aplicar(&["STRASSE.txt"]);
+    let problema = |n: &str| -> (Option<String>, bool) {
+        Lector::abrir(&c.interna)
+            .unwrap()
+            .conexion()
+            .query_row(
+                "SELECT name_problem, shareable FROM entries WHERE name = ?1",
+                params![n],
+                |f| Ok((f.get(0)?, f.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(problema("Straße.txt"), (None, true));
+    assert_eq!(problema("STRASSE.txt"), (Some("choque".into()), false));
+    // Los dos se siguen viendo como lo que son (se busca primero el nombre exacto).
+    pausa();
+    escribir(&c.raiz, "STRASSE.txt", b"b cambiado\n");
+    let g = c.aplicar(&["STRASSE.txt"]);
+    assert_eq!(g.resumen.versiones, 1);
+    assert_eq!(c.versiones("STRASSE.txt").len(), 2);
+    assert_eq!(c.versiones("Straße.txt").len(), 1);
+    // Si el que choca se va (aquí, renombrado), lo que se avisa de su nombre de antes no
+    // marca al otro «No está en el disco» (lo vio el PC con la vigilancia de Windows).
+    mover(&c, "STRASSE.txt", "STRASSE (2).txt");
+    let g = c.aplicar(&["STRASSE (2).txt"]);
+    assert_eq!((g.resumen.movidos, g.resumen.ausentes), (1, 0));
+    // El aviso del nombre de antes llega después, ya con el renombrado anotado (así pasa
+    // cuando renombra la app): la clave lleva a «Straße.txt», que sigue en el disco.
+    let g = c.aplicar(&["STRASSE.txt"]);
+    assert_eq!(g.resumen.ausentes, 0);
+    assert_eq!(c.estado("Straße.txt"), "ok");
+    assert_eq!(problema("STRASSE (2).txt"), (None, true));
+    mover(&c, "STRASSE (2).txt", "STRASSE.txt");
+    let g = c.aplicar(&["STRASSE (2).txt", "STRASSE.txt"]);
+    assert_eq!((g.resumen.movidos, g.resumen.ausentes), (1, 0));
+    assert_eq!(problema("STRASSE.txt"), (Some("choque".into()), false));
+    mover(&c, "Straße.txt", "sub/Straße.txt");
+    let g = c.aplicar(&["Straße.txt", "sub/Straße.txt"]);
+    assert_eq!(g.resumen.movidos, 1);
+    assert_eq!(problema("STRASSE.txt"), (None, true), "ya no choca");
+    // Un nombre que no vale en Windows se marca con su motivo.
+    escribir(&c.raiz, "acta: final.txt", b"x\n");
+    c.aplicar(&["acta: final.txt"]);
+    assert_eq!(
+        problema("acta: final.txt"),
+        (Some("caracter".into()), false)
+    );
 }

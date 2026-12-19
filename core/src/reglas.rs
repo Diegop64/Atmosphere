@@ -285,54 +285,9 @@ pub fn sensible(nombre: &str, carpeta: bool) -> Option<&'static str> {
 }
 
 /// Un nombre que dará problemas en otro sistema (Windows, macOS, iPhone): el motivo y un
-/// nombre propuesto (V-06-E08). En este set solo se muestran (`D-77`).
+/// nombre propuesto (V-06-E08). Es el validador de [`crate::nombres::problema`] (`D-84`).
 pub fn problema_de_nombre(nombre: &str) -> Option<(String, String)> {
-    const PROHIBIDOS: &[char] = &['<', '>', ':', '"', '\\', '|', '?', '*'];
-    const RESERVADOS: &[&str] = &[
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-    ];
-    let propuesta = || {
-        let mut s: String = nombre
-            .chars()
-            .map(|c| {
-                if PROHIBIDOS.contains(&c) || c.is_control() {
-                    '-'
-                } else {
-                    c
-                }
-            })
-            .collect();
-        while s.ends_with(' ') || s.ends_with('.') {
-            s.pop();
-        }
-        if s.is_empty() {
-            s = "sin nombre".into();
-        }
-        s
-    };
-    let base = nombre.split('.').next().unwrap_or("").to_lowercase();
-    if let Some(c) = nombre
-        .chars()
-        .find(|c| PROHIBIDOS.contains(c) || c.is_control())
-    {
-        Some((format!("tiene «{c}», que Windows no admite"), propuesta()))
-    } else if nombre.ends_with(' ') || nombre.ends_with('.') {
-        Some(("termina en espacio o punto".into(), propuesta()))
-    } else if RESERVADOS.contains(&base.trim_end()) {
-        Some((
-            "es un nombre reservado de Windows".into(),
-            format!("{nombre} (1)"),
-        ))
-    } else if nombre.len() > 255 {
-        // APFS y iPhone cuentan 255 bytes en UTF-8; NTFS, 255 caracteres.
-        Some((
-            format!("ocupa {} bytes y macOS admite 255", nombre.len()),
-            nombre.chars().take(80).collect(),
-        ))
-    } else {
-        None
-    }
+    crate::nombres::problema(nombre).map(|p| (p.motivo.en_palabras(nombre), p.propuesta))
 }
 
 /// Lo que se ha encontrado en una carpeta antes de compartirla (V-06.b).
@@ -504,7 +459,8 @@ mod tests {
         assert_eq!(sensible("informe.md", false), None);
         assert!(problema_de_nombre("notas: final.txt").is_some());
         assert_eq!(problema_de_nombre("acta.").unwrap().1, "acta");
-        assert!(problema_de_nombre("CON.txt").is_some());
+        assert_eq!(problema_de_nombre("CON.txt").unwrap().1, "CON_.txt");
+        assert_eq!(problema_de_nombre("a:b.txt").unwrap().1, "a_b.txt");
         assert!(problema_de_nombre("año 2026 ñ.txt").is_none());
     }
 

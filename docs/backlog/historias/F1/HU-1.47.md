@@ -31,3 +31,5 @@ avisos: []
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-18, set J (`D-84`, decisión del usuario): se adelanta «Deshacer» para lo que hace ese set. `Ctrl+Z` y la notificación «Renombrado · Deshacer» deshacen la última acción de organizar de la sesión (renombrar, mover o crear una carpeta, que se quita si sigue vacía) con un cambio nuevo (`app/src/nucleo/organizar.rs`). Lo demás de esta historia (papelera, protección, el resto de V-15-E05) sigue pendiente.

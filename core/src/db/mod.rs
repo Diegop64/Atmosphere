@@ -134,7 +134,24 @@ pub fn configure(conn: &Connection) -> Result<(), DbError> {
     // Sin esto SQLite no comprueba las claves foráneas.
     conn.pragma_update(None, "foreign_keys", true)?;
     conn.busy_timeout(Duration::from_secs(5))?;
+    funciones(conn)?;
     Ok(())
+}
+
+/// Funciones propias que usan las migraciones (set J de la fase 1, migración 7 de
+/// `space.sqlite`): `atm_clave(nombre)` es [`crate::nombres::clave`] (P-14) y
+/// `atm_problema_nombre(nombre)` es [`crate::nombres::codigo_de_problema`] (o NULL).
+fn funciones(conn: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    conn.create_scalar_function("atm_clave", 1, flags, |ctx| {
+        let n: String = ctx.get(0)?;
+        Ok(crate::nombres::clave(&n))
+    })?;
+    conn.create_scalar_function("atm_problema_nombre", 1, flags, |ctx| {
+        let n: String = ctx.get(0)?;
+        Ok(crate::nombres::codigo_de_problema(&n))
+    })
 }
 
 /// Versión del SQLite incluido en el programa (por ejemplo, `3.51.0`).

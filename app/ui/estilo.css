@@ -806,3 +806,51 @@ button.flecha:hover { background: var(--sobre); color: var(--texto); }
 .fila-umbral input.numero { width: 7em; }
 .lista-grandes { margin: var(--e2) 0 0 var(--e5); padding: 0; max-height: 14em; overflow: auto; }
 .lista-grandes li { margin: 2px 0; overflow-wrap: anywhere; }
+
+/* ── Organizar (set J): renombrar en la fila, mover y nombres no válidos ─────── */
+
+.barra-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); padding: var(--e2) var(--e5); border-bottom: 1px solid var(--borde-suave); }
+.fila.renombrando { overflow: visible; z-index: 2; }
+.campo-nombre { flex: 1; min-width: 0; height: 24px; padding: 0 var(--e1); border: 1px solid var(--acento); border-radius: var(--radio); background: var(--superficie); color: var(--texto); }
+.error-nombre {
+  position: absolute;
+  left: 40px;
+  top: 100%;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e2);
+  max-width: 520px;
+  padding: var(--e2) var(--e3);
+  border: 1px solid var(--peligro-borde);
+  border-radius: var(--radio);
+  background: var(--peligro-fondo);
+  color: var(--peligro);
+  box-shadow: 0 8px 24px var(--sombra);
+  white-space: normal;
+}
+.lista .fila.cortada { opacity: .55; }
+.lista .fila.destino, .enlace-lateral.destino, .tramo.destino { outline: 2px dashed var(--acento); outline-offset: -2px; background: var(--acento-suave); }
+.col-estado.estado-aviso { color: var(--aviso); font-weight: 600; }
+.panel-aviso p { margin: 0 0 var(--e2); }
+.panel-aviso .aviso-titulo { color: var(--aviso); font-weight: 700; }
+.mover-lista { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; margin: var(--e2) 0 var(--e3); padding: var(--e1); border: 1px solid var(--borde); border-radius: var(--radio); }
+.mover-carpeta { min-height: var(--control); padding: 0 var(--e2); border: 0; border-radius: var(--radio); background: none; color: var(--texto); text-align: left; }
+.mover-carpeta:hover { background: var(--sobre); }
+.notificacion {
+  position: fixed;
+  right: var(--e5);
+  bottom: 40px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--e3);
+  max-width: 440px;
+  padding: var(--e2) var(--e2) var(--e2) var(--e4);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-grande);
+  background: var(--superficie);
+  color: var(--texto);
+  box-shadow: 0 8px 24px var(--sombra);
+}
+.notificacion-texto { flex: 1; }

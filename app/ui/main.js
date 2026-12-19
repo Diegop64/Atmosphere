@@ -141,7 +141,7 @@ function definicionMenus() {
     ["Archivo", [
       ["Añadir carpeta compartida…", "Ctrl+Mayús+O", () => abrirCrear()],
       ["Añadir archivos…", "Ctrl+U"],
-      ["Nueva carpeta", "Ctrl+Mayús+N"],
+      ["Nueva carpeta", "Ctrl+Mayús+N", puedeOrganizar() ? nuevaCarpeta : undefined],
       SEP,
       ["Abrir", "Intro"],
       ["Abrir para editar", "Ctrl+Intro", PROX],
@@ -156,10 +156,13 @@ function definicionMenus() {
       ["Salir de Atmosphere", "Ctrl+Q", salir],
     ]],
     ["Editar", [
-      ["Deshacer", "Ctrl+Z"],
+      ["Deshacer", "Ctrl+Z", org.deshacer ? deshacer : undefined],
       SEP,
-      ["Renombrar", "F2"],
-      ["Mover a…", "Ctrl+Mayús+M"],
+      ["Cortar", "Ctrl+X", seleccionOrganizable() ? cortar : undefined],
+      ["Pegar", "Ctrl+V", org.cortados && org.cortados.espacio === exp.espacio && puedeOrganizar() ? pegar : undefined],
+      SEP,
+      ["Renombrar", "F2", seleccionOrganizable() ? () => empezarRenombrar() : undefined],
+      ["Mover a…", "Ctrl+Mayús+M", seleccionOrganizable() ? moverADialogo : undefined],
       ["Enviar a la papelera", "Supr"],
       SEP,
       ["Proteger / Quitar protección", ""],
@@ -333,6 +336,26 @@ function atajos(ev) {
     else recargarLista();
     return;
   }
+  // Escribiendo en un campo, los atajos de edición son los del campo.
+  const enCampo = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
+  if (ev.key === "F2" && ventana.vista === "explorador" && !enCampo) {
+    ev.preventDefault();
+    empezarRenombrar();
+    return;
+  }
+  if (ev.ctrlKey && !ev.altKey && !enCampo && ventana.vista === "explorador"
+    && document.getElementById("dialogo").hidden) {
+    const t = ev.key.toLowerCase();
+    const organizar = ev.shiftKey
+      ? { n: nuevaCarpeta, m: moverADialogo }
+      : { z: deshacer, x: cortar, v: pegar };
+    if (organizar[t]) {
+      ev.preventDefault();
+      cerrarMenus();
+      organizar[t]();
+      return;
+    }
+  }
   if (ev.key === "F7" && ventana.vista === "comparar") {
     ev.preventDefault();
     irACambio(his.cambio + (ev.shiftKey ? -1 : 1));
@@ -491,6 +514,8 @@ async function actualizarEspacios() {
       title: e.ruta,
       on: { click: () => abrirEspacio(e.id) },
     }, el("span", { clase: "nombre-espacio", texto: e.nombre }), el("span", { clase: `marca-espacio ${e.vigilancia?.sin_espacio ? "error" : e.estado}`, texto: estadoCorto(e) }));
+    // Soltar algo de esta carpeta compartida sobre ella: a su raíz.
+    destinoDeArrastre(b, () => "", () => e.id === exp.espacio);
     return b;
   }));
   document.getElementById("vacio-espacios").hidden = exp.espacios.length > 0;
@@ -651,6 +676,8 @@ async function cargarPagina(desde) {
  *  perder la posición ni la selección. */
 async function recargarLista(quieto = false) {
   if (ventana.vista !== "explorador" || !exp.espacio || exp.cargando) return;
+  // Con un nombre a medio escribir, la lista no se repinta sola.
+  if (quieto && org.renombrando) return;
   const scroll = document.querySelector(".lista")?.scrollTop || 0;
   const cuantos = Math.max(POR_PAGINA, exp.filas.length);
   exp.cargando = true;
@@ -712,9 +739,11 @@ function pintarRuta(camino) {
   camino.forEach((t, i) => {
     if (i > 0) partes.push(el("span", { clase: "sep-ruta", texto: "›" }));
     const ultimo = i === camino.length - 1;
-    partes.push(ultimo
+    const tramo = ultimo
       ? el("span", { clase: "tramo actual", texto: t.nombre, attrs: { "aria-current": "page" } })
-      : boton(t.nombre, () => ir(exp.espacio, t.id), "tramo"));
+      : boton(t.nombre, () => ir(exp.espacio, t.id), "tramo");
+    if (!ultimo && ventana.vista === "explorador") destinoDeArrastre(tramo, () => t.id);
+    partes.push(tramo);
   });
   ruta.replaceChildren(...partes);
 }
@@ -821,6 +850,11 @@ function pintarLista() {
       e ? cabeceraVista(titulo, subtituloExplorador(e, v.camino),
         boton("Actividad", () => abrirActividad(e.id, carpetaAbierta()), "secundario"),
         boton("Ajustes de la carpeta", () => abrirAjustesCarpeta(e.id, "general"), "secundario")) : null,
+      // V-01-E12: la barra de acciones sobre la lista.
+      e ? el("div", { clase: "barra-acciones", attrs: { role: "toolbar", "aria-label": "Acciones de la carpeta" } },
+        boton("Nueva carpeta", nuevaCarpeta, "secundario", { title: "Nueva carpeta (Ctrl+Mayús+N)", disabled: !puedeOrganizar() }),
+        boton("Renombrar", () => empezarRenombrar(), "secundario", { title: "Renombrar (F2)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } }),
+        boton("Mover a…", moverADialogo, "secundario", { title: "Mover a otra carpeta (Ctrl+Mayús+M)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } })) : null,
       el("div", { clase: "franja-carpeta", attrs: { id: "franja-carpeta" } }),
       el("div", { clase: "tabla", attrs: { role: "table", "aria-label": "Contenido de la carpeta" } }, cabecera, cuerpo)));
   pintarFranjaCarpeta();
@@ -879,8 +913,8 @@ function filaDeLista(f, nivel) {
       },
     })
     : el("span", { clase: "flecha", texto: f.carpeta ? "" : "·" });
-  return el("div", {
-    clase: `fila ${sangria} ${f.carpeta ? "es-carpeta" : ""} ${f.ignorado ? "ignorada" : ""} ${f.id === exp.seleccion ? "seleccionada" : ""}`,
+  const fila = el("div", {
+    clase: `fila ${sangria} ${f.carpeta ? "es-carpeta" : ""} ${f.ignorado ? "ignorada" : ""} ${f.id === exp.seleccion ? "seleccionada" : ""} ${org.cortados?.ids.includes(f.id) ? "cortada" : ""}`,
     attrs: {
       role: "row",
       "data-id": f.id,
@@ -894,12 +928,14 @@ function filaDeLista(f, nivel) {
     },
   },
     el("span", { clase: "celda col-nombre" }, flecha, el("span", { clase: "nombre-fila", texto: f.nombre })),
-    el("span", { clase: "celda col-estado", texto: estado, title: estado }),
+    el("span", { clase: `celda col-estado${f.nombre_no_valido ? " estado-aviso" : ""}`, texto: f.nombre_no_valido ? `(!) ${estado}` : estado, title: estado }),
     el("span", { clase: "celda col-fecha", texto: fecha(f.fecha_ms) }),
     el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }),
     el("span", { clase: "celda col-versiones" },
       f.versiones ? el("span", { clase: `barra-v ancho-${anchoVersiones(f.versiones)}`, attrs: { "aria-hidden": "true" } }) : null,
       el("span", { texto: f.versiones ? String(f.versiones) : "—" })));
+  prepararArrastre(fila, f);
+  return fila;
 }
 
 /** La barrita de versiones de la lista (propuesta B, D-82): proporcional a la fila con más
@@ -999,6 +1035,8 @@ function pintarError(texto) {
 
 function seleccionar(id) {
   exp.seleccion = id;
+  const se = !!seleccionOrganizable();
+  for (const b of document.querySelectorAll('.barra-acciones [data-necesita="seleccion"]')) b.disabled = !se;
   for (const f of document.querySelectorAll(".lista .fila")) {
     const si = f.dataset.id === id;
     f.classList.toggle("seleccionada", si);
@@ -1044,6 +1082,291 @@ function teclaLista(ev) {
   }
 }
 
+// ── Organizar: nueva carpeta, renombrar, mover y deshacer (set J; HU-1.23, HU-1.24) ─
+
+const org = {
+  cortados: null,     // { espacio, ids, nombres } tras Ctrl+X
+  renombrando: null,  // id de la fila con el campo de nombre abierto
+  deshacer: false,    // si hay algo que deshacer en esta sesión
+  temporizador: null, // de la notificación
+  comprobando: 0,
+};
+
+function filaPorId(id) {
+  return filasVisibles().map((x) => x.f).find((f) => f.id === id) || null;
+}
+
+function puedeOrganizar() {
+  const e = infoEspacio(exp.espacio);
+  return ventana.vista === "explorador" && !!e && e.estado !== "leyendo" && e.estado !== "no_disponible";
+}
+
+/** Lo seleccionado, si se puede renombrar o mover (no lo ignorado ni las filas de aviso). */
+function seleccionOrganizable() {
+  const f = exp.seleccion ? filaPorId(exp.seleccion) : null;
+  return f && !f.aviso && !f.ignorado && puedeOrganizar() ? f : null;
+}
+
+/** La carpeta donde está una fila: la desplegada que la contiene, o la abierta. */
+function carpetaDe(id) {
+  for (const [cid, a] of exp.abiertas) if (a.filas.some((f) => f.id === id)) return cid;
+  return exp.carpeta;
+}
+
+/** V-15-E05: notificación abajo a la derecha, con «Deshacer» si se puede. */
+function notificar(texto, conDeshacer) {
+  const n = document.getElementById("notificacion");
+  clearTimeout(org.temporizador);
+  n.replaceChildren(...[
+    el("span", { clase: "notificacion-texto", texto }),
+    conDeshacer ? boton("Deshacer", () => deshacer(), "boton-texto", { title: "Deshacer (Ctrl+Z)" }) : null,
+    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: () => { n.hidden = true; } } }),
+  ].filter((x) => x));
+  n.hidden = false;
+  org.temporizador = setTimeout(() => { n.hidden = true; }, 8000);
+}
+
+async function trasOrganizar(r, elegir = true) {
+  org.deshacer = r.deshacer;
+  if (r.aviso) notificar(r.aviso, r.deshacer);
+  await recargarLista(true);
+  if (elegir && r.ids.length && filaPorId(r.ids[0])) seleccionar(r.ids[0]);
+  pintarMenus();
+  actualizarEspacios();
+}
+
+/** «Nueva carpeta» (Ctrl+Mayús+N): se crea con un nombre libre y se abre para escribir el
+ *  suyo, como en el Explorador. */
+async function nuevaCarpeta() {
+  if (!puedeOrganizar()) return;
+  const usados = new Set(exp.filas.map((f) => f.nombre.toLocaleLowerCase("es")));
+  let nombre = "Nueva carpeta";
+  for (let n = 2; usados.has(nombre.toLocaleLowerCase("es")); n++) nombre = `Nueva carpeta (${n})`;
+  try {
+    const r = await invocar("nueva_carpeta", { espacio: exp.espacio, carpeta: exp.carpeta, nombre });
+    await trasOrganizar(r);
+    if (r.ids[0]) empezarRenombrar(r.ids[0]);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+/** Renombrar (F2): el nombre se edita en la fila. Si no vale, el error sale debajo y no se
+ *  puede confirmar (A-12); Intro confirma y Esc cancela. */
+function empezarRenombrar(id = exp.seleccion) {
+  const f = id ? filaPorId(id) : null;
+  if (!f || f.aviso || f.ignorado || !puedeOrganizar() || org.renombrando) return;
+  const fila = [...document.querySelectorAll(".lista .fila")].find((x) => x.dataset.id === id);
+  const nombreEl = fila?.querySelector(".nombre-fila");
+  if (!nombreEl) return;
+  org.renombrando = id;
+  fila.classList.add("renombrando");
+  fila.draggable = false;
+  const error = el("div", { clase: "error-nombre", attrs: { id: "error-nombre", role: "alert" } });
+  error.hidden = true;
+  const campo = el("input", {
+    type: "text",
+    clase: "campo-nombre",
+    attrs: { "aria-label": `Nombre nuevo de «${f.nombre}»`, "aria-describedby": "error-nombre", spellcheck: "false", autocomplete: "off" },
+  });
+  campo.value = f.nombre;
+  let valido = true;
+  let terminado = false;
+  const comprobar = async () => {
+    const n = ++org.comprobando;
+    const nombre = campo.value;
+    if (nombre === f.nombre) {
+      valido = true;
+      error.hidden = true;
+      campo.removeAttribute("aria-invalid");
+      return;
+    }
+    let r = null;
+    try {
+      r = await invocar("comprobar_nombre", { espacio: exp.espacio, carpeta: carpetaDe(id), elemento: id, nombre });
+    } catch (e) {
+      r = { error: String(e), propuesta: null };
+    }
+    if (n !== org.comprobando || terminado) return;
+    valido = !r;
+    campo.setAttribute("aria-invalid", String(!valido));
+    if (!r) {
+      error.hidden = true;
+      return;
+    }
+    error.replaceChildren(...[el("span", { texto: r.error }),
+      r.propuesta ? boton(`Usar «${r.propuesta}»`, () => { campo.value = r.propuesta; campo.focus(); comprobar(); }, "boton-texto") : null,
+    ].filter((x) => x));
+    error.hidden = false;
+  };
+  const acabar = async (guardar) => {
+    if (terminado) return;
+    if (guardar) {
+      await comprobar();
+      if (!valido) {
+        campo.focus();
+        return;
+      }
+    }
+    terminado = true;
+    org.renombrando = null;
+    const nombre = campo.value;
+    if (!guardar || nombre === f.nombre) {
+      repintarLista();
+      return;
+    }
+    try {
+      const r = await invocar("renombrar", { espacio: exp.espacio, id, nombre });
+      await trasOrganizar(r);
+    } catch (e) {
+      mostrarFallo(String(e));
+      repintarLista();
+    }
+  };
+  campo.addEventListener("input", comprobar);
+  campo.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Enter") { ev.preventDefault(); acabar(true); }
+    else if (ev.key === "Escape") { ev.preventDefault(); acabar(false); }
+  });
+  campo.addEventListener("click", (ev) => ev.stopPropagation());
+  campo.addEventListener("dblclick", (ev) => ev.stopPropagation());
+  // Al salir del campo se guarda si vale; si no, sigue abierto con su error (A-12).
+  campo.addEventListener("blur", () => { if (!terminado && valido) acabar(true); });
+  nombreEl.replaceWith(campo);
+  fila.append(error);
+  campo.focus();
+  // Como en el Explorador: se selecciona el nombre sin la extensión.
+  const punto = f.carpeta ? -1 : f.nombre.lastIndexOf(".");
+  campo.setSelectionRange(0, punto > 0 ? punto : f.nombre.length);
+}
+
+/** Mueve `ids` a la carpeta `destino` ("" = raíz). */
+async function moverA(ids, destino) {
+  if (!ids.length || !puedeOrganizar()) return;
+  try {
+    const r = await invocar("mover", { espacio: exp.espacio, ids, destino });
+    await trasOrganizar(r);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+/** Ctrl+X: se marca para mover; Ctrl+V lo trae a la carpeta abierta (o a la carpeta
+ *  seleccionada, si lo es). */
+function cortar() {
+  const f = seleccionOrganizable();
+  if (!f) return;
+  org.cortados = { espacio: exp.espacio, ids: [f.id], nombres: [f.nombre] };
+  for (const x of document.querySelectorAll(".lista .fila")) x.classList.toggle("cortada", x.dataset.id === f.id);
+  notificar(`«${f.nombre}» preparado para mover: abre la carpeta de destino y pega (Ctrl+V).`, false);
+  pintarMenus();
+}
+
+async function pegar() {
+  const c = org.cortados;
+  if (!c || c.espacio !== exp.espacio || !puedeOrganizar()) return;
+  const sel = exp.seleccion ? filaPorId(exp.seleccion) : null;
+  const destino = sel && sel.carpeta && !sel.ignorado && !c.ids.includes(sel.id) ? sel.id : exp.carpeta;
+  org.cortados = null;
+  await moverA(c.ids, destino);
+}
+
+/** Ctrl+Z (V-15-E05): deshace la última acción de organizar de esta sesión. */
+async function deshacer() {
+  if (!org.deshacer) return;
+  try {
+    const r = await invocar("deshacer");
+    org.deshacer = false;
+    if (r) await trasOrganizar(r);
+  } catch (e) {
+    org.deshacer = false;
+    mostrarFallo(String(e));
+  }
+  pintarMenus();
+}
+
+/** «Mover a…» (Ctrl+Mayús+M): elegir la carpeta de destino recorriendo las carpetas. */
+async function moverADialogo() {
+  const f = seleccionOrganizable();
+  if (!f) return;
+  const espacio = exp.espacio;
+  const e = infoEspacio(espacio);
+  // Se empieza en la carpeta donde está.
+  let camino = exp.vista ? exp.vista.camino.map((t) => ({ id: t.id, nombre: t.nombre })) : [{ id: "", nombre: e.nombre }];
+  const lista = el("div", { clase: "mover-lista", attrs: { role: "listbox", "aria-label": "Carpetas" } });
+  const donde = el("p", { clase: "tenue" });
+  const aqui = boton("Mover aquí", () => {}, "primario");
+  const pintar = async () => {
+    const actual = camino[camino.length - 1];
+    donde.textContent = `Destino: ${camino.map((t) => t.nombre).join(" › ")}`;
+    aqui.disabled = actual.id === carpetaDe(f.id) || camino.some((t) => t.id === f.id);
+    let v;
+    try {
+      v = await invocar("listar", { espacio, carpeta: actual.id, orden: "nombre", descendente: false, desde: 0, cuantos: 500, ignorados: false });
+    } catch (err) {
+      lista.replaceChildren(el("p", { clase: "mensaje-error", texto: String(err) }));
+      return;
+    }
+    const carpetas = v.filas.filter((x) => x.carpeta && x.id !== f.id);
+    lista.replaceChildren(...[
+      camino.length > 1 ? boton("↑ Subir", () => { camino.pop(); pintar(); }, "mover-carpeta") : null,
+      ...carpetas.map((x) => boton(`▸ ${x.nombre}`, () => { camino.push({ id: x.id, nombre: x.nombre }); pintar(); }, "mover-carpeta", { title: `Entrar en «${x.nombre}»` })),
+      carpetas.length ? null : el("p", { clase: "tenue", texto: "No hay carpetas dentro." }),
+    ].filter((x) => x));
+  };
+  aqui.addEventListener("click", () => {
+    const destino = camino[camino.length - 1].id;
+    cerrarDialogo();
+    moverA([f.id], destino);
+  });
+  dialogo(`Mover «${f.nombre}» a…`, donde, lista,
+    el("div", { clase: "asistente-botones" }, boton("Cancelar", cerrarDialogo, "secundario"), aqui));
+  document.getElementById("dialogo-cerrar").hidden = true;
+  await pintar();
+  lista.querySelector("button")?.focus();
+}
+
+// Arrastrar y soltar dentro de la carpeta compartida: sobre una carpeta de la lista, un tramo
+// de la ruta o la carpeta compartida en la barra lateral.
+const TIPO_ARRASTRE = "application/x-atmosphere-ids";
+
+function prepararArrastre(fila, f) {
+  if (f.aviso || f.ignorado) return;
+  fila.draggable = true;
+  fila.addEventListener("dragstart", (ev) => {
+    if (!puedeOrganizar() || org.renombrando) { ev.preventDefault(); return; }
+    seleccionar(f.id);
+    ev.dataTransfer.setData(TIPO_ARRASTRE, JSON.stringify({ espacio: exp.espacio, ids: [f.id] }));
+    ev.dataTransfer.effectAllowed = "move";
+  });
+  if (desplegable(f)) destinoDeArrastre(fila, () => f.id, (ids) => !ids.includes(f.id));
+}
+
+function destinoDeArrastre(elemento, destino, admite = () => true) {
+  const lleva = (ev) => ev.dataTransfer && [...ev.dataTransfer.types].includes(TIPO_ARRASTRE);
+  elemento.addEventListener("dragover", (ev) => {
+    if (!lleva(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "move";
+    elemento.classList.add("destino");
+  });
+  elemento.addEventListener("dragleave", () => elemento.classList.remove("destino"));
+  elemento.addEventListener("drop", (ev) => {
+    elemento.classList.remove("destino");
+    if (!lleva(ev)) return;
+    ev.preventDefault();
+    let d;
+    try {
+      d = JSON.parse(ev.dataTransfer.getData(TIPO_ARRASTRE));
+    } catch {
+      return;
+    }
+    if (d.espacio !== exp.espacio || !admite(d.ids)) return;
+    moverA(d.ids, destino());
+  });
+}
+
 /** V-02: detalles de lo seleccionado o, sin selección, resumen de la carpeta compartida. */
 let pidiendoDetalle = 0;
 async function pintarPanel() {
@@ -1074,6 +1397,21 @@ async function pintarPanel() {
   }
   if (n !== pidiendoDetalle) return; // ya se ha seleccionado otra cosa
   const partes = [el("h2", { clase: "titulo-panel", texto: d.nombre })];
+  if (d.nombre_no_valido) {
+    // V-02-E18 (HU-1.24): solo está en este equipo hasta que se corrija.
+    const propuesta = d.nombre_no_valido.propuesta;
+    partes.push(el("div", { clase: "panel-aviso", attrs: { role: "note" } },
+      el("p", { clase: "aviso-titulo", texto: "(!) Nombre no válido en otros equipos" }),
+      el("p", { texto: `No se puede llevar a otros equipos: ${d.nombre_no_valido.motivo}. Mientras tanto solo está en este.` }),
+      boton(`Renombrar a «${propuesta}»`, async () => {
+        try {
+          const r = await invocar("renombrar", { espacio: e.id, id: d.id, nombre: propuesta });
+          await trasOrganizar(r);
+        } catch (err) {
+          mostrarFallo(String(err));
+        }
+      }, "secundario")));
+  }
   if (!d.carpeta) {
     partes.push(el("p", { clase: "tenue", texto: `${d.tipo}${d.version_actual ? ` · Versión ${d.version_actual}` : ""} · ${d.estado}` }));
     partes.push(el("div", { clase: "acciones-panel" },
@@ -1870,6 +2208,8 @@ const TIPOS_ACTIVIDAD = [
   ["restauracion", "Restauraciones"],
   ["incluida", "Dejan de ignorarse"],
   ["ignorada", "Pasan a ignorarse"],
+  ["renombrado", "Renombrados"],
+  ["movido", "Movidos"],
 ];
 
 /** La ruta de la carpeta abierta en el explorador («» en la raíz). */
@@ -1894,6 +2234,8 @@ function accionEnPalabras(e) {
     }
     case "incluida": return "Dejó de ignorarse";
     case "ignorada": return "Pasó a ignorarse (reglas)";
+    case "renombrado": return `Renombró «${(e.marca || "").split("/").pop()}»`;
+    case "movido": return `Movió desde «${e.marca || "(raíz)"}»`;
     default: return e.accion;
   }
 }

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Estado** | v1.9 (`space.sqlite` en el esquema 6, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
-| **Fecha** | 2026-12-15 |
-| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql). Migración 5: [space-5.sql](esquema/migraciones/space-5.sql) |
-| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra), y `core/tests/esquema_space_v5.rs`, la 5. Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
+| **Estado** | v2.0 (`space.sqlite` en el esquema 7, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Fecha** | 2026-12-18 |
+| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql). Migración 5: [space-5.sql](esquema/migraciones/space-5.sql). Migración 6: [space-6.sql](esquema/migraciones/space-6.sql). Migración 7: [space-7.sql](esquema/migraciones/space-7.sql) |
+| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra), `core/tests/esquema_space_v5.rs`, la 5, `core/tests/esquema_space_v6.rs`, la 6, y `core/tests/esquema_space_v7.rs`, la 7 (claves de P-14, motivos y choques). Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
 
 Este documento manda sobre los datos. Si la arquitectura y este documento discrepan en un nombre de tabla o de campo, vale este.
 
@@ -35,7 +35,7 @@ Por qué tres y no una:
 | Fechas | INTEGER, milisegundos desde 1970 en UTC. Nunca se usan para ordenar cambios: el orden lo da `seq`. |
 | Booleanos | INTEGER 0 o 1, con `CHECK`. |
 | Valores de lista cerrada | TEXT con `CHECK (… IN (…))`, en español y sin tildes. |
-| Nombres | `name` es el nombre tal cual; `name_key` es el nombre normalizado (Unicode NFC y sin distinguir mayúsculas) y es el que garantiza que no haya dos iguales en una carpeta. |
+| Nombres | `name` es el nombre tal cual; `name_key` es la clave de PROTOCOLO P-14 (NFC, plegado completo de mayúsculas de Unicode 15.1 y NFC; desde la v2.0) y es la que garantiza que no haya dos iguales en una carpeta. `name_problem` dice por qué un nombre no vale en otros equipos (v2.0). |
 | Lo firmado | Se guardan los bytes exactos que se firmaron (`signed_bytes`) junto a la firma. Nunca se reconstruyen. |
 | Versión del esquema | `PRAGMA user_version`. Cada cambio de esquema es una migración numerada y probada. |
 | Ajustes de SQLite | Modo WAL. Claves foráneas activadas. Confirmación completa (`synchronous=FULL`) al aplicar propuestas de otros equipos; normal para lotes de cambios detectados en disco. |
@@ -84,7 +84,7 @@ Por qué tres y no una:
 ### 3.2 Reglas que el esquema garantiza por sí mismo
 
 - **Una sola raíz:** `space.root_file_id` apunta a la carpeta raíz; es la única entrada con `parent_id` vacío.
-- **Sin nombres repetidos en una carpeta** (INV-11): índice único sobre `(parent_id, name_key)` entre las entradas no borradas.
+- **Sin nombres repetidos en una carpeta** (INV-11): índice único sobre `(parent_id, name_key)` entre las entradas no borradas y compartibles (`shareable = 1`; desde la v2.0). Un nombre que choca con otro queda fuera, marcado y solo local (regla 18).
 - **Una carpeta no tiene versión y un archivo siempre tiene una:** `CHECK` en `entries`.
 - **Una versión no existe sin su entrada:** clave foránea diferida, porque la entrada y su primera versión se crean en la misma transacción.
 - **El registro, las versiones y la historia no se modifican ni se borran:** disparadores que abortan la operación. En `entry_revs` solo se permite cerrar la fila vigente. La purga futura (fase 5) será una operación de mantenimiento aparte que los desactiva de forma explícita.
@@ -114,6 +114,12 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
    - **El testigo en `device.sqlite`.** Va en `settings`, clave `testigo:<space_id en hexadecimal>`, con el valor «`log_id`:`log_head` en hexadecimal:número de puntos». Solo avanza, y no se sobrescribe con otra cabeza para la misma entrada. La última comprobación del registro va en `registro_comprobado:<space_id>` (JSON de la app).
    - **Sin espacio por encima de la reserva** (ARQ 6.1). Una versión de texto que, con espacio, se habría guardado por bloques se guarda con `storage = 'none'`. Su entrada `nueva_version` lleva «ruta (sin copia: falta espacio)».
    - **Al volver el espacio.** Si la versión actual de ese archivo sigue con esa marca en su última `nueva_version` y el archivo tiene su misma huella, el escritor guarda sus bloques y la pasa a `chunks`, sin revisión ni registro: el catálogo no cambia, solo cómo se guarda una versión que ya existía.
+18. **Renombrar, mover y nombres que no valen** (set J de la fase 1, `D-84`; HU-1.22, HU-1.23, HU-1.24).
+   - **Mover o renombrar** (desde fuera o desde la app) es una revisión: la entrada cambia `parent_id`, `name`, `name_key`, `name_problem`, `shareable` y `changed_seq`; `entry_revs` cierra y abre su fila con la misma versión; `children_seq` sube en la carpeta de antes y en la nueva; `disk_state` sigue con sus datos (`status = 'ok'`); el registro lleva `mover` con «antes → después». Una carpeta se mueve con lo de dentro sin tocar sus filas (regla 3).
+   - **Qué es un movimiento** lo decide el reconciliador: lo que aparece con el `fs_id` de una entrada cuyo sitio de antes ya no existe. Si el sitio de antes sigue, es una entrada nueva.
+   - **`name_problem`**: `caracter`, `invisibles`, `final`, `reservado`, `corto`, `largo` o `vacio` según el nombre (`core::nombres::motivo`), o `choque` si otra entrada compartible de la carpeta tiene la misma clave. Con motivo, `shareable = 0`. La raíz no se mira. Cuando la que era compartible se va (se mueve o se renombra), la marcada más antigua con esa clave deja de chocar.
+   - **«No está en el disco»** solo cambia `status` y `checked_at`: tamaño, fecha y `fs_id` se conservan para reconocerlo si vuelve o aparece en otro sitio.
+   - **Deshacer una carpeta nueva** (vacía, en la misma sesión) la marca `deleted = 1`, con revisión, fila en `applied_ops` y entrada `borrar`.
 
 ### 3.4 Esquema
 
@@ -470,6 +476,18 @@ Archivo: [esquema/migraciones/space-6.sql](esquema/migraciones/space-6.sql). Lo 
 | `space.large_notices` (0/1, por defecto 1) | Avisar de los archivos grandes (A-02); 0 = «No volver a avisar» en esa carpeta (HU-1.20) |
 | Tabla `large_notified` (`file_id`, `size`, `notified_at`) | De qué archivos grandes ya se avisó: una vez por archivo (HU-1.20) |
 | `space.usn_journal_id`, `space.usn_next`, `space.usn_marked_at` | Marca del diario USN: hasta dónde está recogido lo que cambió en el disco, para leer lo ocurrido con la app cerrada (HU-1.21, TT-0.04). El identificador del diario se guarda con sus mismos 64 bits |
+
+### 3.10 Migración 7 (esquema v2.0)
+
+Archivo: [esquema/migraciones/space-7.sql](esquema/migraciones/space-7.sql). Usa dos funciones de SQLite que registra la app en cada conexión (`core::db::configure`): `atm_clave(nombre)`, la clave de P-14, y `atm_problema_nombre(nombre)`, el motivo o `NULL`. Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `entries.name_key` de todas las entradas, rehecha con `atm_clave` | Hasta la v1.8 era el nombre en minúsculas (provisional). Ahora es la de P-14: `Straße` y `STRASSE` tienen la misma (`D-84`) |
+| `entries.name_problem` (texto o `NULL`, con `CHECK` de los ocho motivos) | Por qué el nombre no vale en otros equipos (HU-1.24, EA-07); regla 18 de 3.3 |
+| Choques: con la clave nueva, de cada grupo con la misma clave en una carpeta se queda compartible la más antigua (`file_id` menor, que es un UUIDv7); las demás, `name_problem = 'choque'` | «Marcarlo, no tocarlo» (`D-84`) |
+| `entries.shareable` = `name_problem IS NULL` | Lo marcado es solo local |
+| Índice `entries_name` sobre `(parent_id, name_key) WHERE deleted = 0 AND shareable = 1` | INV-11 entre lo compartible; lo marcado puede repetir clave hasta que se renombre |
 
 ## 4. `device.sqlite`
 
@@ -926,7 +944,7 @@ SELECT (SELECT COALESCE(SUM(stored_len), 0) FROM chunks)
 | Cambios en el disco (un grupo de hasta 500, regla 13) | las que cambian | cierra 1, abre 1 por versión nueva | +1 por archivo con otra huella; 0 si es igual | Los bloques de los textos; enlace en `whole\` de los documentos | +1 por versión (`nueva_version`) y por entrada nueva más alta (`crear`) |
 | Documento que pasa de `binary_versions_kept` (dentro de la anterior, regla 14) | — | — | la más antigua con contenido pasa a `storage = 'none'` | Se quita su archivo de `whole\` | +1 (`purgar`) |
 | Abrir el historial (cifras de líneas, regla 14) | — | — | `lines_added`, `lines_removed` de las que falten | — | — |
-| Renombrar o mover (archivo o carpeta entera) | 1 modificada | cierra 1, abre 1 | — | — | +1 |
+| Renombrar o mover (archivo o carpeta entera, regla 18) | 1 modificada (y la marcada más antigua que deja de chocar, si la hay) | cierra 1, abre 1 | — | — | +1 (`mover`, «antes → después») |
 | Borrar (archivo o carpeta entera) | 1 marcada | cierra 1, abre 1 | — | Un asset se mueve a archivos enteros | +1 |
 | Restaurar de la papelera | 1 modificada | cierra 1, abre 1 | — | — | +1 |
 | Cambio en el disco de un archivo sin copia previa (regla 16) | 1 modificada | cierra 1, abre 1 | +1; la anterior queda sin contenido | Nada (el texto grande no se guarda; el documento escrito encima pierde su enlace) | +1 (`nueva_version`) y +1 (`purgar`, «ruta (vN, sobrescrita)») |
@@ -989,3 +1007,4 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 1.7 | 2026-12-15 | Set G de la fase 1: migración 5 de `space.sqlite` (sección 3.8), umbral de ráfagas en `space` y en `rules` (`D-80`). Regla 15 de 3.3 (restaurar con el diario de intenciones, estados `en_uso` y `cambia_sin_parar`) y su fila en la sección 7. |
 | 1.8 | 2026-12-16 | Set H de la fase 1: migración 6 de `space.sqlite` (sección 3.9): «Ahorrar espacio», avisos de archivo grande y marca del diario USN (`D-80`, `D-81`). Regla 16 de 3.3 (ajustes sin revisión y lo perdido sin copia previa en el registro) y sus filas en la sección 7. |
 | 1.9 | 2026-12-17 | Set I de la fase 1: regla 17 de 3.3 (puntos de control con la huella del catálogo a cero, testigo y última comprobación en `device.sqlite`, versiones sin copia por falta de espacio y su recuperación, `D-83`) y sus filas en la sección 7. Sin cambios en el esquema. |
+| 2.0 | 2026-12-18 | Set J de la fase 1: migración 7 de `space.sqlite` (sección 3.10): la clave de nombre de P-14 de verdad y `entries.name_problem` (`D-84`). INV-11 entre lo compartible (3.2). Regla 18 de 3.3 (renombrar y mover, motivos y choques, «No está en el disco» conserva sus datos, deshacer una carpeta nueva) y su fila en la sección 7. |

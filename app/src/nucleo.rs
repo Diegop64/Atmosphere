@@ -24,6 +24,7 @@ mod arranque;
 mod espacios;
 mod grandes;
 mod historial;
+mod organizar;
 mod puntos;
 mod restaurar;
 mod ritmo;
@@ -34,14 +35,15 @@ pub use analisis::{
     AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
 };
 pub use espacios::{
-    Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo, Vista,
-    MAX_PAGINA, POR_LOTE,
+    AvisoNombre, Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo,
+    Vista, MAX_PAGINA, POR_LOTE,
 };
 pub use grandes::{AjustesVista, CambioAjustes, GrandeVista};
 pub use historial::{
     nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
+pub use organizar::{NombreVista, OrganizadoVista};
 pub use puntos::{Comprobacion, ComprobacionVista, InfoRegistro};
 pub use restaurar::{PendienteVista, RestauracionVista};
 pub use vigilancia::{InfoArranque, InfoVigilancia};
@@ -209,6 +211,8 @@ pub struct Nucleo {
     creando: Mutex<()>,
     /// Carpetas compartidas (set B).
     espacios: espacios::Espacios,
+    /// La última acción de organizar de esta sesión, para «Deshacer» (set J).
+    deshacer: organizar::Deshacer,
 }
 
 impl Drop for Nucleo {
@@ -249,6 +253,7 @@ impl Nucleo {
             espacio_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
+            deshacer: organizar::Deshacer::default(),
         };
         n.comprobar_identidad_guardada();
         n.limpiar_abiertas();
@@ -294,6 +299,7 @@ impl Nucleo {
             espacio_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
+            deshacer: organizar::Deshacer::default(),
         }
     }
 

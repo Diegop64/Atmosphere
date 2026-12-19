@@ -96,6 +96,18 @@ pub enum Decision {
         /// Archivo.
         file_id: [u8; 16],
     },
+    /// Cambió solo en mayúsculas o en la forma de los acentos (`informe.txt` →
+    /// `Informe.txt`): un renombrado (HU-1.22).
+    Mover {
+        /// Archivo o carpeta.
+        file_id: [u8; 16],
+        /// Ruta de antes.
+        desde: String,
+        /// Ruta nueva.
+        hacia: String,
+        /// Cómo está en el disco.
+        disco: EnDisco,
+    },
     /// No está en la lista: entra con la carpeta más alta que falte.
     Nuevo {
         /// Ruta relativa de la entrada nueva más alta.
@@ -146,6 +158,18 @@ pub enum CambioDisco {
     },
     /// Entradas nuevas: la más alta primero y después lo que tenga dentro.
     Nuevos(Vec<ElementoDisco>),
+    /// Un archivo o una carpeta (con lo que tenga dentro) que se renombró o movió dentro de
+    /// la carpeta compartida (HU-1.22): mismo `file_id`, mismo historial.
+    Mover {
+        /// Archivo o carpeta.
+        file_id: [u8; 16],
+        /// Ruta relativa de antes (para el registro).
+        desde: String,
+        /// Ruta relativa nueva.
+        hacia: String,
+        /// Identificador en el disco.
+        fs_id: Option<u64>,
+    },
 }
 
 fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
@@ -170,6 +194,11 @@ struct Fila {
     file_id: [u8; 16],
     carpeta: bool,
     excluida: bool,
+    /// El nombre en la lista (puede diferir del del disco en mayúsculas o en la forma de
+    /// los acentos: se busca por la clave).
+    nombre: String,
+    /// Su ruta con los nombres tal como están en la lista (puede diferir de la buscada).
+    ruta: String,
 }
 
 /// Busca entradas por ruta, componente a componente, con una caché para el grupo.
@@ -186,6 +215,8 @@ impl Buscador<'_> {
                 file_id: self.raiz,
                 carpeta: true,
                 excluida: false,
+                nombre: String::new(),
+                ruta: String::new(),
             }));
         }
         if let Some(f) = self.cache.get(ruta) {
@@ -193,26 +224,46 @@ impl Buscador<'_> {
         }
         let (padre, nombre) = ruta.rsplit_once('/').unwrap_or(("", ruta));
         let r = match self.buscar(padre)? {
-            Some(p) if p.carpeta => self
-                .conn
-                .query_row(
-                    "SELECT file_id, kind = 'carpeta', excluded FROM entries
-                      WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0",
-                    params![&p.file_id[..], nombres::clave(nombre)],
-                    |f| {
-                        Ok(Fila {
-                            file_id: id16(f.get(0)?)?,
-                            carpeta: f.get(1)?,
-                            excluida: f.get(2)?,
-                        })
-                    },
-                )
-                .optional()?,
+            Some(p) if p.carpeta => {
+                let base = p.ruta.clone();
+                self.conn
+                    .query_row(
+                        // Con la misma clave puede haber, además de la compartible, otras
+                        // marcadas como choque (`D-84`): primero la del nombre exacto.
+                        "SELECT file_id, kind = 'carpeta', excluded, name FROM entries
+                      WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0
+                      ORDER BY name = ?3 DESC, shareable DESC LIMIT 1",
+                        params![&p.file_id[..], nombres::clave(nombre), nombre],
+                        |f| {
+                            let n: String = f.get(3)?;
+                            Ok(Fila {
+                                file_id: id16(f.get(0)?)?,
+                                carpeta: f.get(1)?,
+                                excluida: f.get(2)?,
+                                ruta: if base.is_empty() {
+                                    n.clone()
+                                } else {
+                                    format!("{base}/{n}")
+                                },
+                                nombre: n,
+                            })
+                        },
+                    )
+                    .optional()?
+            }
             _ => None,
         };
         self.cache.insert(ruta.to_string(), r.clone());
         Ok(r)
     }
+}
+
+/// Si `ruta` (relativa) existe en el disco con ese nombre exacto: se mira la lista de su
+/// carpeta, porque en Windows y macOS abrir `Informe.txt` encuentra también `informe.txt`.
+fn existe_tal_cual(raiz: &Path, ruta: &str) -> bool {
+    let (padre, nombre) = ruta.rsplit_once('/').unwrap_or(("", ruta));
+    std::fs::read_dir(nombres::ruta_en_disco(raiz, padre))
+        .is_ok_and(|mut it| it.any(|e| e.is_ok_and(|e| e.file_name().to_str() == Some(nombre))))
 }
 
 /// Decide qué hacer con cada ruta observada. `raiz` es la carpeta compartida en el disco.
@@ -272,6 +323,11 @@ fn decidir_uno(
         Some(f) if f.excluida => Ok(Decision::Nada),
         Some(f) => {
             let Some(d) = o.disco else {
+                // Lo que falta es otro nombre con la misma clave (`STRASSE.txt` que se fue,
+                // junto a un `Straße.txt` que sigue): ese no se toca.
+                if f.ruta != ruta && existe_tal_cual(raiz, &f.ruta) {
+                    return Ok(Decision::Nada);
+                }
                 let estado: Option<String> = conn
                     .query_row(
                         "SELECT status FROM disk_state WHERE file_id = ?1",
@@ -285,6 +341,36 @@ fn decidir_uno(
                     Decision::Ausente { file_id: f.file_id }
                 });
             };
+            let nombre_disco = ruta.rsplit('/').next().unwrap_or(ruta);
+            if f.nombre != nombre_disco && d.carpeta == f.carpeta {
+                // Misma clave, otro nombre. Si el de la lista sigue en el disco tal cual, son
+                // dos (en una carpeta que distingue mayúsculas): el nuevo entra marcado. Si no,
+                // es el mismo, renombrado.
+                let ruta_padre = ruta.rsplit_once('/').map_or("", |(p, _)| p);
+                let desde = if ruta_padre.is_empty() {
+                    f.nombre.clone()
+                } else {
+                    format!("{ruta_padre}/{}", f.nombre)
+                };
+                return Ok(if existe_tal_cual(raiz, &desde) {
+                    if nuevos_vistos.iter().any(|n| n == ruta) {
+                        Decision::Nada
+                    } else {
+                        nuevos_vistos.push(ruta.to_string());
+                        Decision::Nuevo {
+                            ruta: ruta.to_string(),
+                            disco: d,
+                        }
+                    }
+                } else {
+                    Decision::Mover {
+                        file_id: f.file_id,
+                        desde,
+                        hacia: ruta.to_string(),
+                        disco: d,
+                    }
+                });
+            }
             if d.carpeta != f.carpeta {
                 // Un archivo donde había una carpeta (o al revés): borrar y crear son de los
                 // sets J y K; de momento, lo que había queda «no está en el disco».
@@ -319,6 +405,14 @@ fn decidir_uno(
             if igual && status == "ok" {
                 return Ok(Decision::Nada);
             }
+            if igual && status == "ausente" {
+                // Vuelve tal como estaba (dentro de una carpeta movida, por ejemplo).
+                return Ok(Decision::Estado {
+                    file_id: f.file_id,
+                    disco: d,
+                    status: "ok",
+                });
+            }
             if status == "indexando" {
                 // Aún no tiene historial preparado: lo hará la preparación, con lo que haya.
                 return Ok(Decision::Estado {
@@ -335,10 +429,7 @@ fn decidir_uno(
                     params![&f.file_id[..]],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )?;
-            let mut camino = raiz.to_path_buf();
-            for c in ruta.split('/') {
-                camino.push(c);
-            }
+            let camino = nombres::ruta_en_disco(raiz, ruta);
             Ok(Decision::Leer {
                 pendiente: Pendiente {
                     file_id: f.file_id,
@@ -535,18 +626,19 @@ pub fn comparar_con_disco(
         }
         None
     };
+    // Por la ruta tal cual: un renombrado que solo cambia mayúsculas (`informe.txt` →
+    // `Informe.txt`) también hay que revisarlo (HU-1.22).
     let mut lista: HashMap<String, &E> = HashMap::with_capacity(filas.len());
     for (id, e) in &filas {
         if let Some(r) = ruta_de(*id) {
-            lista.insert(nombres::clave(&r), e);
+            lista.insert(r, e);
         }
     }
-    let mut vistas: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut vistas: std::collections::HashSet<&str> = std::collections::HashSet::new();
     let mut revisar = Vec::new();
     for el in elementos {
-        let clave = nombres::clave(&el.ruta);
-        vistas.insert(clave.clone());
-        match lista.get(&clave) {
+        vistas.insert(el.ruta.as_str());
+        match lista.get(&el.ruta) {
             None => {
                 if !el.excluida {
                     revisar.push(el.ruta.clone());
@@ -570,10 +662,11 @@ pub fn comparar_con_disco(
             }
         }
     }
-    for (clave, e) in &lista {
-        if !vistas.contains(clave) && !e.excluida && e.status.as_deref() != Some("ausente") {
+    for (ruta, e) in &lista {
+        if !vistas.contains(ruta.as_str()) && !e.excluida && e.status.as_deref() != Some("ausente")
+        {
             // No está en el disco (o está dentro de algo que ahora no se lee).
-            revisar.push(clave.clone());
+            revisar.push(ruta.clone());
         }
     }
     revisar.sort();
@@ -603,6 +696,13 @@ pub struct Grupo {
 /// una carpeta, lo que tenga dentro (con las reglas aplicadas): lo da quien sabe leer el
 /// disco (la app, con `platform::carpetas::recorrer_con`).
 ///
+/// **Renombrar y mover** (HU-1.22, ARQ 6.5): lo que aparece con el identificador del sistema
+/// de archivos (`fs_id`) de una entrada de la lista que ya no está donde estaba es esa misma
+/// entrada, movida o renombrada: conserva su historial y, si es una carpeta, lo de dentro va
+/// con ella (un solo cambio). Da igual que la desaparición llegara en este grupo o en uno
+/// anterior (ya «No está en el disco»). Lo movido se vuelve a mirar en su sitio nuevo, por si
+/// además cambió.
+///
 /// # Errors
 ///
 /// Los de SQLite, el almacén o el escritor, como texto.
@@ -612,12 +712,111 @@ pub fn aplicar(
     observados: &[Observado],
     nuevos: &mut dyn FnMut(&str, &EnDisco) -> Vec<ElementoDisco>,
 ) -> Result<Grupo, String> {
+    aplicar_vuelta(cola, raiz, observados, nuevos, 0)
+}
+
+fn en_disco_de(e: &ElementoDisco) -> EnDisco {
+    EnDisco {
+        carpeta: e.carpeta,
+        tamano: e.tamano,
+        mtime_ns: e.mtime_ns,
+        fs_id: e.fs_id,
+    }
+}
+
+/// Ruta relativa de una entrada de la lista (`None` si no cuelga de la raíz).
+fn ruta_de(conn: &Connection, raiz: &[u8; 16], id: &[u8; 16]) -> rusqlite::Result<Option<String>> {
+    let mut partes = Vec::new();
+    let mut actual = *id;
+    for _ in 0..4096 {
+        if actual == *raiz {
+            partes.reverse();
+            return Ok(Some(partes.join("/")));
+        }
+        let fila: Option<(Option<Vec<u8>>, String)> = conn
+            .query_row(
+                "SELECT parent_id, name FROM entries WHERE file_id = ?1 AND deleted = 0",
+                params![&actual[..]],
+                |f| Ok((f.get(0)?, f.get(1)?)),
+            )
+            .optional()?;
+        let Some((Some(padre), nombre)) = fila else {
+            return Ok(None);
+        };
+        partes.push(nombre);
+        actual = id16(padre)?;
+    }
+    Ok(None)
+}
+
+/// La entrada de la lista que es `e`, si `e` es algo que se movió o renombró: el mismo
+/// `fs_id`, la misma clase (archivo o carpeta) y ya no está donde estaba. Devuelve su
+/// `file_id` y su ruta de antes.
+fn movido_de(
+    conn: &Connection,
+    raiz_disco: &Path,
+    raiz: &[u8; 16],
+    e: &ElementoDisco,
+    ya: &std::collections::HashSet<[u8; 16]>,
+) -> rusqlite::Result<Option<([u8; 16], String)>> {
+    let Some(fs) = e.fs_id else {
+        return Ok(None);
+    };
+    if e.excluida {
+        return Ok(None);
+    }
+    let mut st = conn.prepare_cached(
+        "SELECT d.file_id FROM disk_state d JOIN entries x ON x.file_id = d.file_id
+          WHERE d.fs_id = ?1 AND x.deleted = 0 AND x.excluded = 0
+            AND x.parent_id IS NOT NULL AND (x.kind = 'carpeta') = ?2",
+    )?;
+    let ids = st
+        .query_map(params![fs.to_be_bytes().to_vec(), e.carpeta], |f| {
+            id16(f.get(0)?)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        if ya.contains(&id) {
+            continue;
+        }
+        let Some(antes) = ruta_de(conn, raiz, &id)? else {
+            continue;
+        };
+        if antes == e.ruta || e.ruta.starts_with(&format!("{antes}/")) {
+            continue;
+        }
+        // Si sigue donde estaba, son dos nombres del mismo archivo (un enlace duro) o el
+        // sistema reutilizó el identificador: no es un movimiento.
+        if existe_tal_cual(raiz_disco, &antes) {
+            continue;
+        }
+        return Ok(Some((id, antes)));
+    }
+    Ok(None)
+}
+
+fn dentro(ruta: &str, carpeta: &str) -> bool {
+    ruta.len() > carpeta.len()
+        && ruta.starts_with(carpeta)
+        && ruta.as_bytes()[carpeta.len()] == b'/'
+}
+
+#[allow(clippy::too_many_lines)]
+fn aplicar_vuelta(
+    cola: &crate::cola::Cola,
+    raiz: &Path,
+    observados: &[Observado],
+    nuevos: &mut dyn FnMut(&str, &EnDisco) -> Vec<ElementoDisco>,
+    vuelta: u8,
+) -> Result<Grupo, String> {
     let lector =
         crate::espacio::Lector::abrir(cola.carpeta_interna()).map_err(|e| e.to_string())?;
-    let decisiones = decidir(lector.conexion(), raiz, observados).map_err(|e| e.to_string())?;
-    let (param, umbral) =
-        crate::indexar::parametros(lector.conexion()).map_err(|e| e.to_string())?;
-    drop(lector);
+    let conn = lector.conexion();
+    let decisiones = decidir(conn, raiz, observados).map_err(|e| e.to_string())?;
+    let (param, umbral) = crate::indexar::parametros(conn).map_err(|e| e.to_string())?;
+    let raiz_id: [u8; 16] = conn
+        .query_row("SELECT root_file_id FROM space", [], |f| id16(f.get(0)?))
+        .map_err(|e| e.to_string())?;
     // Sin espacio por encima de la reserva (HU-1.40, ARQ 6.1): los textos no se copian; los
     // documentos siguen con su enlace, que no ocupa.
     let sin_espacio = cola.sin_espacio();
@@ -626,6 +825,10 @@ pub fn aplicar(
     let mut g = Grupo::default();
     let mut cambios = Vec::new();
     let mut ruta_de_estado: HashMap<[u8; 16], String> = HashMap::new();
+    // Lo movido en este grupo y lo que hay que volver a mirar en su sitio nuevo.
+    let mut movidos: std::collections::HashSet<[u8; 16]> = std::collections::HashSet::new();
+    let mut carpetas_movidas: Vec<[u8; 16]> = Vec::new();
+    let mut otra_vuelta: Vec<Observado> = Vec::new();
     for (d, o) in decisiones.into_iter().zip(observados) {
         if let Decision::Estado { file_id, .. } = &d {
             ruta_de_estado.insert(*file_id, o.ruta.clone());
@@ -650,11 +853,74 @@ pub fn aplicar(
                 fs_id: None,
                 status: "ausente",
             }),
+            Decision::Mover {
+                file_id,
+                desde,
+                hacia,
+                disco,
+            } => {
+                if !movidos.insert(file_id) {
+                    continue;
+                }
+                otra_vuelta.push(Observado {
+                    ruta: hacia.clone(),
+                    disco: Some(disco),
+                });
+                if disco.carpeta {
+                    carpetas_movidas.push(file_id);
+                    otra_vuelta.extend(nuevos(&hacia, &disco).iter().skip(1).map(|e| Observado {
+                        ruta: e.ruta.clone(),
+                        disco: Some(en_disco_de(e)),
+                    }));
+                }
+                cambios.push(CambioDisco::Mover {
+                    file_id,
+                    desde,
+                    hacia,
+                    fs_id: disco.fs_id,
+                });
+            }
             Decision::Nuevo { ruta, disco } => {
-                let v = nuevos(&ruta, &disco);
-                if !v.is_empty() {
+                let mut v = nuevos(&ruta, &disco);
+                // Cada carpeta antes que lo suyo (ya viene así del recorrido).
+                v.sort_by_key(|e| e.ruta.matches('/').count());
+                let mut resto = Vec::with_capacity(v.len());
+                let mut aqui: Vec<String> = Vec::new();
+                for e in v {
+                    if aqui.iter().any(|m| dentro(&e.ruta, m)) {
+                        // Va con la carpeta movida: se vuelve a mirar en su sitio.
+                        otra_vuelta.push(Observado {
+                            ruta: e.ruta.clone(),
+                            disco: Some(en_disco_de(&e)),
+                        });
+                        continue;
+                    }
+                    match movido_de(conn, raiz, &raiz_id, &e, &movidos)
+                        .map_err(|x| x.to_string())?
+                    {
+                        Some((file_id, desde)) => {
+                            movidos.insert(file_id);
+                            if e.carpeta {
+                                carpetas_movidas.push(file_id);
+                                aqui.push(e.ruta.clone());
+                            }
+                            otra_vuelta.push(Observado {
+                                ruta: e.ruta.clone(),
+                                disco: Some(en_disco_de(&e)),
+                            });
+                            cambios.push(CambioDisco::Mover {
+                                file_id,
+                                desde,
+                                hacia: e.ruta.clone(),
+                                fs_id: e.fs_id,
+                            });
+                        }
+                        None => resto.push(e),
+                    }
+                }
+                if !resto.is_empty() {
                     g.hay_nuevos = true;
-                    cambios.push(CambioDisco::Nuevos(v));
+                    cambios.push(CambioDisco::Nuevos(resto));
                 }
             }
             Decision::Leer {
@@ -711,11 +977,66 @@ pub fn aplicar(
             }
         }
     }
+    if !movidos.is_empty() {
+        // Lo movido (y lo de dentro de las carpetas movidas) no se marca «No está en el
+        // disco» por su sitio de antes.
+        let mut fuera = movidos.clone();
+        let mut st = conn
+            .prepare_cached("SELECT file_id FROM entries WHERE parent_id = ?1 AND deleted = 0")
+            .map_err(|e| e.to_string())?;
+        let mut pendientes = carpetas_movidas;
+        while let Some(c) = pendientes.pop() {
+            let hijos = st
+                .query_map(params![&c[..]], |f| id16(f.get(0)?))
+                .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+                .map_err(|e| e.to_string())?;
+            for h in hijos {
+                if fuera.insert(h) {
+                    pendientes.push(h);
+                }
+            }
+        }
+        cambios.retain(|c| {
+            !matches!(c, CambioDisco::Estado { file_id, status: "ausente", .. } if fuera.contains(file_id))
+        });
+    }
+    drop(lector);
     g.resumen = cola.aplicar_disco(cambios)?;
     for id in &g.resumen.reintentar {
         if let Some(r) = ruta_de_estado.get(id) {
             g.reintentar.push(r.clone());
         }
     }
+    if !otra_vuelta.is_empty() {
+        if vuelta == 0 {
+            let g2 = aplicar_vuelta(cola, raiz, &otra_vuelta, nuevos, 1)?;
+            g.sumar(g2);
+        } else {
+            g.reintentar.extend(otra_vuelta.into_iter().map(|o| o.ruta));
+        }
+    }
     Ok(g)
+}
+
+impl Grupo {
+    fn sumar(&mut self, o: Grupo) {
+        let r = &mut self.resumen;
+        let s = o.resumen;
+        r.versiones += s.versiones;
+        r.sin_cambios += s.sin_cambios;
+        r.nuevos += s.nuevos;
+        r.ausentes += s.ausentes;
+        r.movidos += s.movidos;
+        r.no_conservadas += s.no_conservadas;
+        r.purgadas += s.purgadas;
+        r.bytes_en_paquetes += s.bytes_en_paquetes;
+        r.sin_espacio += s.sin_espacio;
+        r.reintentar.extend(s.reintentar);
+        r.seq = s.seq.or(r.seq);
+        r.us_transaccion += s.us_transaccion;
+        self.reintentar.extend(o.reintentar);
+        self.en_uso.extend(o.en_uso);
+        self.versionadas.extend(o.versionadas);
+        self.hay_nuevos |= o.hay_nuevos;
+    }
 }

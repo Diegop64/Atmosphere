@@ -17,6 +17,8 @@
 //! | `restauracion` | `restaurar` «(vN → vM)» (HU-1.17) | |
 //! | `incluida` | `restaurar` sin marca: deja de ignorarse (HU-1.08) | |
 //! | `ignorada` | `retirar`: pasa a ignorarse (HU-1.08) | |
+//! | `renombrado` | `mover` «antes → después» en la misma carpeta (HU-1.22, HU-1.23) | |
+//! | `movido` | `mover` «antes → después» a otra carpeta (HU-1.22, HU-1.23) | |
 //!
 //! Lo que no está en la tabla (de otros equipos, o de fases posteriores) sale con su acción
 //! tal cual (5.3.1: «un valor desconocido se muestra tal cual»).
@@ -25,6 +27,9 @@ use rusqlite::types::Value;
 use rusqlite::Connection;
 
 use crate::cola::SOBRESCRITA;
+
+/// Separa la ruta de antes y la nueva en una entrada `mover` del registro («a → b»).
+pub const FLECHA: &str = " → ";
 
 /// Marca de una versión guardada sin copia porque falta espacio en el disco (HU-1.40).
 pub const SIN_ESPACIO: &str = "sin copia: falta espacio";
@@ -40,6 +45,8 @@ pub const TIPOS: &[&str] = &[
     "restauracion",
     "incluida",
     "ignorada",
+    "renombrado",
+    "movido",
 ];
 
 /// Entradas por página.
@@ -113,12 +120,31 @@ fn condicion(tipo: &str) -> Option<&'static str> {
         "restauracion" => "(l.action = 'restaurar' AND l.target LIKE '% (v% → v%)')",
         "incluida" => "(l.action = 'restaurar' AND coalesce(l.target, '') NOT LIKE '% (v% → v%)')",
         "ignorada" => "(l.action = 'retirar')",
+        // «antes → después»: misma carpeta (lo que hay hasta la última «/») o no.
+        "renombrado" => {
+            "(l.action = 'mover' AND rtrim(substr(l.target, 1, instr(l.target, ' → ') - 1),
+                   replace(substr(l.target, 1, instr(l.target, ' → ') - 1), '/', ''))
+               = rtrim(substr(l.target, instr(l.target, ' → ') + 3),
+                   replace(substr(l.target, instr(l.target, ' → ') + 3), '/', '')))"
+        }
+        "movido" => {
+            "(l.action = 'mover' AND rtrim(substr(l.target, 1, instr(l.target, ' → ') - 1),
+                   replace(substr(l.target, 1, instr(l.target, ' → ') - 1), '/', ''))
+              <> rtrim(substr(l.target, instr(l.target, ' → ') + 3),
+                   replace(substr(l.target, instr(l.target, ' → ') + 3), '/', '')))"
+        }
         _ => return None,
     })
 }
 
-/// Separa «`ruta` (marca)» si la marca es de las que pone la app.
+/// Separa «`ruta` (marca)» si la marca es de las que pone la app. En `mover`
+/// («antes → después») el elemento es la ruta nueva y la marca, la de antes.
 pub fn separar(accion: &str, target: &str) -> (String, Option<String>) {
+    if accion == "mover" {
+        if let Some((antes, despues)) = target.split_once(FLECHA) {
+            return (despues.to_string(), Some(antes.to_string()));
+        }
+    }
     let con_marca = matches!(accion, "purgar" | "restaurar" | "nueva_version");
     if con_marca && target.ends_with(')') {
         if let Some(i) = target.rfind(" (") {
@@ -154,6 +180,23 @@ pub fn tipo(accion: &str, es_raiz: bool, marca: Option<&str>) -> String {
         otra => otra,
     };
     t.to_string()
+}
+
+/// El tipo de una entrada sabiendo también el elemento: un `mover` es `renombrado` si se
+/// queda en la misma carpeta y `movido` si no.
+pub fn tipo_de(accion: &str, es_raiz: bool, elemento: &str, marca: Option<&str>) -> String {
+    if accion == "mover" {
+        if let Some(antes) = marca {
+            let carpeta = |r: &str| r.rsplit_once('/').map_or("", |(c, _)| c).to_string();
+            return if carpeta(antes) == carpeta(elemento) {
+                "renombrado"
+            } else {
+                "movido"
+            }
+            .to_string();
+        }
+    }
+    tipo(accion, es_raiz, marca)
 }
 
 /// Si un tipo es un aviso.
@@ -219,9 +262,16 @@ pub fn pagina(
             .replace('_', "\\_");
         donde.push(
             "(l.target = :carpeta OR l.target LIKE :carpeta_dentro ESCAPE '\\' \
-              OR l.target LIKE :carpeta_marca ESCAPE '\\')"
+              OR l.target LIKE :carpeta_marca ESCAPE '\\' \
+              OR (l.action = 'mover' AND (l.target LIKE :carpeta_destino ESCAPE '\\' \
+                  OR l.target LIKE :carpeta_destino_dentro ESCAPE '\\')))"
                 .into(),
         );
+        valores.push((":carpeta_destino", Value::Text(format!("%{FLECHA}{esc}"))));
+        valores.push((
+            ":carpeta_destino_dentro",
+            Value::Text(format!("%{FLECHA}{esc}/%")),
+        ));
         valores.push((":carpeta", Value::Text(carpeta.to_string())));
         valores.push((":carpeta_dentro", Value::Text(format!("{esc}/%"))));
         valores.push((":carpeta_marca", Value::Text(format!("{esc} (%"))));
@@ -281,7 +331,7 @@ pub fn pagina(
             let file_id: Option<Vec<u8>> = f.get(5)?;
             let (elemento, marca) = separar(&accion, target.as_deref().unwrap_or(""));
             let es_raiz = file_id.as_deref() == Some(&raiz[..]);
-            let tipo = tipo(&accion, es_raiz, marca.as_deref());
+            let tipo = tipo_de(&accion, es_raiz, &elemento, marca.as_deref());
             let equipo: Option<Vec<u8>> = f.get(7)?;
             entradas.push(Entrada {
                 log_id: f.get(0)?,
@@ -340,6 +390,10 @@ mod tests {
             ("copia (version final)".into(), None)
         );
         assert_eq!(separar("crear", "a (v2)"), ("a (v2)".into(), None));
+        assert_eq!(
+            separar("mover", "a/nota.txt → b/nota.txt"),
+            ("b/nota.txt".into(), Some("a/nota.txt".into()))
+        );
     }
 
     #[test]
@@ -360,6 +414,15 @@ mod tests {
         assert_eq!(tipo("restaurar", false, None), "incluida");
         assert_eq!(tipo("retirar", false, None), "ignorada");
         assert_eq!(tipo("miembro", false, None), "miembro");
+        assert_eq!(
+            tipo_de("mover", false, "a/apunte.txt", Some("a/nota.txt")),
+            "renombrado"
+        );
+        assert_eq!(
+            tipo_de("mover", false, "nota.txt", Some("a/nota.txt")),
+            "movido"
+        );
+        assert_eq!(tipo_de("mover", false, "b/x", Some("a/x")), "movido");
         for t in TIPOS {
             assert!(condicion(t).is_some(), "{t}");
         }

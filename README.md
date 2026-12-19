@@ -9,7 +9,7 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 31 %** · `█████████░░░░░░░░░░░░░░░░░░░░░` · 74 de 239 puntos · 39 de 126 historias · actualizado el 2026-12-17
+**Avance global: 31 %** · `█████████░░░░░░░░░░░░░░░░░░░░░` · 74 de 239 puntos · 39 de 126 historias · actualizado el 2026-12-18
 
 ```mermaid
 flowchart LR
@@ -35,7 +35,7 @@ flowchart LR
         S1H["✅ H · Cambios hechos fuera de la app"]:::hecho
         S1H2["✅ H2 · Refactorización visual de la app"]:::hecho
         S1I["✅ I · Registro de actividad"]:::hecho
-        S1J["⏳ J · Renombrar y mover"]:::pend
+        S1J["🔄 J · Renombrar y mover"]:::curso
         S1K["⏳ K · Papelera"]:::pend
         S1L["⏳ L · Coherencia y cierres inesperados"]:::pend
         S1M["⏳ M · Añadir archivos y fotos"]:::pend
@@ -80,7 +80,7 @@ flowchart LR
 | **H** · Cambios hechos fuera de la app | ✅ hecho |  | — |
 | **H2** · Refactorización visual de la app | ✅ hecho |  | — |
 | **I** · Registro de actividad | ✅ hecho |  | — |
-| **J** · Renombrar y mover | ⏳ pendiente |  | Nada |
+| **J** · Renombrar y mover | 🔄 en curso |  | Nada |
 | **K** · Papelera | ⏳ pendiente |  | Nada |
 | **L** · Coherencia y cierres inesperados | ⏳ pendiente |  | Tiempo de máquina: la prueba de apagado y la de coherencia son largas |
 | **M** · Añadir archivos y fotos | ⏳ pendiente |  | Fotos de prueba |

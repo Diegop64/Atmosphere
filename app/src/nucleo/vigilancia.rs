@@ -207,10 +207,7 @@ impl Estado {
 
 /// Cómo está una ruta en el disco, como la ve el recorrido (sin seguir enlaces).
 pub fn en_disco(raiz: &Path, rel: &str) -> Option<EnDisco> {
-    let mut p = raiz.to_path_buf();
-    for c in rel.split('/') {
-        p.push(c);
-    }
+    let p = atmosphere_core::nombres::ruta_en_disco(raiz, rel);
     let m = std::fs::symlink_metadata(&p).ok()?;
     if m.file_type().is_symlink() {
         return None;
@@ -253,6 +250,20 @@ fn leer_nuevo(raiz: &Path, reglas: &[Regla], ruta: &str, d: &EnDisco) -> Vec<Ele
     if atmosphere_core::nombres::excluido_fijo(nombre) {
         return Vec::new();
     }
+    // La entrada más alta que falta puede ser una carpeta de más arriba de lo que se vio:
+    // se mira tal como está, con su identificador, para reconocerla si se movió (HU-1.22).
+    let mirado;
+    let d = if d.fs_id.is_none() {
+        match en_disco(raiz, ruta) {
+            Some(x) => {
+                mirado = x;
+                &mirado
+            }
+            None => d,
+        }
+    } else {
+        d
+    };
     let excluida = reglas::politica(reglas, ruta, d.carpeta).0 == Politica::Excluir;
     let mut v = vec![ElementoDisco {
         ruta: ruta.to_string(),
@@ -340,10 +351,7 @@ fn desde_el_diario(raiz: &Path, interna: &Path) -> (InfoArranque, Vec<String>) {
     let en_lista: HashSet<&str> = conocidos.iter().map(|c| c.1.as_str()).collect();
     let mut rutas: Vec<String> = m.rutas.iter().cloned().collect();
     for c in &m.carpetas {
-        let mut dir = raiz.to_path_buf();
-        for parte in c.split('/').filter(|x| !x.is_empty()) {
-            dir.push(parte);
-        }
+        let dir = atmosphere_core::nombres::ruta_en_disco(raiz, c);
         let Ok(leer) = std::fs::read_dir(&dir) else {
             continue;
         };

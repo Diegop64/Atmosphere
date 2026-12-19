@@ -1349,6 +1349,50 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-84 — Renombrar y mover: nombres que no valen, choques y «Deshacer» · Decidido (set J de la fase 1, 2026-12-18)
+
+**Problema.** HU-1.22 pide que renombrar o mover fuera de la app conserve el historial. HU-1.23 pide hacerlo desde la app. HU-1.24 pide avisar de los nombres que otro equipo no podría usar y proponer uno. Había que decidir:
+
+- qué se propone en lugar de un carácter que Windows no admite;
+- si el límite de 255 por nombre se comprueba también en el Mac;
+- si «Deshacer» entra ya;
+- qué hacer con dos nombres que, con la clave nueva de P-14, pasan a ser el mismo (`Straße` y `STRASSE`, o `Café` escrito de dos formas).
+
+**Opciones y elegido.** El usuario eligió (2026-12-18):
+
+1. **Los caracteres prohibidos pasan a «_».** `acta: final.txt` → `acta_ final.txt`. A un nombre reservado se le añade «_» antes de la extensión (`CON.txt` → `CON_.txt`). El punto o espacio final se quita. La otra opción era el guion del set D.
+2. **El límite de 255 se comprueba también en el Mac en este set.** Mientras tanto, el nombre tiene que caber en los dos: como mucho 255 bytes en UTF-8 (APFS, ext4) y 255 unidades UTF-16 (NTFS). La prueba `limite_de_nombres` lo comprueba en el disco de cada equipo.
+3. **«Deshacer» entra en este set.** `Ctrl+Z` y la notificación «Renombrado · Deshacer» deshacen la última acción de organizar de la sesión (renombrar, mover o crear una carpeta) con un cambio nuevo. Lo demás de HU-1.47 (papelera, protección) llega con esas historias.
+4. **Un choque se marca y no se toca.** Si dos nombres de una carpeta tienen la misma clave, el que llegó antes sigue igual. El otro queda «Nombre no válido en otros equipos», solo local, con una propuesta como `STRASSE (2).txt`. Al renombrarlo (o al irse el primero), deja de chocar.
+
+Además, decidido al hacerlo:
+
+- **La clave de P-14 de verdad.** `nombres::clave` es NFC, plegado completo de Unicode 15.1 y NFC. La tabla de plegado (`core/src/plegado.rs`, 1 530 filas, estados C y F) la genera `scripts/generar_plegado.py` a partir de `CaseFolding-15.1.0.txt`. La normalización es `unicode-normalization` **0.1.23**, fijada con `=`, porque la 0.1.24 ya es Unicode 16.
+- **Migración 7 de `space.sqlite`.** Rehace la clave de todas las entradas y añade `entries.name_problem`: el motivo (`caracter`, `invisibles`, `final`, `reservado`, `corto`, `largo`, `vacio` o `choque`). Con motivo, `shareable = 0`. El índice de nombres únicos (INV-11) pasa a cubrir solo lo compartible. La migración usa dos funciones de SQLite que registra la app (`atm_clave`, `atm_problema_nombre`), así que el SQL y Rust calculan lo mismo.
+- **Qué es un movimiento.** Algo que aparece con el `fs_id` de una entrada de la lista que ya no está donde estaba (en Windows, el número de archivo de NTFS; en macOS y Linux, el inodo) es esa entrada movida o renombrada. Da igual que la desaparición llegue en el mismo grupo o antes. Si el sitio de antes sigue existiendo, no es un movimiento (un enlace duro, o un número reutilizado). Una carpeta movida es **un** cambio: lo de dentro va con ella. Lo movido se vuelve a mirar en su sitio nuevo, por si además cambió. Cambiar solo mayúsculas también es renombrar.
+- **Lo que desaparece no pierde sus datos.** «No está en el disco» ya no borra el tamaño y la fecha guardados: si vuelve igual (dentro de una carpeta movida, por ejemplo) se reconoce sin leerlo.
+- **En el registro.** Una entrada `mover` con «antes → después». La actividad la muestra como «renombrado» (misma carpeta) o «movido»; el historial, como «Renombrado de "a" a "b"» o «Movido de "x" a "y"».
+- **Desde la app**, primero el disco y después la lista:
+  - en Windows, el origen y la carpeta de destino se abren por manejador, sin seguir puntos de reanálisis, y el renombrado usa `RootDirectory` (SEC-07);
+  - en macOS y Linux, cada carpeta se abre con `openat` y `O_NOFOLLOW`, y el renombrado nunca sustituye (`renameatx_np` con `RENAME_EXCL`, `renameat2` con `RENAME_NOREPLACE`);
+  - lo que avisa después la vigilancia ya cuadra con la lista y no se repite;
+  - mover varios es todo o nada.
+- **Antes de tocar el disco** se comprueba que el nombre valga, que no haya otro con la misma clave en la carpeta y que ninguna ruta pase de 200 caracteres UTF-16, contando lo más largo de lo que lleva una carpeta (DUD-41).
+- **Nombres raros en Windows.** Todo acceso a un archivo de la carpeta compartida usa el prefijo `\\?\` (`nombres::ruta_en_disco`). Sin él, Windows quitaría el punto final de `informe.` y no abriría `CON.txt`.
+
+**Lo que cuesta.**
+
+- Una consulta por índice (`disk_state_fs`) por cada elemento nuevo, para ver si es algo movido.
+- Mover una carpeta de 1 000 archivos: 0,7 s en el reconciliador (contenedor). En la batería, 3,1 s desde el renombrado hasta verla en su sitio, con la ventana de estabilidad de 2 s.
+- En Linux el inodo se reutiliza enseguida: un archivo nuevo podría tomarse por uno que desapareció antes con el mismo número. En NTFS y APFS no pasa en la práctica.
+
+**Revisar si**:
+
+- el Mac mide otro límite de nombre que 255 bytes;
+- hace falta reconocer «mover encima de otro» (hoy es una versión nueva del que estaba ahí, como un guardado de Word).
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1436,3 +1480,4 @@ Además, decidido al hacerlo:
 | D-81 | Cambios hechos fuera de la app: «Ahorrar espacio», archivos grandes y el diario USN | Decidido (usuario, set H de la fase 1) | 12 |
 | D-82 | Set H2: refactorización visual de la app | Decidido (usuario, 2026-12-16) | 12 |
 | D-83 | Registro de actividad: puntos de control, comprobación y poco espacio | Decidido (usuario, 2026-12-17) | 12 |
+| D-84 | Renombrar y mover: nombres que no valen, choques y «Deshacer» | Decidido (usuario, set J de la fase 1) | 12 |

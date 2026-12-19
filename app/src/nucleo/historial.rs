@@ -205,7 +205,30 @@ fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> Option<String> 
         "retirar" => "Dejó de tener historial por una regla de la carpeta".into(),
         "restaurar" if detalle.contains(" → v") => return None,
         "restaurar" => "Volvió a la lista al quitar una regla".into(),
-        "mover" => format!("Movido o renombrado: «{detalle}»"),
+        // «antes → después» (HU-1.22): en la misma carpeta, un renombrado.
+        "mover" => match detalle.split_once(atmosphere_core::actividad::FLECHA) {
+            Some((antes, despues)) => {
+                let carpeta = |r: &str| r.rsplit_once('/').map_or("", |(c, _)| c).to_string();
+                let nombre = |r: &str| r.rsplit('/').next().unwrap_or(r).to_string();
+                if carpeta(antes) == carpeta(despues) {
+                    format!("Renombrado de «{}» a «{}»", nombre(antes), nombre(despues))
+                } else {
+                    let donde = |c: String| {
+                        if c.is_empty() {
+                            "la carpeta compartida".to_string()
+                        } else {
+                            format!("«{c}»")
+                        }
+                    };
+                    format!(
+                        "Movido de {} a {}",
+                        donde(carpeta(antes)),
+                        donde(carpeta(despues))
+                    )
+                }
+            }
+            None => format!("Movido o renombrado: «{detalle}»"),
+        },
         "borrar" => "Enviado a la papelera".into(),
         otro => otro.into(),
     })
@@ -726,6 +749,23 @@ mod tests {
             Some("Enviado a la papelera")
         );
         assert_eq!(evento("restaurar", Some("a.md (v3 → v6)"), 10), None);
+        assert_eq!(
+            evento("mover", Some("docs/borrador.md → docs/informe.md"), 10).as_deref(),
+            Some("Renombrado de «borrador.md» a «informe.md»")
+        );
+        assert_eq!(
+            evento(
+                "mover",
+                Some("docs/informe.md → archivo/2026/informe.md"),
+                10
+            )
+            .as_deref(),
+            Some("Movido de «docs» a «archivo/2026»")
+        );
+        assert_eq!(
+            evento("mover", Some("informe.md → docs/informe.md"), 10).as_deref(),
+            Some("Movido de la carpeta compartida a «docs»")
+        );
         assert_eq!(
             evento("purgar", Some("datos/grande.csv (v1, sobrescrita)"), 10).as_deref(),
             Some(

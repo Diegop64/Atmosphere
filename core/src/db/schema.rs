@@ -38,6 +38,12 @@ pub(super) const SPACE: &[Migration] = &[
         version: 6,
         sql: include_str!("../../../docs/esquema/migraciones/space-6.sql"),
     },
+    // Esquema v2.0 (set J de la fase 1): clave de nombre de P-14 y nombres que no valen en
+    // todos los sistemas (D-84, HU-1.24).
+    Migration {
+        version: 7,
+        sql: include_str!("../../../docs/esquema/migraciones/space-7.sql"),
+    },
 ];
 
 pub(super) const DEVICE: &[Migration] = &[

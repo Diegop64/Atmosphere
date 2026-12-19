@@ -50,6 +50,45 @@ pub enum ErrorEspacio {
     Almacen(#[from] crate::almacen::ErrorAlmacen),
 }
 
+/// Por qué no se puede crear, renombrar o mover algo ahí ([`Lector::comprobar_destino`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoSePuede {
+    /// El nombre no vale en todos los sistemas (A-12): por qué y qué se propone.
+    Nombre {
+        /// En palabras.
+        motivo: String,
+        /// Un nombre que sí vale.
+        propuesta: String,
+    },
+    /// Ya hay un elemento con ese nombre (sin distinguir mayúsculas): el suyo.
+    Existe(String),
+    /// La ruta quedaría más larga que el límite (DUD-41): cuánto.
+    RutaLarga(usize),
+    /// Una carpeta dentro de sí misma.
+    DentroDeSiMisma,
+    /// La carpeta de destino ya no está.
+    NoEsta,
+}
+
+impl std::fmt::Display for NoSePuede {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nombre { motivo, propuesta } => write!(
+                f,
+                "Este nombre no vale en todos tus equipos: {motivo}. Propuesta: «{propuesta}»."
+            ),
+            Self::Existe(n) => write!(f, "Ya hay un elemento llamado «{n}» aquí."),
+            Self::RutaLarga(n) => write!(
+                f,
+                "La ruta quedaría demasiado larga ({n} caracteres; como mucho {}). Usa un nombre más corto o una carpeta menos profunda.",
+                crate::nombres::MAX_UTF16_RUTA
+            ),
+            Self::DentroDeSiMisma => write!(f, "Una carpeta no se puede mover dentro de sí misma."),
+            Self::NoEsta => write!(f, "La carpeta de destino ya no existe."),
+        }
+    }
+}
+
 /// Milisegundos desde 1970.
 pub fn ahora_ms() -> i64 {
     SystemTime::now()
@@ -273,6 +312,8 @@ pub struct Elemento {
     pub versiones: u64,
     /// Ignorado por una regla (`D-54`).
     pub excluida: bool,
+    /// Por qué el nombre no vale en otros equipos (`entries.name_problem`, HU-1.24).
+    pub nombre_problema: Option<String>,
 }
 
 /// Lo que ocupa una carpeta compartida (`D-70`), de lo que ya sabe el índice.
@@ -637,7 +678,7 @@ impl Lector {
             "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status, v.category,
                     (SELECT count(*) FROM versions w
                       WHERE w.file_id = e.file_id AND w.storage <> 'none'),
-                    e.excluded
+                    e.excluded, e.name_problem
                FROM entries e
                LEFT JOIN versions v ON v.version_id = e.current_version_id
                LEFT JOIN disk_state d ON d.file_id = e.file_id
@@ -666,6 +707,7 @@ impl Lector {
                         categoria: r.get(6)?,
                         versiones: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
                         excluida: r.get(8)?,
+                        nombre_problema: r.get(9)?,
                     })
                 },
             )?
@@ -717,6 +759,153 @@ impl Lector {
             )
             .optional()?
             .unwrap_or(false))
+    }
+
+    /// Si se puede poner `nombre` en la carpeta `padre` (crear una carpeta, o renombrar o
+    /// mover `elemento` ahí): un nombre que valga en todos los sistemas, que no esté ya en esa
+    /// carpeta (sin distinguir mayúsculas, P-14) y que no deje una ruta de más de 200
+    /// caracteres, contando lo que la carpeta movida tenga dentro (DUD-41). Una carpeta no
+    /// puede ir dentro de sí misma (HU-1.23, HU-1.24, A-12).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite. El «no se puede» va en el `Ok`.
+    pub fn comprobar_destino(
+        &self,
+        elemento: Option<&[u8; 16]>,
+        padre: &[u8; 16],
+        nombre: &str,
+    ) -> Result<Result<(), NoSePuede>, ErrorEspacio> {
+        if let Some(p) = crate::nombres::problema(nombre) {
+            return Ok(Err(NoSePuede::Nombre {
+                motivo: p.motivo.en_palabras(nombre),
+                propuesta: p.propuesta,
+            }));
+        }
+        let Some(camino) = self.camino(padre)? else {
+            return Ok(Err(NoSePuede::NoEsta));
+        };
+        if !self.es_carpeta(padre)? {
+            return Ok(Err(NoSePuede::NoEsta));
+        }
+        if let Some(e) = elemento {
+            if camino.iter().any(|(id, _)| id == e) {
+                return Ok(Err(NoSePuede::DentroDeSiMisma));
+            }
+            if camino.len() == 1 && *e == camino[0].0 {
+                return Ok(Err(NoSePuede::DentroDeSiMisma));
+            }
+        }
+        let clave = crate::nombres::clave(nombre);
+        let yo = elemento.copied().unwrap_or([0u8; 16]);
+        let otro: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT name FROM entries
+                  WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND file_id <> ?3
+                  LIMIT 1",
+                params![&padre[..], clave, &yo[..]],
+                |f| f.get(0),
+            )
+            .optional()?;
+        if let Some(n) = otro {
+            return Ok(Err(NoSePuede::Existe(n)));
+        }
+        // La ruta más larga que quedaría: la carpeta, el nombre y, si es una carpeta, lo más
+        // largo de dentro.
+        let base: usize = camino[1..]
+            .iter()
+            .map(|(_, n)| crate::nombres::largo_de_ruta(n) + 1)
+            .sum::<usize>()
+            + crate::nombres::largo_de_ruta(nombre);
+        let dentro = match elemento {
+            Some(e) => self.lo_mas_largo_de_dentro(e)?,
+            None => 0,
+        };
+        let largo = base + dentro;
+        if largo > crate::nombres::MAX_UTF16_RUTA {
+            return Ok(Err(NoSePuede::RutaLarga(largo)));
+        }
+        Ok(Ok(()))
+    }
+
+    /// Si el nombre de una entrada no vale en otros equipos (HU-1.24, EA-07, V-02-E18): por
+    /// qué, en palabras, y el nombre que se propone, que vale y no choca con nada de su
+    /// carpeta. `None` si vale.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn problema_de_nombre(
+        &self,
+        file_id: &[u8; 16],
+    ) -> Result<Option<(String, String)>, ErrorEspacio> {
+        let fila: Option<(String, Option<String>, Option<Vec<u8>>)> = self
+            .conn
+            .query_row(
+                "SELECT name, name_problem, parent_id FROM entries
+                  WHERE file_id = ?1 AND deleted = 0",
+                params![&file_id[..]],
+                |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+            )
+            .optional()?;
+        let Some((nombre, Some(codigo), Some(padre))) = fila else {
+            return Ok(None);
+        };
+        let mut st = self.conn.prepare_cached(
+            "SELECT name_key FROM entries WHERE parent_id = ?1 AND deleted = 0 AND file_id <> ?2",
+        )?;
+        let ocupadas: std::collections::HashSet<String> = st
+            .query_map(params![padre, &file_id[..]], |f| f.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let (motivo, base) = if codigo == crate::nombres::CHOQUE {
+            let otro = self
+                .conn
+                .query_row(
+                    "SELECT name FROM entries
+                      WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND shareable = 1",
+                    params![padre, crate::nombres::clave(&nombre)],
+                    |f| f.get::<_, String>(0),
+                )
+                .optional()?
+                .unwrap_or_default();
+            (
+                format!(
+                    "en Windows y macOS es el mismo nombre que «{otro}», que está en la misma carpeta"
+                ),
+                nombre.clone(),
+            )
+        } else {
+            match crate::nombres::problema(&nombre) {
+                Some(p) => (p.motivo.en_palabras(&nombre), p.propuesta),
+                None => return Ok(None),
+            }
+        };
+        let propuesta = crate::nombres::libre(&base, |k| ocupadas.contains(k));
+        Ok(Some((motivo, propuesta)))
+    }
+
+    /// Lo más largo (en unidades UTF-16, con las «/») que hay dentro de una carpeta: 0 si es
+    /// un archivo o está vacía.
+    fn lo_mas_largo_de_dentro(&self, carpeta: &[u8; 16]) -> Result<usize, ErrorEspacio> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT file_id, name FROM entries WHERE parent_id = ?1 AND deleted = 0",
+        )?;
+        let mut mas = 0usize;
+        let mut pendientes = vec![(*carpeta, 0usize)];
+        while let Some((id, largo)) = pendientes.pop() {
+            let hijos = st
+                .query_map(params![&id[..]], |f| {
+                    Ok((f.get::<_, Vec<u8>>(0)?, f.get::<_, String>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (h, n) in hijos {
+                let l = largo + 1 + crate::nombres::largo_de_ruta(&n);
+                mas = mas.max(l);
+                pendientes.push((id16(h)?, l));
+            }
+        }
+        Ok(mas)
     }
 
     /// Todas las entradas activas (sin la raíz) con su ruta relativa (`/`), si son carpeta

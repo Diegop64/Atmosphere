@@ -138,11 +138,7 @@ impl Datos {
 
 /// La ruta absoluta de `rel` (con `/`) dentro de `raiz`.
 pub fn ruta_en(raiz: &Path, rel: &str) -> PathBuf {
-    let mut p = raiz.to_path_buf();
-    for c in rel.split('/') {
-        p.push(c);
-    }
-    p
+    crate::nombres::ruta_en_disco(raiz, rel)
 }
 
 static TEMPORALES: AtomicU64 = AtomicU64::new(0);

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.1 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en el set I, `D-83`) |
+| **Estado** | v1.2 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, y J, `D-84`) |
 | **Dónde vive** | `app/ui/estilo.css` (las fichas, al principio); esta guía explica cómo se usan |
 | **Lo comprueba** | `app/tests/fase1_set_h2.rs` (fichas, modo oscuro, contraste, foco, sin estilos en línea) |
 | **Se apoya en** | [INTERFAZ.md](INTERFAZ.md) (qué hay en cada pantalla y sus textos) · ARQ 9.8 (política de contenido de la ventana) |
@@ -145,7 +145,10 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | Tabla de registro | `act-tabla`, `act-fila` (`.aviso`, `.con-carpeta`) | Listas por fecha que se filtran y se seleccionan (Actividad); las filas de aviso llevan `aviso-fondo` y «(!)» |
 | Barra de filtros | `act-filtros`; etiquetas `act-etiquetas`, `act-etiqueta` con ✕ | Filtros de una lista larga, con los activos como etiquetas que se quitan |
 | Resultado de una comprobación | `act-resultado` (`.bien`, `.peligro`) | Lo que dice una acción que comprueba algo, encima de la lista |
-| Aviso en el panel | `panel-aviso` | Qué pasó y qué se puede hacer, en el detalle de una entrada de aviso |
+| Aviso en el panel | `panel-aviso` (`aviso-titulo`) | Qué pasó y qué se puede hacer, en el detalle de una entrada de aviso o de un elemento que necesita atención (V-02-E18: «Nombre no válido en otros equipos» con «Renombrar a "x"») |
+| Nombre en la fila | `campo-nombre`, `error-nombre` | Renombrar en la lista (`F2`): el campo ocupa el nombre y el error, con su propuesta, sale debajo (A-12) |
+| Notificación | `notificacion` | Lo que acaba de pasar, abajo a la derecha, con «Deshacer» si se puede (V-15-E05). Se va sola a los 8 s |
+| Arrastrar | `cortada`, `destino` | Lo cortado (`Ctrl+X`) se ve apagado; el sitio donde se suelta, con borde de puntos del acento |
 | Tabla sencilla | `tabla-simple`, `ts-fila` | Datos de solo lectura (discos, espacio por carpeta, registro) |
 | Clave-valor | `linea` (`linea()`) | Detalles en el panel y en los ajustes |
 | Etiqueta | `etiqueta` | Marcas cortas («Actual») |
@@ -173,3 +176,4 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 |---|---|---|
 | 1.0 | 2026-12-16 | Set H2 de la fase 1: propuesta B · Técnico con la colocación revisada (`D-82`). |
 | 1.1 | 2026-12-17 | Set I: tabla de registro, barra de filtros con etiquetas, resultado de una comprobación y aviso en el panel (Actividad, `D-83`). |
+| 1.2 | 2026-12-18 | Set J: nombre en la fila, notificación con «Deshacer», arrastrar y el aviso de nombre no válido en el panel (`D-84`). |

@@ -31,7 +31,7 @@ fn una_space_v5_migra_a_la_v6() {
     )
     .unwrap();
     assert_eq!(schema_version(&conn).unwrap(), 5);
-    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 6);
+    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 7);
     let fila: (i64, i64, i64, Option<i64>, Option<i64>) = conn
         .query_row(
             "SELECT autosave, autosave_window_s, large_notices, usn_journal_id, usn_next FROM space",

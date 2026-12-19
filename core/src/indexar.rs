@@ -199,12 +199,9 @@ pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendie
                     actual = *p;
                 }
                 None => {
-                    let mut r = raiz.to_path_buf();
-                    for p in partes.iter().rev() {
-                        r.push(p);
-                    }
                     let rel: Vec<&str> = partes.iter().rev().copied().collect();
-                    return Some((r, rel.join("/")));
+                    let rel = rel.join("/");
+                    return Some((crate::nombres::ruta_en_disco(raiz, &rel), rel));
                 }
             }
         }

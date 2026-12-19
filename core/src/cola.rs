@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::almacen::{self, Almacen, ErrorAlmacen};
 use crate::cbor::{Mapa, Valor};
@@ -85,8 +85,9 @@ pub struct ResumenAlta {
     pub carpetas: u64,
     /// Suma de tamaños.
     pub bytes: u64,
-    /// Nombres que chocaban con otro de la misma carpeta sin distinguir mayúsculas: quedan
-    /// como «no compartibles» (`shareable = 0`) hasta el set J.
+    /// Nombres que no valen en todos los sistemas o que chocan con otro de la misma carpeta
+    /// (misma clave de P-14): quedan marcados y solo locales (`shareable = 0`,
+    /// `name_problem`) hasta que se renombren (HU-1.24, `D-84`).
     pub nombres_repetidos: u64,
     /// Revisión que creó (1).
     pub seq: i64,
@@ -124,6 +125,11 @@ enum Peticion {
     Cifras {
         cifras: Vec<(i64, u64, u64)>,
         respuesta: Sender<Result<(), String>>,
+    },
+    QuitarCarpeta {
+        file_id: [u8; 16],
+        ruta: String,
+        respuesta: Sender<Result<i64, String>>,
     },
     Restaurar {
         file_id: [u8; 16],
@@ -165,6 +171,8 @@ pub struct ResumenDisco {
     pub nuevos: u64,
     /// Archivos que ya no están en el disco.
     pub ausentes: u64,
+    /// Archivos y carpetas renombrados o movidos dentro de la carpeta compartida (HU-1.22).
+    pub movidos: u64,
     /// Versiones anteriores que se perdieron al escribir encima de su enlace duro.
     pub no_conservadas: u64,
     /// Versiones de documentos que dejaron de conservarse por pasar del límite (`D-59`).
@@ -254,6 +262,16 @@ impl Cola {
                         Peticion::Sincronia { normal } => escritor.sincronia_normal = normal,
                         Peticion::Cifras { cifras, respuesta } => {
                             let r = escritor.anotar_cifras(&cifras).map_err(|e| e.to_string());
+                            let _ = respuesta.send(r);
+                        }
+                        Peticion::QuitarCarpeta {
+                            file_id,
+                            ruta,
+                            respuesta,
+                        } => {
+                            let r = escritor
+                                .quitar_carpeta_nueva(&file_id, &ruta)
+                                .map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
                         Peticion::Restaurar {
@@ -384,6 +402,28 @@ impl Cola {
             .as_ref()
             .ok_or("la cola está cerrada")?
             .send(Peticion::Disco { cambios, respuesta })
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Deshacer una carpeta nueva (HU-1.23, `D-84`): ya se quitó del disco, vacía; aquí se
+    /// envía a la papelera de la lista (`deleted = 1`), con su revisión y una entrada
+    /// «borrar» en el registro. Devuelve la revisión.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, la carpeta no está vacía en la lista, o los de SQLite.
+    pub fn quitar_carpeta_nueva(&self, file_id: [u8; 16], ruta: &str) -> Result<i64, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::QuitarCarpeta {
+                file_id,
+                ruta: ruta.to_string(),
+                respuesta,
+            })
             .map_err(|_| "el escritor del espacio no responde".to_string())?;
         rx.recv()
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
@@ -537,6 +577,167 @@ impl Drop for Cola {
 
 /// Archivo, tamaño, fecha, identificador y estado, para `disk_state`.
 type EstadoDisco = ([u8; 16], i64, i64, Option<u64>, &'static str);
+
+/// La carpeta de la lista en `ruta` (relativa, con `/`; `""` es la raíz), buscando cada
+/// nombre primero tal cual y si no por su clave (P-14).
+pub(crate) fn carpeta_de_ruta(
+    t: &Connection,
+    raiz: [u8; 16],
+    ruta: &str,
+) -> rusqlite::Result<Option<[u8; 16]>> {
+    let mut actual = raiz;
+    for c in ruta.split('/').filter(|c| !c.is_empty()) {
+        let id: Option<Vec<u8>> = t
+            .query_row(
+                "SELECT file_id FROM entries
+                  WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND kind = 'carpeta'
+                  ORDER BY name = ?3 DESC, shareable DESC LIMIT 1",
+                params![&actual[..], nombres::clave(c), c],
+                |f| f.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => actual = id16(id)?,
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(actual))
+}
+
+/// El motivo por el que `nombre` no vale en la carpeta `padre` (sin contar a `yo`): el del
+/// nombre, o un choque con otro compartible de la misma clave (`D-84`).
+pub(crate) fn problema_en(
+    t: &Connection,
+    padre: &[u8; 16],
+    nombre: &str,
+    yo: &[u8; 16],
+) -> rusqlite::Result<Option<&'static str>> {
+    if let Some(p) = nombres::codigo_de_problema(nombre) {
+        return Ok(Some(p));
+    }
+    let otro: bool = t.query_row(
+        "SELECT EXISTS (SELECT 1 FROM entries
+                         WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0
+                           AND shareable = 1 AND file_id <> ?3)",
+        params![&padre[..], nombres::clave(nombre), &yo[..]],
+        |f| f.get(0),
+    )?;
+    Ok(otro.then_some(nombres::CHOQUE))
+}
+
+/// Si en `padre` quedan entradas marcadas como choque con la clave `clave` y ya no hay
+/// ninguna compartible con ella (se fue la que lo era), la más antigua deja de chocar.
+pub(crate) fn revisar_choques(
+    t: &Connection,
+    padre: &[u8; 16],
+    clave: &str,
+) -> rusqlite::Result<()> {
+    let hay: bool = t.query_row(
+        "SELECT EXISTS (SELECT 1 FROM entries
+                         WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND shareable = 1)",
+        params![&padre[..], clave],
+        |f| f.get(0),
+    )?;
+    if hay {
+        return Ok(());
+    }
+    let primera: Option<(Vec<u8>, String)> = t
+        .query_row(
+            "SELECT file_id, name FROM entries
+              WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND name_problem = 'choque'
+              ORDER BY file_id LIMIT 1",
+            params![&padre[..], clave],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )
+        .optional()?;
+    if let Some((id, nombre)) = primera {
+        let p = nombres::codigo_de_problema(&nombre);
+        t.execute(
+            "UPDATE entries SET name_problem = ?2, shareable = ?2 IS NULL WHERE file_id = ?1",
+            params![id, p],
+        )?;
+    }
+    Ok(())
+}
+
+/// Cambia de carpeta o de nombre una entrada (HU-1.22, HU-1.23) en la revisión `seq`: la
+/// lista, su historia (`entry_revs`) y la marca de cambios de las dos carpetas. `hacia` es la
+/// ruta nueva, relativa. `false` si la carpeta de destino no está en la lista o si ya estaba
+/// ahí con ese nombre.
+pub(crate) fn mover_en(
+    t: &Connection,
+    raiz: [u8; 16],
+    file_id: &[u8; 16],
+    hacia: &str,
+    seq: i64,
+) -> rusqlite::Result<bool> {
+    let (ruta_padre, nombre) = hacia.rsplit_once('/').unwrap_or(("", hacia));
+    let Some(padre) = carpeta_de_ruta(t, raiz, ruta_padre)? else {
+        return Ok(false);
+    };
+    let (padre_antes, nombre_antes, clave_antes, version): (Vec<u8>, String, String, Option<i64>) =
+        t.query_row(
+            "SELECT parent_id, name, name_key, current_version_id FROM entries WHERE file_id = ?1",
+            params![&file_id[..]],
+            |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)),
+        )?;
+    let padre_antes = id16(padre_antes)?;
+    if padre_antes == padre && nombre_antes == nombre {
+        return Ok(false);
+    }
+    // Una carpeta no puede ir dentro de sí misma.
+    let mut a = padre;
+    for _ in 0..4096 {
+        if a == *file_id {
+            return Ok(false);
+        }
+        if a == raiz {
+            break;
+        }
+        match t
+            .query_row(
+                "SELECT parent_id FROM entries WHERE file_id = ?1",
+                params![&a[..]],
+                |f| f.get::<_, Option<Vec<u8>>>(0),
+            )
+            .optional()?
+            .flatten()
+        {
+            Some(p) => a = id16(p)?,
+            None => break,
+        }
+    }
+    let problema = problema_en(t, &padre, nombre, file_id)?;
+    t.execute(
+        "UPDATE entries SET parent_id = ?2, name = ?3, name_key = ?4, name_problem = ?5,
+                            shareable = ?5 IS NULL, changed_seq = ?6
+          WHERE file_id = ?1",
+        params![
+            &file_id[..],
+            &padre[..],
+            nombre,
+            nombres::clave(nombre),
+            problema,
+            seq
+        ],
+    )?;
+    t.execute(
+        "UPDATE entries SET children_seq = ?2 WHERE file_id IN (?1, ?3)",
+        params![&padre[..], seq, &padre_antes[..]],
+    )?;
+    t.execute(
+        "UPDATE entry_revs SET seq_to = ?2 WHERE file_id = ?1 AND seq_to IS NULL",
+        params![&file_id[..], seq],
+    )?;
+    t.execute(
+        "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+        params![&file_id[..], seq, &padre[..], nombre, version],
+    )?;
+    // Lo que chocaba con el nombre que se fue puede dejar de chocar.
+    revisar_choques(t, &padre_antes, &clave_antes)?;
+    Ok(true)
+}
 
 /// Id, padre, ruta relativa, si es carpeta y si está ignorada.
 type EntradaConRuta = ([u8; 16], [u8; 16], String, bool, bool);
@@ -1229,6 +1430,80 @@ impl Escritor {
         Ok(nuevos)
     }
 
+    fn quitar_carpeta_nueva(&mut self, file_id: &[u8; 16], ruta: &str) -> rusqlite::Result<i64> {
+        let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
+        let t = self.alm.conexion().transaction()?;
+        let hijos: i64 = t.query_row(
+            "SELECT count(*) FROM entries WHERE parent_id = ?1 AND deleted = 0",
+            params![&file_id[..]],
+            |f| f.get(0),
+        )?;
+        let padre: Vec<u8> = t.query_row(
+            "SELECT parent_id FROM entries WHERE file_id = ?1 AND kind = 'carpeta' AND deleted = 0",
+            params![&file_id[..]],
+            |f| f.get(0),
+        )?;
+        if hijos > 0 {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let seq: i64 = t.query_row("SELECT seq + 1 FROM space", [], |f| f.get(0))?;
+        let ahora = ahora_ms();
+        t.execute(
+            "UPDATE entries SET deleted = 1, changed_seq = ?2 WHERE file_id = ?1",
+            params![&file_id[..], seq],
+        )?;
+        t.execute(
+            "UPDATE entries SET children_seq = ?2 WHERE file_id = ?1",
+            params![padre, seq],
+        )?;
+        t.execute(
+            "UPDATE entry_revs SET seq_to = ?2 WHERE file_id = ?1 AND seq_to IS NULL",
+            params![&file_id[..], seq],
+        )?;
+        let nombre = ruta.rsplit('/').next().unwrap_or(ruta);
+        t.execute(
+            "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, deleted)
+             VALUES (?1, ?2, ?3, ?4, 1)",
+            params![&file_id[..], seq, padre, nombre],
+        )?;
+        t.execute(
+            "UPDATE disk_state SET status = 'ausente', checked_at = ?2 WHERE file_id = ?1",
+            params![&file_id[..], ahora],
+        )?;
+        registro::anotar(
+            &t,
+            &space_id,
+            &registro::Nueva {
+                fecha: ahora,
+                device_no,
+                equipo: &equipo,
+                accion: "borrar",
+                file_id: Some(file_id),
+                ruta: Some(ruta),
+                resultado: "aplicada",
+                seq: Some(seq),
+            },
+        )?;
+        let op_id = uuid7();
+        let hash = sha256(
+            &Mapa::nuevo()
+                .con(0, Valor::Texto("atmosphere-op-local-v1".into()))
+                .con(1, Valor::Texto("deshacer".into()))
+                .con(2, Valor::Bytes(space_id.to_vec()))
+                .con(3, Valor::Bytes(op_id.to_vec()))
+                .codificar(),
+        );
+        t.execute(
+            "INSERT INTO applied_ops (device_no, op_id, author_counter, proposal_hash,
+                                      result, seq, applied_at)
+             VALUES (?1, ?2, 0, ?3, 'aplicada', ?4, ?5)",
+            params![device_no, &op_id[..], &hash[..], seq, ahora],
+        )?;
+        t.execute("UPDATE space SET seq = ?1", params![seq])?;
+        t.commit()?;
+        Ok(seq)
+    }
+
     fn anotar_cifras(&mut self, cifras: &[(i64, u64, u64)]) -> rusqlite::Result<()> {
         let t = self.alm.conexion().transaction()?;
         {
@@ -1250,9 +1525,12 @@ impl Escritor {
     #[allow(clippy::too_many_lines)]
     fn aplicar_disco(&mut self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, ErrorAlmacen> {
         let mut r = ResumenDisco::default();
-        let comparte = cambios
-            .iter()
-            .any(|c| matches!(c, CambioDisco::Version { .. } | CambioDisco::Nuevos(_)));
+        let comparte = cambios.iter().any(|c| {
+            matches!(
+                c,
+                CambioDisco::Version { .. } | CambioDisco::Nuevos(_) | CambioDisco::Mover { .. }
+            )
+        });
         if cambios.is_empty() {
             return Ok(r);
         }
@@ -1358,6 +1636,7 @@ impl Escritor {
         let a_i64 = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
         let mut nuevas: Vec<Nueva> = Vec::new();
         let mut estados: Vec<EstadoDisco> = Vec::new();
+        let mut movidos: Vec<([u8; 16], String, String, Option<u64>)> = Vec::new();
         // Qué contenidos ya están guardados por bloques (un documento igual a un texto ya
         // guardado no necesita enlace).
         let mut por_bloques: std::collections::HashSet<[u8; 32]> = std::collections::HashSet::new();
@@ -1445,6 +1724,12 @@ impl Escritor {
                         sin_espacio,
                     });
                 }
+                CambioDisco::Mover {
+                    file_id,
+                    hacia,
+                    desde,
+                    fs_id,
+                } => movidos.push((file_id, desde, hacia, fs_id)),
                 CambioDisco::Version { .. } | CambioDisco::Nuevos(_) => {}
                 CambioDisco::Estado {
                     file_id,
@@ -1462,7 +1747,9 @@ impl Escritor {
                 }
             }
         }
-        let hay_revision = comparte && (!nuevas.is_empty() || !creados.is_empty());
+        let hay_revision =
+            comparte && (!nuevas.is_empty() || !creados.is_empty() || !movidos.is_empty());
+        let raiz = self.raiz;
         let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
         let op_id = uuid7();
         let ahora = ahora_ms();
@@ -1470,6 +1757,33 @@ impl Escritor {
         let inicio = std::time::Instant::now();
         l.confirmar_con(|t| {
             let fs = |x: Option<u64>| x.map(|f| f.to_be_bytes().to_vec());
+            // Primero lo que se movió o renombró (HU-1.22): es el mismo archivo, con su
+            // historial; una versión nueva del mismo grupo ya lo encuentra en su sitio.
+            for (file_id, desde, hacia, fs_id) in &movidos {
+                if mover_en(t, raiz, file_id, hacia, seq)? {
+                    t.execute(
+                        "UPDATE disk_state SET status = 'ok', fs_id = coalesce(?2, fs_id),
+                                checked_at = ?3
+                          WHERE file_id = ?1",
+                        params![&file_id[..], fs(*fs_id), ahora],
+                    )?;
+                    registro::anotar(
+                        t,
+                        &space_id,
+                        &registro::Nueva {
+                            fecha: ahora,
+                            device_no,
+                            equipo: &equipo,
+                            accion: "mover",
+                            file_id: Some(file_id),
+                            ruta: Some(&format!("{desde}{}{hacia}", crate::actividad::FLECHA)),
+                            resultado: "aplicada",
+                            seq: Some(seq),
+                        },
+                    )?;
+                    r.movidos += 1;
+                }
+            }
             for n in &nuevas {
                 let (no, padre, nombre): (i64, Vec<u8>, String) = t.query_row(
                     "SELECT (SELECT max(version_no) FROM versions WHERE file_id = ?1),
@@ -1619,6 +1933,9 @@ impl Escritor {
             let mut actual = t.prepare_cached(
                 "SELECT status, size, mtime_ns FROM disk_state WHERE file_id = ?1",
             )?;
+            let mut aus = t.prepare_cached(
+                "UPDATE disk_state SET status = 'ausente', checked_at = ?2 WHERE file_id = ?1",
+            )?;
             for (id, tam, mtime, f, status) in &estados {
                 // «indexando» se decide fuera del escritor: si mientras tanto la preparación
                 // ya lo dejó «ok», no se vuelve atrás (nadie lo volvería a preparar).
@@ -1634,6 +1951,12 @@ impl Escritor {
                             continue;
                         }
                     }
+                }
+                if *status == "ausente" {
+                    // Se conservan tamaño, fecha e identificador de cuando estaba: si vuelve
+                    // igual (o se encuentra en otro sitio, HU-1.22) se reconoce sin leerlo.
+                    aus.execute(params![&id[..], ahora])?;
+                    continue;
                 }
                 est.execute(params![&id[..], status, tam, mtime, fs(*f), ahora])?;
             }
@@ -1723,8 +2046,8 @@ impl Escritor {
         {
             let mut entrada = t.prepare_cached(
                 "INSERT INTO entries (file_id, parent_id, name, name_key, kind, current_version_id,
-                                      shareable, created_seq, changed_seq, excluded)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
+                                      shareable, created_seq, changed_seq, excluded, name_problem)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?9 IS NULL, ?7, ?7, ?8, ?9)",
             )?;
             let mut version = t.prepare_cached(
                 "INSERT INTO versions (file_id, version_no, size, category, storage, seq,
@@ -1740,7 +2063,8 @@ impl Escritor {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             let mut existe = t.prepare_cached(
-                "SELECT 1 FROM entries WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0",
+                "SELECT 1 FROM entries
+                  WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND shareable = 1",
             )?;
             let mut ya = t.prepare_cached(
                 "SELECT file_id FROM entries WHERE parent_id = ?1 AND name = ?2 AND deleted = 0",
@@ -1762,13 +2086,16 @@ impl Escritor {
                     continue;
                 }
                 let file_id = uuid7();
-                let mut clave = nombres::clave(nombre);
-                let mut compartible = true;
-                if existe.exists(params![&padre[..], &clave])? {
-                    // Dos nombres que solo se distinguen por mayúsculas (carpetas que
-                    // distinguen mayúsculas): el segundo queda solo local hasta el set J.
-                    clave = format!("{clave}\u{1}{}", espacio::hex_id(&file_id));
-                    compartible = false;
+                let clave = nombres::clave(nombre);
+                // Un nombre que no vale en todos los sistemas, o que choca con otro de la
+                // carpeta (Straße y STRASSE, o dos que solo se distinguen por mayúsculas en
+                // una carpeta que las distingue): se marca y queda solo local (`D-84`).
+                let problema = match nombres::codigo_de_problema(nombre) {
+                    Some(p) => Some(p),
+                    None if existe.exists(params![&padre[..], &clave])? => Some(nombres::CHOQUE),
+                    None => None,
+                };
+                if problema.is_some() {
                     r.nombres_repetidos += 1;
                 }
                 let tamano = i64::try_from(e.tamano).unwrap_or(i64::MAX);
@@ -1792,9 +2119,9 @@ impl Escritor {
                     clave,
                     if e.carpeta { "carpeta" } else { "archivo" },
                     version_id,
-                    i64::from(compartible),
                     seq,
-                    i64::from(e.excluida)
+                    i64::from(e.excluida),
+                    problema
                 ])?;
                 // Para los miembros, lo ignorado no existe (una retirada, `D-54`).
                 rev.execute(params![

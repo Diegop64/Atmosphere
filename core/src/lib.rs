@@ -23,6 +23,7 @@ pub mod fallos;
 pub mod identidad;
 pub mod indexar;
 pub mod nombres;
+mod plegado;
 pub mod pruebas;
 pub mod puntos;
 pub mod reconciliar;

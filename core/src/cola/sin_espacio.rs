@@ -175,7 +175,7 @@ pub fn recuperar(cola: &Cola, raiz: &Path) -> Result<Recuperacion, String> {
         let pendiente = Pendiente {
             file_id: p.file_id,
             version_id: p.version_id,
-            ruta: raiz.join(&ruta),
+            ruta: crate::nombres::ruta_en_disco(raiz, &ruta),
             nombre,
             tamano: p.tamano,
             sin_historial: false,

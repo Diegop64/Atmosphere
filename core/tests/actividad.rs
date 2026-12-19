@@ -105,11 +105,25 @@ fn cada_historia_sale_con_su_tipo_y_los_filtros_reducen() {
         &format!("otra/foto (1).jpg ({SIN_ESPACIO})"),
     );
     c.anotar(t0 + 5 * DIA, "nueva_version", f, "otra/foto (1).jpg");
+    // HU-1.22: renombrar (misma carpeta, también la raíz) y mover.
+    c.anotar(t0 + 5 * DIA, "mover", f, "docs/nota.txt → docs/apunte.txt");
+    c.anotar(t0 + 5 * DIA, "mover", f, "raiz.txt → Raiz.txt");
+    c.anotar(
+        t0 + 5 * DIA,
+        "mover",
+        f,
+        "docs/apunte.txt → archivo/apunte.txt",
+    );
+    c.anotar(t0 + 5 * DIA, "mover", f, "archivo/apunte.txt → apunte.txt");
     let todo = c.pagina(&Filtro::default());
     let tipos: Vec<&str> = todo.iter().map(|x| x.0.as_str()).collect();
     assert_eq!(
         tipos,
         [
+            "movido",
+            "movido",
+            "renombrado",
+            "renombrado",
             "version",
             "version_sin_copia",
             "incluida",
@@ -122,9 +136,15 @@ fn cada_historia_sale_con_su_tipo_y_los_filtros_reducen() {
             "compartir"
         ]
     );
-    assert_eq!(todo[0].1, "otra/foto (1).jpg");
-    assert_eq!(todo[0].2, None);
-    assert_eq!(todo[1].2.as_deref(), Some(SIN_ESPACIO));
+    assert_eq!(todo[0].1, "apunte.txt");
+    assert_eq!(
+        todo[0].2.as_deref(),
+        Some("archivo/apunte.txt"),
+        "la ruta de antes"
+    );
+    assert_eq!(todo[4].1, "otra/foto (1).jpg");
+    assert_eq!(todo[4].2, None);
+    assert_eq!(todo[5].2.as_deref(), Some(SIN_ESPACIO));
     // Cada tipo filtra justo lo suyo.
     for t in TIPOS {
         let solo = c.pagina(&Filtro {
@@ -157,8 +177,16 @@ fn cada_historia_sale_con_su_tipo_y_los_filtros_reducen() {
         carpeta: "docs".into(),
         ..Filtro::default()
     });
-    assert_eq!(docs.len(), 5, "{docs:?}");
-    assert!(docs.iter().all(|x| x.1.starts_with("docs/")));
+    assert_eq!(docs.len(), 7, "{docs:?}");
+    assert!(docs.iter().all(
+        |x| x.1.starts_with("docs/") || x.2.as_deref().is_some_and(|m| m.starts_with("docs/"))
+    ));
+    // Lo que llegó a «archivo» moviéndolo también es de «archivo».
+    let archivo = c.pagina(&Filtro {
+        carpeta: "archivo".into(),
+        ..Filtro::default()
+    });
+    assert_eq!(archivo.len(), 2, "{archivo:?}");
     let nm = c.pagina(&Filtro {
         carpeta: "node_modules/".into(),
         ..Filtro::default()

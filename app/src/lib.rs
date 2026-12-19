@@ -21,8 +21,9 @@ use std::collections::BTreeMap;
 use nucleo::{
     ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes,
     CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FiltroVista,
-    GrandeVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, Nucleo,
-    PreviaVista, ReglasVista, RestauracionVista, Resultado, UbicacionVista, Vista,
+    GrandeVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, NombreVista,
+    Nucleo, OrganizadoVista, PreviaVista, ReglasVista, RestauracionVista, Resultado,
+    UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -359,6 +360,62 @@ async fn guardar_version(
     .map_err(|e| format!("La tarea se interrumpió: {e}"))?
 }
 
+// ── Organizar (set J) ───────────────────────────────────────────────────────────────────
+
+/// A-12 mientras se escribe un nombre: `None` si se puede usar.
+#[tauri::command]
+async fn comprobar_nombre(
+    app: AppHandle,
+    espacio: String,
+    carpeta: String,
+    elemento: String,
+    nombre: String,
+) -> Resultado<Option<NombreVista>> {
+    en_segundo_plano(app, move |n| {
+        n.comprobar_nombre(&espacio, &carpeta, &elemento, &nombre)
+    })
+    .await?
+}
+
+/// «Nueva carpeta» (HU-1.23).
+#[tauri::command]
+async fn nueva_carpeta(
+    app: AppHandle,
+    espacio: String,
+    carpeta: String,
+    nombre: String,
+) -> Resultado<OrganizadoVista> {
+    en_segundo_plano(app, move |n| n.nueva_carpeta(&espacio, &carpeta, &nombre)).await?
+}
+
+/// Renombrar (`F2`, HU-1.23).
+#[tauri::command]
+async fn renombrar(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    nombre: String,
+) -> Resultado<OrganizadoVista> {
+    en_segundo_plano(app, move |n| n.renombrar(&espacio, &id, &nombre)).await?
+}
+
+/// Mover (arrastrar, cortar y pegar, «Mover a…»; HU-1.23).
+#[tauri::command]
+async fn mover(
+    app: AppHandle,
+    espacio: String,
+    ids: Vec<String>,
+    destino: String,
+) -> Resultado<OrganizadoVista> {
+    en_segundo_plano(app, move |n| n.mover(&espacio, &ids, &destino)).await?
+}
+
+/// `Ctrl+Z`: deshace la última acción de organizar de esta sesión.
+#[tauri::command]
+async fn deshacer(app: AppHandle) -> Resultado<Option<OrganizadoVista>> {
+    en_segundo_plano(app, move |n| n.deshacer()).await?
+}
+
 // ── Restaurar (set G) ───────────────────────────────────────────────────────────────────
 
 /// A-07 «Restaurar» (HU-1.17). Si el archivo está en uso, queda pendiente (A-13).
@@ -574,6 +631,11 @@ pub fn run() {
             guardar_version,
             restaurar,
             cancelar_restauracion,
+            comprobar_nombre,
+            nueva_carpeta,
+            renombrar,
+            mover,
+            deshacer,
             ajustes_carpeta,
             cambiar_ajustes_carpeta,
             grandes,

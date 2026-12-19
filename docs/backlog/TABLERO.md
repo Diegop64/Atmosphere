@@ -1,6 +1,6 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-12-17 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-19 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
 ## Avance global: 31 %
@@ -51,7 +51,11 @@ Ninguna.
 
 ## En revisión
 
-Ninguna.
+| Historia | Título | Tamaño | Épica |
+|---|---|---|---|
+| [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | M | E1.4 Organizar |
+| [HU-1.23](historias/F1/HU-1.23.md) | Renombrar, mover y crear carpetas desde la app | M | E1.4 Organizar |
+| [HU-1.24](historias/F1/HU-1.24.md) | Nombres que no valen en otros sistemas | S | E1.4 Organizar |
 
 ## Bloqueadas
 
@@ -62,7 +66,6 @@ Ninguna.
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | S | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | M | E1.4 Organizar |
 | [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | M | E1.5 Borrar y recuperar |
 | [HU-1.29](historias/F1/HU-1.29.md) | Añadir archivos a la carpeta compartida desde la app | S | E1.6 Fotos y archivos pesados |
 | [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | M | E1.8 Actividad y protecciones |
@@ -246,9 +249,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.19](historias/F1/HU-1.19.md) | Autoguardado: una versión cada diez minutos | 1 | S | Hecha | HU-1.12 |
 | [HU-1.20](historias/F1/HU-1.20.md) | Archivos grandes: aviso y protección | 1 | M | Hecha | HU-1.12 |
 | [HU-1.21](historias/F1/HU-1.21.md) | Recoger los cambios hechos con la app cerrada | 1 | M | Hecha | HU-1.12 |
-| [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | 1 | M | Pendiente | HU-1.14 |
-| [HU-1.23](historias/F1/HU-1.23.md) | Renombrar, mover y crear carpetas desde la app | 1 | M | Pendiente | HU-1.22 |
-| [HU-1.24](historias/F1/HU-1.24.md) | Nombres que no valen en otros sistemas | 1 | S | Pendiente | HU-1.23 |
+| [HU-1.22](historias/F1/HU-1.22.md) | Renombrar y mover desde el Explorador sin perder el historial | 1 | M | En revisión | HU-1.14 |
+| [HU-1.23](historias/F1/HU-1.23.md) | Renombrar, mover y crear carpetas desde la app | 1 | M | En revisión | HU-1.22 |
+| [HU-1.24](historias/F1/HU-1.24.md) | Nombres que no valen en otros sistemas | 1 | S | En revisión | HU-1.23 |
 | [HU-1.25](historias/F1/HU-1.25.md) | Archivos en uso o que no dejan de cambiar | 1 | S | Hecha | HU-1.17 |
 | [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | 1 | M | Pendiente | HU-1.14 |
 | [HU-1.27](historias/F1/HU-1.27.md) | Borrar desde el Explorador | 1 | S | Pendiente | HU-1.26 |

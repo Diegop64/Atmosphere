@@ -31,7 +31,7 @@ fn una_space_v2_migra_a_la_v3_sin_perder_entradas() {
         params![vec![2u8; 16], vec![1u8; 16]],
     )
     .unwrap();
-    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 6);
+    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 7);
     let (n, ignoradas): (i64, i64) = conn
         .query_row("SELECT count(*), sum(excluded) FROM entries", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
