@@ -19,6 +19,11 @@
 //! | `ignorada` | `retirar`: pasa a ignorarse (HU-1.08) | |
 //! | `renombrado` | `mover` «antes → después» en la misma carpeta (HU-1.22, HU-1.23) | |
 //! | `movido` | `mover` «antes → después» a otra carpeta (HU-1.22, HU-1.23) | |
+//! | `papelera` | `borrar` sin marca: enviado a la papelera desde la app (HU-1.26) | |
+//! | `eliminado_fuera` | `borrar` «(fuera de Atmosphere)»: en el Explorador o el Finder (HU-1.27) | |
+//! | `eliminado_sin_copia` | `borrar` «(fuera de Atmosphere, sin copia)»: no se puede recuperar (A-15) | Sí |
+//! | `restaurada` | `restaurar` «(de la papelera)» (HU-1.26, HU-1.28) | |
+//! | `deshecha` | `borrar` «(deshecha)»: una carpeta nueva que se deshizo (HU-1.23) | |
 //!
 //! Lo que no está en la tabla (de otros equipos, o de fases posteriores) sale con su acción
 //! tal cual (5.3.1: «un valor desconocido se muestra tal cual»).
@@ -34,6 +39,19 @@ pub const FLECHA: &str = " → ";
 /// Marca de una versión guardada sin copia porque falta espacio en el disco (HU-1.40).
 pub const SIN_ESPACIO: &str = "sin copia: falta espacio";
 
+/// Marca de lo borrado fuera de Atmosphere (en el Explorador o el Finder; HU-1.27).
+pub const FUERA: &str = "fuera de Atmosphere";
+
+/// Marca de lo borrado fuera de Atmosphere cuyo contenido (o parte) no se conservó (A-15).
+pub const FUERA_SIN_COPIA: &str = "fuera de Atmosphere, sin copia";
+
+/// Marca de una carpeta nueva que se deshizo (no va a la papelera; HU-1.23).
+pub const DESHECHA: &str = "deshecha";
+
+/// Marca de lo restaurado de la papelera (HU-1.26). Si algo de dentro no se pudo recuperar,
+/// sigue «, n sin copia».
+pub const DE_LA_PAPELERA: &str = "de la papelera";
+
 /// Los tipos que entiende el filtro, en el orden en que se ofrecen.
 pub const TIPOS: &[&str] = &[
     "compartir",
@@ -47,6 +65,10 @@ pub const TIPOS: &[&str] = &[
     "ignorada",
     "renombrado",
     "movido",
+    "papelera",
+    "eliminado_fuera",
+    "eliminado_sin_copia",
+    "restaurada",
 ];
 
 /// Entradas por página.
@@ -118,7 +140,19 @@ fn condicion(tipo: &str) -> Option<&'static str> {
         "sobrescrita" => "(l.action = 'purgar' AND l.target LIKE :sobrescrita)",
         "purgada" => "(l.action = 'purgar' AND coalesce(l.target, '') NOT LIKE :sobrescrita)",
         "restauracion" => "(l.action = 'restaurar' AND l.target LIKE '% (v% → v%)')",
-        "incluida" => "(l.action = 'restaurar' AND coalesce(l.target, '') NOT LIKE '% (v% → v%)')",
+        "incluida" => {
+            "(l.action = 'restaurar' AND coalesce(l.target, '') NOT LIKE '% (v% → v%)'
+              AND coalesce(l.target, '') NOT LIKE '% (de la papelera%)')"
+        }
+        "restaurada" => "(l.action = 'restaurar' AND l.target LIKE '% (de la papelera%)')",
+        "papelera" => {
+            "(l.action = 'borrar' AND coalesce(l.target, '') NOT LIKE '% (fuera de Atmosphere%)'
+              AND coalesce(l.target, '') NOT LIKE '% (deshecha)')"
+        }
+        "eliminado_fuera" => "(l.action = 'borrar' AND l.target LIKE '% (fuera de Atmosphere)')",
+        "eliminado_sin_copia" => {
+            "(l.action = 'borrar' AND l.target LIKE '% (fuera de Atmosphere, sin copia)')"
+        }
         "ignorada" => "(l.action = 'retirar')",
         // «antes → después»: misma carpeta (lo que hay hasta la última «/») o no.
         "renombrado" => {
@@ -145,11 +179,17 @@ pub fn separar(accion: &str, target: &str) -> (String, Option<String>) {
             return (despues.to_string(), Some(antes.to_string()));
         }
     }
-    let con_marca = matches!(accion, "purgar" | "restaurar" | "nueva_version");
+    let con_marca = matches!(accion, "purgar" | "restaurar" | "nueva_version" | "borrar");
     if con_marca && target.ends_with(')') {
         if let Some(i) = target.rfind(" (") {
             let marca = &target[i + 2..target.len() - 1];
             let es_de_la_app = marca == SIN_ESPACIO
+                || marca == FUERA
+                || marca == FUERA_SIN_COPIA
+                || marca == DESHECHA
+                || marca == DE_LA_PAPELERA
+                || (marca.starts_with(&format!("{DE_LA_PAPELERA}, "))
+                    && marca.ends_with(" sin copia"))
                 || (marca.starts_with('v')
                     && marca[1..]
                         .chars()
@@ -175,7 +215,12 @@ pub fn tipo(accion: &str, es_raiz: bool, marca: Option<&str>) -> String {
         }
         "purgar" => "purgada",
         "restaurar" if marca.is_some_and(|m| m.contains('→')) => "restauracion",
+        "restaurar" if marca.is_some_and(|m| m.starts_with(DE_LA_PAPELERA)) => "restaurada",
         "restaurar" => "incluida",
+        "borrar" if marca == Some(FUERA) => "eliminado_fuera",
+        "borrar" if marca == Some(FUERA_SIN_COPIA) => "eliminado_sin_copia",
+        "borrar" if marca == Some(DESHECHA) => "deshecha",
+        "borrar" => "papelera",
         "retirar" => "ignorada",
         otra => otra,
     };
@@ -201,7 +246,10 @@ pub fn tipo_de(accion: &str, es_raiz: bool, elemento: &str, marca: Option<&str>)
 
 /// Si un tipo es un aviso.
 pub fn es_aviso(tipo: &str) -> bool {
-    matches!(tipo, "version_sin_copia" | "sobrescrita")
+    matches!(
+        tipo,
+        "version_sin_copia" | "sobrescrita" | "eliminado_sin_copia"
+    )
 }
 
 /// Una página de la actividad, la más reciente primero, empezando por debajo de `antes_de`
@@ -391,6 +439,19 @@ mod tests {
         );
         assert_eq!(separar("crear", "a (v2)"), ("a (v2)".into(), None));
         assert_eq!(
+            separar("borrar", "Fotos/viaje.jpg (fuera de Atmosphere, sin copia)"),
+            ("Fotos/viaje.jpg".into(), Some(FUERA_SIN_COPIA.into()))
+        );
+        assert_eq!(
+            separar("restaurar", "Fotos (de la papelera, 3 sin copia)"),
+            ("Fotos".into(), Some("de la papelera, 3 sin copia".into()))
+        );
+        // Un nombre con paréntesis no es una marca.
+        assert_eq!(
+            separar("borrar", "copia (fuera)"),
+            ("copia (fuera)".into(), None)
+        );
+        assert_eq!(
             separar("mover", "a/nota.txt → b/nota.txt"),
             ("b/nota.txt".into(), Some("a/nota.txt".into()))
         );
@@ -413,6 +474,18 @@ mod tests {
         assert_eq!(tipo("restaurar", false, Some("v1 → v4")), "restauracion");
         assert_eq!(tipo("restaurar", false, None), "incluida");
         assert_eq!(tipo("retirar", false, None), "ignorada");
+        assert_eq!(tipo("borrar", false, None), "papelera");
+        assert_eq!(tipo("borrar", false, Some(FUERA)), "eliminado_fuera");
+        assert_eq!(
+            tipo("borrar", false, Some(FUERA_SIN_COPIA)),
+            "eliminado_sin_copia"
+        );
+        assert_eq!(tipo("borrar", false, Some(DESHECHA)), "deshecha");
+        assert_eq!(tipo("restaurar", false, Some(DE_LA_PAPELERA)), "restaurada");
+        assert_eq!(
+            tipo("restaurar", false, Some("de la papelera, 2 sin copia")),
+            "restaurada"
+        );
         assert_eq!(tipo("miembro", false, None), "miembro");
         assert_eq!(
             tipo_de("mover", false, "a/apunte.txt", Some("a/nota.txt")),
@@ -427,6 +500,7 @@ mod tests {
             assert!(condicion(t).is_some(), "{t}");
         }
         assert!(es_aviso("sobrescrita") && es_aviso("version_sin_copia"));
+        assert!(es_aviso("eliminado_sin_copia") && !es_aviso("eliminado_fuera"));
         assert!(!es_aviso("version"));
     }
 }

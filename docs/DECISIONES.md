@@ -1391,6 +1391,49 @@ Además, decidido al hacerlo:
 - el Mac mide otro límite de nombre que 255 bytes;
 - hace falta reconocer «mover encima de otro» (hoy es una versión nueva del que estaba ahí, como un guardado de Word).
 
+### D-85 — La papelera: qué va a la papelera del sistema, qué se recupera y qué no · Decidido (set K de la fase 1, 2026-12-19)
+
+**Problema.** HU-1.26 pide borrar desde la app y recuperar de la papelera; HU-1.27, saber qué pasa con lo que se borra en el Explorador; HU-1.28, tratar una carpeta como una unidad. ARQ 6.6 y 6.10 dicen qué es la papelera (lápidas, una vista) y que borrar una carpeta marca solo la carpeta. Había que decidir:
+
+- si un multimedia borrado desde la app se puede recuperar (no tiene copia previa);
+- qué pasa en el disco al borrar desde la app;
+- cuándo entra en la papelera lo borrado en el Explorador;
+- qué se restaura de una carpeta con fotos borrada fuera.
+
+**Opciones y elegido.** El usuario eligió (2026-12-19):
+
+1. **Un multimedia borrado desde la app se puede recuperar.** Antes de quitarlo del disco, la app le hace un enlace duro en `whole\<huella>` y su versión pasa a `storage = 'whole'`. Ocupa lo que ocupa el archivo y cuenta en «Papelera» de lo que ocupa la carpeta. Vale igual para un texto de más de 50 MB. No se hace con lo que tiene la regla «sin historial».
+2. **Borrar desde la app es como borrar en Windows o en el Mac.** El archivo o la carpeta va a la papelera del sistema (`IFileOperation` con `FOFX_RECYCLEONDELETE` en Windows, `FileManager.trashItem` en macOS) **y** a la de Atmosphere, con su historial. Si el sistema no sabe enviar algo a su papelera (un nombre como `CON.txt`) y Atmosphere tiene todo su contenido, se quita del disco del todo; si no lo tiene, no se toca y se dice por qué.
+3. **Lo borrado en el Explorador va a la papelera enseguida**, en el mismo grupo de cambios de disco: una revisión y una entrada `borrar` «ruta (fuera de Atmosphere)». Si después aparece en otro sitio (o en el mismo, al sacarlo de la papelera del sistema) con su identificador, sale de la papelera: es el mismo archivo, con su historial.
+
+Para la carpeta con fotos borrada fuera no se eligió ninguna opción (la respuesta fue la del punto 2). Se aplica la recomendada: **se restaura lo que se puede** y lo que no tiene contenido sigue en la papelera, marcado «No: está en la Papelera de Windows», y la notificación lo dice.
+
+Además, decidido al hacerlo:
+
+- **Lo vivo.** Borrar una carpeta marca solo la carpeta (MODELO-DATOS, regla 3): lo de dentro sigue con `deleted = 0`. Las consultas que recorren la lista entera (recuentos, lo que falta por preparar, lo que ocupa, las rutas, el diario USN) cuentan solo las **entradas vivas**: las que llegan a la raíz sin pasar por una borrada. Para eso se calcula antes **lo oculto** (lo borrado y todo lo que cuelga de ello, `papelera::VIVAS`, una expresión `WITH RECURSIVE`) y se deja fuera con `NOT IN`. Las que bajan carpeta a carpeta desde la raíz ya solo ven lo vivo.
+- **Qué hay en la papelera.** Las entradas con `deleted = 1`, menos la carpeta nueva que se deshizo («(deshecha)» en el registro, set J). Una carpeta es una fila con lo que tenía dentro. Su fecha es la de su revisión y «Por» sale de la entrada `borrar` del registro.
+- **Qué se puede recuperar.** Un archivo cuya versión actual tiene huella y contenido guardado (`chunks` o `whole`). Una carpeta, si algo de dentro se puede (o está vacía).
+- **Restaurar.** Una revisión. El elemento vuelve con su `file_id`, sus versiones y su historial. Si su carpeta ya no está, se crean carpetas nuevas con los mismos nombres, solo las que hacen falta, o se usan las que ya haya con ese nombre. La borrada sigue en la papelera sin ese elemento. Con el nombre ocupado, «nombre (restaurado).ext», y después «(restaurado 2)» (PA-05). En el registro, `restaurar` «ruta (de la papelera)» (con «, n sin copia» si algo de dentro se queda).
+- **Cómo se escribe en el disco.** Todo se prepara en una carpeta temporal oculta junto a su sitio (`.atm-restaurar-…`, que la vigilancia no mira). Lo guardado en `whole\` se pone como estaba antes de borrarlo: un enlace duro (es lo que es un documento en la carpeta, `D-58`); un texto se reconstruye de sus bloques. Después se anota en la lista y al final se coloca con un renombrado sin sustituir. Una intención `papelera` en `intents` guarda el temporal y su destino. Si la app se cierra después de anotarlo, al abrir se coloca; si no se llegó a anotar, se quita el temporal. Si alguien ocupa el sitio entre medias, lo restaurado vuelve a la papelera.
+- **Tras restaurar**, un multimedia o un texto grande vuelven a ser lo que eran: `storage = 'none'` y fuera de `whole\`. El archivo restaurado es ese mismo contenido (el enlace), así que no se pierde nada.
+- **Lo que se borra dentro de otra cosa que se borra** va con ella. Si en el disco tampoco está la carpeta de un archivo que desaparece, el archivo no se anota aparte: lo hará la carpeta (o la lectura completa). En un mismo grupo, lo de dentro de una carpeta borrada se quita.
+- **Lo que vuelve de la papelera del sistema** se reconoce por su `fs_id`. En la papelera, además, un archivo tiene que tener el mismo tamaño y la misma fecha que cuando se borró: el sistema puede reutilizar un identificador.
+- **Lo que «No estaba en el disco» antes del set K** (estado `ausente` de una entrada viva) va a la papelera en la siguiente lectura completa.
+- **A-15** sale en la app (notificación con «Ver en la actividad», agrupada) y en la actividad como aviso: «Eliminado fuera de Atmosphere sin poder recuperarlo». Cuenta lo que no tiene contenido y no tiene la regla «sin historial».
+- **Ver el historial** de algo que está en la papelera se puede, también desde V-04.
+
+**Lo que cuesta.**
+
+- Las consultas de toda la lista calculan antes lo oculto: cuesta lo que hay en la papelera, no lo que hay en la carpeta. Con 100 000 entradas, contar lo vivo tarda 23 ms (17 ms con solo `deleted = 0`). Recorrer el árbol desde la raíz, que se probó primero, tardaba 130 ms, y dentro de una subconsulta correlacionada, más de 2 minutos: con eso la batería B no terminaba.
+- Restaurar copia en el disco lo que no está en `whole\` (los textos). En el contenedor, 499 archivos en 0,1 s.
+- En Linux (solo pruebas) la papelera es la de freedesktop.org, escrita a mano en `platform::papelera`.
+
+**Revisar si**:
+
+- el freno de cambios masivos (6.7) tiene que frenar también lo borrado en el Explorador;
+- «Eliminar definitivamente» (fase 5) necesita quitar el enlace de `whole\` del multimedia en la papelera;
+- hace falta restaurar varios elementos de la papelera a la vez.
+
 ---
 
 ## Índice de decisiones
@@ -1481,3 +1524,4 @@ Además, decidido al hacerlo:
 | D-82 | Set H2: refactorización visual de la app | Decidido (usuario, 2026-12-16) | 12 |
 | D-83 | Registro de actividad: puntos de control, comprobación y poco espacio | Decidido (usuario, 2026-12-17) | 12 |
 | D-84 | Renombrar y mover: nombres que no valen, choques y «Deshacer» | Decidido (usuario, set J de la fase 1) | 12 |
+| D-85 | La papelera: papelera del sistema, multimedia recuperable y borrado en el Explorador | Decidido (usuario, set K de la fase 1) | 12 |

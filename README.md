@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 31 %** · `█████████░░░░░░░░░░░░░░░░░░░░░` · 74 de 239 puntos · 39 de 126 historias · actualizado el 2026-12-18
+**Avance global: 33 %** · `██████████░░░░░░░░░░░░░░░░░░░░` · 79 de 239 puntos · 42 de 126 historias · actualizado el 2026-12-19
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>48 %"]:::curso
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>53 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -35,8 +35,8 @@ flowchart LR
         S1H["✅ H · Cambios hechos fuera de la app"]:::hecho
         S1H2["✅ H2 · Refactorización visual de la app"]:::hecho
         S1I["✅ I · Registro de actividad"]:::hecho
-        S1J["🔄 J · Renombrar y mover"]:::curso
-        S1K["⏳ K · Papelera"]:::pend
+        S1J["✅ J · Renombrar y mover"]:::hecho
+        S1K["🔄 K · Papelera"]:::curso
         S1L["⏳ L · Coherencia y cierres inesperados"]:::pend
         S1M["⏳ M · Añadir archivos y fotos"]:::pend
         S1N["⏳ N · Viaje en el tiempo"]:::pend
@@ -57,7 +57,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | 🔄 en curso | `███████░░░░░░░░` 48 % | 26 / 55 |
+| **1** · Motor local (Windows) | 🔄 en curso | `████████░░░░░░░` 53 % | 29 / 55 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -80,8 +80,8 @@ flowchart LR
 | **H** · Cambios hechos fuera de la app | ✅ hecho |  | — |
 | **H2** · Refactorización visual de la app | ✅ hecho |  | — |
 | **I** · Registro de actividad | ✅ hecho |  | — |
-| **J** · Renombrar y mover | 🔄 en curso |  | Nada |
-| **K** · Papelera | ⏳ pendiente |  | Nada |
+| **J** · Renombrar y mover | ✅ hecho |  | — |
+| **K** · Papelera | 🔄 en curso |  | Nada |
 | **L** · Coherencia y cierres inesperados | ⏳ pendiente |  | Tiempo de máquina: la prueba de apagado y la de coherencia son largas |
 | **M** · Añadir archivos y fotos | ⏳ pendiente |  | Fotos de prueba |
 | **N** · Viaje en el tiempo | ⏳ pendiente |  | Nada |

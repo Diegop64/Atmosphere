@@ -542,6 +542,30 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 .act-lista .act-fila.aviso { background: var(--aviso-fondo); }
 .act-lista .act-fila.seleccionada { background: var(--acento-suave); }
 .act-lista .act-fila.seleccionada::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--acento); }
+/* ── Papelera (V-04, set K) ─────────────────────────────────────────────── */
+.papelera { display: flex; flex-direction: column; min-height: 100%; }
+.pap-resumen { margin: var(--e2) var(--e5); }
+.pap-tabla { flex: 1; min-height: 0; font-variant-numeric: tabular-nums; }
+.pap-fila { position: relative; display: grid; grid-template-columns: minmax(170px, 1.3fr) minmax(110px, .9fr) 100px 165px 80px minmax(170px, 1.4fr); gap: var(--e3); align-items: center; min-height: var(--fila); padding: 0 var(--e5); border-bottom: 1px solid var(--borde-suave); user-select: none; }
+.pap-fila.cabecera { border-bottom: 1px solid var(--borde); position: sticky; top: 0; background: var(--superficie); color: var(--tenue); font-weight: 600; }
+.pap-fila .celda { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pap-fila .derecha { text-align: right; }
+.pap-nombre { display: flex; align-items: center; gap: var(--e1); min-width: 0; }
+.pap-nombre > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.pap-desplegar { flex: none; width: 20px; min-height: 0; padding: 0; border: 0; background: none; color: var(--tenue); }
+.pap-hueco { flex: none; width: 20px; }
+.pap-lista .pap-fila:hover { background: var(--sobre); }
+.pap-lista .pap-fila.no-recuperable .pap-recuperable { color: var(--aviso); }
+.pap-lista .pap-fila.seleccionada { background: var(--acento-suave); }
+.pap-lista .pap-fila.seleccionada::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--acento); }
+.pap-acciones { display: flex; flex-wrap: wrap; gap: var(--e2); padding: var(--e3) var(--e5); border-bottom: 1px solid var(--borde-suave); }
+.pap-buscar { min-width: 200px; }
+.pap-lista .nivel-1 .pap-nombre { padding-left: 22px; }
+.pap-lista .nivel-2 .pap-nombre { padding-left: 44px; }
+.pap-lista .nivel-3 .pap-nombre { padding-left: 66px; }
+.pap-lista .nivel-4 .pap-nombre { padding-left: 88px; }
+.pap-lista .nivel-5 .pap-nombre { padding-left: 110px; }
+.pap-lista .nivel-6 .pap-nombre { padding-left: 132px; }
 .panel-aviso { margin: var(--e3) 0; padding: var(--e2) var(--e3); border: 1px solid var(--aviso-borde); border-radius: var(--radio); background: var(--aviso-fondo); color: var(--texto); }
 .registro .ts-fila { grid-template-columns: minmax(140px, 1fr) 150px minmax(200px, 1.4fr); }
 .discos .poco { color: var(--peligro); font-weight: 600; }

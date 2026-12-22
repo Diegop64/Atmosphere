@@ -304,6 +304,16 @@ fn mb(b: u64) -> String {
 }
 
 /// Estado de un archivo en la lista (V-01-E14), como lo ve la ventana; vacío si no está.
+/// Si `nombre` está en la papelera, borrado fuera de Atmosphere (set K, `D-85`: lo que
+/// desaparece del disco ya no se queda «No está en el disco»).
+fn en_papelera_fuera(n: &Nucleo, espacio: &str, nombre: &str) -> bool {
+    n.papelera(espacio)
+        .unwrap()
+        .filas
+        .iter()
+        .any(|f| f.nombre == nombre && f.por == "fuera de Atmosphere")
+}
+
 fn estado_en_lista(n: &Nucleo, espacio: &str, carpeta: &str, nombre: &str) -> Option<String> {
     n.listar(espacio, carpeta, "nombre", false, 0, 1_000)
         .unwrap()
@@ -826,14 +836,14 @@ fn fase1_set_h_cambios_hechos_fuera_de_la_app() {
         || {
             (versiones(&interna, "nota.txt").len() == v_nota + 1
                 && estado_en_lista(&n, &e.id, "", "nueva.txt").is_some()
-                && estado_en_lista(&n, &e.id, "", "borrar.txt").as_deref()
-                    == Some("No está en el disco"))
+                && estado_en_lista(&n, &e.id, "", "borrar.txt").is_none()
+                && en_papelera_fuera(&n, &e.id, "borrar.txt"))
             .then_some(())
         },
     );
     let _ = t0;
     r.ok(&format!(
-        "al abrir: nota.txt con una versión más, nueva.txt en la lista y borrar.txt «No está en el disco», en {}",
+        "al abrir: nota.txt con una versión más, nueva.txt en la lista y borrar.txt en la papelera («fuera de Atmosphere»), en {}",
         segundos(t)
     ));
     let a = esperar_arranque(&n, &e.id, Duration::from_secs(60));
@@ -917,8 +927,8 @@ fn fase1_set_h_cambios_hechos_fuera_de_la_app() {
         || {
             (versiones(&interna, "nota.txt").len() == v_nota + 1
                 && estado_en_lista(&n, &e.id, "", "nueva2.txt").is_some()
-                && estado_en_lista(&n, &e.id, "", "nueva.txt").as_deref()
-                    == Some("No está en el disco"))
+                && estado_en_lista(&n, &e.id, "", "nueva.txt").is_none()
+                && en_papelera_fuera(&n, &e.id, "nueva.txt"))
             .then_some(())
         },
     );

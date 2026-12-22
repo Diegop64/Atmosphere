@@ -39,11 +39,13 @@ pub(super) enum Hecho {
         file_id: [u8; 16],
         ruta: String,
     },
+    /// Elementos enviados a la papelera (set K): se deshace restaurándolos.
+    Papelera { espacio: String, ids: Vec<[u8; 16]> },
 }
 
 /// La memoria de «Deshacer».
 #[derive(Debug, Default)]
-pub(super) struct Deshacer(Mutex<Option<Hecho>>);
+pub(super) struct Deshacer(pub(super) Mutex<Option<Hecho>>);
 
 /// Lo que contesta una acción de organizar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,7 +109,7 @@ fn unir(carpeta: &str, nombre: &str) -> String {
 }
 
 impl Nucleo {
-    fn lector_y_cola(
+    pub(super) fn lector_y_cola(
         &self,
         espacio_id: &str,
     ) -> Resultado<(Lector, std::sync::Arc<Cola>, std::path::PathBuf)> {
@@ -451,6 +453,33 @@ impl Nucleo {
                 Ok(Some(OrganizadoVista {
                     ids: Vec::new(),
                     aviso: "Carpeta nueva deshecha".into(),
+                    deshacer: false,
+                }))
+            }
+            Hecho::Papelera { espacio, ids } => {
+                let mut restaurados = Vec::new();
+                let mut renombrados = Vec::new();
+                for e in &ids {
+                    let r = self.restaurar_uno(&espacio, e)?;
+                    if let Some(n) = r.renombrado {
+                        renombrados.push(n);
+                    }
+                    restaurados.push(hex(e));
+                }
+                let mut aviso = if ids.len() == 1 {
+                    "Restaurado de la papelera".to_string()
+                } else {
+                    format!("{} elementos restaurados de la papelera", ids.len())
+                };
+                if !renombrados.is_empty() {
+                    aviso.push_str(&format!(
+                        " (con otro nombre porque el suyo estaba ocupado: {})",
+                        renombrados.join(", ")
+                    ));
+                }
+                Ok(Some(OrganizadoVista {
+                    ids: restaurados,
+                    aviso,
                     deshacer: false,
                 }))
             }

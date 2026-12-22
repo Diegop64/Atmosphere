@@ -550,6 +550,17 @@ V-03.b
 
 ### V-04 Papelera
 
+> **Set K de la fase 1 (2026-12-19, `D-85`).**
+>
+> - **Cómo se abre:** «Papelera», en «Vistas» de la barra lateral; Ir › Papelera (Ctrl+Mayús+Supr); Carpeta › Papelera de esta carpeta (con la carpeta como filtro).
+> - **Enviar a la papelera** (V-01): `Supr`, Editar › Enviar a la papelera o el botón de la barra de acciones. El archivo o la carpeta va también a la papelera del sistema, como al borrar en el Explorador o el Finder. A-06 si son más de 20 elementos o una carpeta con más de 100 dentro. La notificación «Enviado a la papelera · Deshacer» (y `Ctrl+Z`) lo restaura.
+> - **«Por»** es «desde Atmosphere» o «fuera de Atmosphere» (el equipo, «Este equipo», va en la descripción emergente: en la fase 1 siempre es este).
+> - **¿Se puede recuperar?:** «Sí», «Sí (n elementos)», «No: está en la Papelera de Windows» («en la Papelera» en el Mac) o, de una carpeta, «En parte: x de n archivos se pueden recuperar». Restaurar una carpeta «en parte» devuelve lo que se puede y la notificación dice cuántos siguen en la papelera.
+> - **La tabla:** doble clic o `Intro` restaura; en una carpeta, doble clic o `→` / `←` la despliegan y pliegan (E04). Lo de dentro no repite fecha ni origen. «Ubicación original» lleva delante la carpeta compartida solo con «Todas» y más de una.
+> - **E07** suma el tamaño de lo que hay en la papelera. E08 es de las fases 3 y 4.
+> - **El panel** dice de dónde es, cuándo y desde dónde se envió, su tamaño y si se puede recuperar; si no, por qué y dónde buscarlo.
+> - **A-15** sale como notificación (agrupada si llegan varias a la vez) con «Ver en la actividad», y en la actividad como aviso.
+
 **Propósito.** Ver lo enviado a la papelera y recuperarlo.
 
 **Fase.** 1. Fase 3-4: papelera de carpetas de otros equipos según permisos. Fase 5: eliminar definitivamente.
@@ -606,7 +617,7 @@ V-03.b
 > - **Cómo se abre:** «Actividad», en «Vistas» de la barra lateral; Ir › Actividad (Ctrl+Mayús+L); el botón «Actividad» de la cabecera del explorador y Carpeta › Actividad de esta carpeta (con la subcarpeta abierta como filtro).
 > - **Lo que no sale en la fase 1** (`D-82`): el ámbito «Este equipo», el filtro y la columna Equipo (sería siempre «Este equipo»; se ve en el panel) y la columna Resultado (todo es «hecho» o «aplicada»).
 > - **Los filtros (E02):** carpeta compartida (o todas, que añade la columna Carpeta), acción, desde, hasta y «Solo avisos». La subcarpeta sale como etiqueta con ✕.
-> - **Las acciones de E03 en la fase 1:** «Compartió la carpeta», «Añadió», «Nueva versión (fuera de Atmosphere)», «Nueva versión sin copia: falta espacio», «Sustituido sin poder recuperar la vN», «Dejó de conservar la vN (límite de versiones)», «Restauró la vN (ahora es la vM)», «Dejó de ignorarse», «Pasó a ignorarse (reglas)».
+> - **Las acciones de E03 en la fase 1:** «Compartió la carpeta», «Añadió», «Nueva versión (fuera de Atmosphere)», «Nueva versión sin copia: falta espacio», «Sustituido sin poder recuperar la vN», «Dejó de conservar la vN (límite de versiones)», «Restauró la vN (ahora es la vM)», «Dejó de ignorarse», «Pasó a ignorarse (reglas)»; desde el set K, «Envió a la papelera», «Eliminado fuera de Atmosphere (en la papelera)», «Eliminado fuera de Atmosphere sin poder recuperarlo» (aviso, A-15) y «Restauró de la papelera».
 > - **El panel (E05):** **Ir al elemento** (con doble clic o Intro) y **Ver el historial**.
 > - **«Comprobar el registro» (E06):** comprueba también los puntos de control firmados y el testigo de `device.sqlite`. Si dura más de 2 s, sale en Tareas como «Comprobando el registro».
 

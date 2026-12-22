@@ -103,8 +103,30 @@ pub struct Estado {
     pub sin_copia_por_espacio: AtomicU64,
     /// Copias recuperadas al volver el espacio, en esta sesión.
     pub recuperadas: AtomicU64,
+    /// Archivos y carpetas borrados fuera de Atmosphere en esta sesión (van a la papelera,
+    /// HU-1.27).
+    pub borrados: AtomicU64,
+    /// Lo borrado fuera de Atmosphere que no se puede recuperar (A-15), con un número que
+    /// crece, para que la ventana avise de lo nuevo. Solo los últimos [`AVISOS_A15`].
+    pub sin_recuperar: Mutex<Vec<AvisoSinRecuperar>>,
     /// Último error.
     pub error: Mutex<Option<String>>,
+}
+
+/// Cuántos avisos A-15 se guardan para la ventana.
+pub const AVISOS_A15: usize = 50;
+
+/// A-15: algo borrado fuera de Atmosphere cuyo contenido no se conservó.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AvisoSinRecuperar {
+    /// Número creciente en esta sesión (para saber cuáles son nuevos).
+    pub n: u64,
+    /// Ruta relativa.
+    pub ruta: String,
+    /// Si es una carpeta.
+    pub carpeta: bool,
+    /// Archivos que no se pueden recuperar.
+    pub archivos: u64,
 }
 
 /// Cómo se recogió lo cambiado con la app cerrada (HU-1.21; V-12).
@@ -162,6 +184,10 @@ pub struct InfoVigilancia {
     pub sin_copia_por_espacio: u64,
     /// Copias recuperadas al volver el espacio, en esta sesión.
     pub recuperadas: u64,
+    /// Borrados fuera de Atmosphere en esta sesión (HU-1.27).
+    pub borrados: u64,
+    /// Lo borrado fuera de Atmosphere que no se puede recuperar (A-15), lo último.
+    pub sin_recuperar: Vec<AvisoSinRecuperar>,
     /// Último error.
     pub error: Option<String>,
 }
@@ -188,7 +214,33 @@ impl Estado {
             reserva: self.reserva.load(Ordering::SeqCst),
             sin_copia_por_espacio: self.sin_copia_por_espacio.load(Ordering::SeqCst),
             recuperadas: self.recuperadas.load(Ordering::SeqCst),
+            borrados: self.borrados.load(Ordering::SeqCst),
+            sin_recuperar: self
+                .sin_recuperar
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_default(),
             error: self.error.lock().ok().and_then(|e| e.clone()),
+        }
+    }
+
+    /// Apunta lo que no se puede recuperar de un grupo (A-15).
+    pub(super) fn apuntar_sin_recuperar(&self, lista: &[atmosphere_core::cola::SinRecuperar]) {
+        if lista.is_empty() {
+            return;
+        }
+        if let Ok(mut v) = self.sin_recuperar.lock() {
+            let primero = v.last().map_or(0, |a| a.n) + 1;
+            for (n, x) in (primero..).zip(lista.iter()) {
+                v.push(AvisoSinRecuperar {
+                    n,
+                    ruta: x.ruta.clone(),
+                    carpeta: x.carpeta,
+                    archivos: x.archivos,
+                });
+            }
+            let sobra = v.len().saturating_sub(AVISOS_A15);
+            v.drain(..sobra);
         }
     }
 
@@ -623,6 +675,8 @@ fn bucle(
                     est.sin_cambios
                         .fetch_add(g.resumen.sin_cambios, Ordering::SeqCst);
                     est.nuevos.fetch_add(g.resumen.nuevos, Ordering::SeqCst);
+                    est.borrados.fetch_add(g.resumen.borrados, Ordering::SeqCst);
+                    est.apuntar_sin_recuperar(&g.resumen.sin_recuperar);
                     est.sin_copia_por_espacio
                         .fetch_add(g.resumen.sin_espacio, Ordering::SeqCst);
                     est.max_us_transaccion

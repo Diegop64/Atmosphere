@@ -785,12 +785,19 @@ fn fase1_set_j_renombrar_y_mover() {
     let d = n.deshacer().unwrap().unwrap();
     assert!(!existe(&raiz, "Entregas/Vacía"));
     assert_eq!(id_de(&interna, "Entregas/Vacía"), None);
+    // Desde el set K, con la marca «(deshecha)»: no sale en la papelera (D-85).
     assert_eq!(
         registro(&interna, "borrar").last().unwrap(),
-        "Entregas/Vacía"
+        "Entregas/Vacía (deshecha)"
     );
+    assert!(!n
+        .papelera(&e.id)
+        .unwrap()
+        .filas
+        .iter()
+        .any(|f| f.nombre == "Vacía"));
     r.ok(&format!(
-        "«{}»: la carpeta {} se quita del disco y de la lista (en el registro, «borrar»)",
+        "«{}»: la carpeta {} se quita del disco y de la lista (en el registro, «borrar» «(deshecha)», sin ir a la papelera)",
         d.aviso, v.ids[0]
     ));
     let v = n.nueva_carpeta(&e.id, &id_entregas, "Con algo").unwrap();

@@ -443,9 +443,10 @@ fn hu109_sin_historial_no_acumula_contenido() {
     let _ = paquetes_antes;
 }
 
-/// Nuevos, ignorados, desaparecidos y los que vuelven.
+/// Nuevos, ignorados, borrados fuera de Atmosphere (van a la papelera, set K) y lo que
+/// vuelve con el mismo nombre (otro archivo: entra nuevo).
 #[test]
-fn nuevos_ignorados_y_ausentes() {
+fn nuevos_ignorados_y_borrados() {
     let c = preparar("reconciliar-nuevos", &plantilla());
     let seq0 = c.seq();
     escribir(&c.raiz, "fotos/2026/a.txt", b"a\n");
@@ -482,18 +483,42 @@ fn nuevos_ignorados_y_ausentes() {
         })
         .unwrap();
     assert_eq!(accion, "crear");
-    // Desaparece: «no está en el disco», sin papelera ni revisión.
+    // Se borra fuera de Atmosphere: va a la papelera, con su revisión (HU-1.27).
+    let id = file_id_de(&c, "otra.txt");
     std::fs::remove_file(c.raiz.join("sub/otra.txt")).unwrap();
+    let seq1 = c.seq();
     let g = c.aplicar(&["sub/otra.txt"]);
-    assert_eq!((g.resumen.ausentes, g.resumen.seq), (1, None));
+    assert_eq!(
+        (g.resumen.borrados, g.resumen.ausentes, g.resumen.seq),
+        (1, 0, Some(seq1 + 1))
+    );
     assert_eq!(c.estado("otra.txt"), "ausente");
+    let borrada: bool = l
+        .conexion()
+        .query_row(
+            "SELECT deleted FROM entries WHERE file_id = ?1",
+            params![&id],
+            |f| f.get(0),
+        )
+        .unwrap();
+    assert!(borrada);
+    assert_eq!(
+        ultima_del_registro(&c),
+        ("borrar".into(), "sub/otra.txt (fuera de Atmosphere)".into())
+    );
     // Otra vez: nada nuevo.
-    assert_eq!(c.aplicar(&["sub/otra.txt"]).resumen.ausentes, 0);
-    // Vuelve, igual: al día sin versión nueva.
+    let g = c.aplicar(&["sub/otra.txt"]);
+    assert_eq!((g.resumen.borrados, g.resumen.seq), (0, None));
+    // Aparece otro con el mismo nombre (otro archivo, escrito ahora): entra nuevo y el
+    // borrado sigue en la papelera.
     escribir(&c.raiz, "sub/otra.txt", b"otra\n");
     let g = c.aplicar(&["sub/otra.txt"]);
-    assert_eq!((g.resumen.versiones, g.resumen.sin_cambios), (0, 1));
-    assert_eq!(c.estado("otra.txt"), "ok");
+    assert_eq!((g.resumen.nuevos, g.resumen.movidos), (1, 0));
+    assert_ne!(file_id_de(&c, "otra.txt"), id);
+    let en_papelera = atmosphere_core::papelera::lista(l.conexion()).unwrap();
+    assert_eq!(en_papelera.len(), 1);
+    assert_eq!(en_papelera[0].file_id.to_vec(), id);
+    assert!(en_papelera[0].fuera);
     match atmosphere_core::registro::comprobar(l.conexion(), &l.datos().unwrap().space_id).unwrap()
     {
         atmosphere_core::registro::Comprobacion::Correcta { .. } => {}
@@ -525,8 +550,13 @@ fn lectura_completa_encuentra_lo_que_cambio() {
     let rutas: Vec<&str> = r.iter().map(String::as_str).collect();
     let g = c.aplicar(&rutas);
     assert_eq!(
-        (g.resumen.versiones, g.resumen.nuevos, g.resumen.ausentes),
-        (1, 2, 1)
+        (
+            g.resumen.versiones,
+            g.resumen.nuevos,
+            g.resumen.borrados,
+            g.resumen.ausentes
+        ),
+        (1, 2, 1, 0)
     );
     let mut el = Vec::new();
     recorrer(&c.raiz, "", &reglas, &mut el);
@@ -822,15 +852,32 @@ fn hu122_lo_que_no_estaba_aparece_en_otro_sitio() {
     let c = preparar("reconciliar-reaparece", &plantilla());
     let id = file_id_de(&c, "otra.txt");
     mover(&c, "sub", "archivo/sub");
+    // Primero solo la desaparición: «sub» va a la papelera, con lo de dentro (una sola
+    // entrada: su contenido no se borra aparte).
     let g = c.aplicar(&["sub", "sub/otra.txt"]);
-    assert_eq!(g.resumen.ausentes, 2);
-    assert_eq!(c.estado("otra.txt"), "ausente");
+    assert_eq!((g.resumen.borrados, g.resumen.ausentes), (1, 0));
+    assert_eq!(c.estado("sub"), "ausente");
+    assert_eq!(c.estado("otra.txt"), "ok");
+    let l = Lector::abrir(&c.interna).unwrap();
+    let p = atmosphere_core::papelera::lista(l.conexion()).unwrap();
+    assert_eq!(p.len(), 1);
+    assert_eq!(
+        (p[0].nombre.as_str(), p[0].carpeta, p[0].elementos),
+        ("sub", true, 1)
+    );
+    drop(l);
+    // Aparece en otro sitio con su identificador: sale de la papelera, movida.
     let g = c.aplicar(&["archivo/sub/otra.txt"]);
     assert_eq!(
         (g.resumen.movidos, g.resumen.nuevos, g.resumen.versiones),
         (1, 1, 0),
-        "«archivo» es nueva; «sub» se movió dentro"
+        "«archivo» es nueva; «sub» salió de la papelera y se movió dentro"
     );
+    let l = Lector::abrir(&c.interna).unwrap();
+    assert!(atmosphere_core::papelera::lista(l.conexion())
+        .unwrap()
+        .is_empty());
+    drop(l);
     assert_eq!(file_id_de(&c, "otra.txt"), id);
     assert_eq!(c.estado("otra.txt"), "ok");
     assert_eq!(c.estado("sub"), "ok");

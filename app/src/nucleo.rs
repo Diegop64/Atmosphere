@@ -25,6 +25,7 @@ mod espacios;
 mod grandes;
 mod historial;
 mod organizar;
+mod papelera;
 mod puntos;
 mod restaurar;
 mod ritmo;
@@ -44,9 +45,10 @@ pub use historial::{
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
 pub use organizar::{NombreVista, OrganizadoVista};
+pub use papelera::{FilaPapelera, PapeleraVista, ParaEnviar, RestauradoVista};
 pub use puntos::{Comprobacion, ComprobacionVista, InfoRegistro};
 pub use restaurar::{PendienteVista, RestauracionVista};
-pub use vigilancia::{InfoArranque, InfoVigilancia};
+pub use vigilancia::{AvisoSinRecuperar, InfoArranque, InfoVigilancia};
 
 /// Resultado de una operación, con el error como texto para mostrarlo.
 pub type Resultado<T> = Result<T, String>;

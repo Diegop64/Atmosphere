@@ -20,10 +20,10 @@ use std::collections::BTreeMap;
 
 use nucleo::{
     ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes,
-    CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FiltroVista,
-    GrandeVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, NombreVista,
-    Nucleo, OrganizadoVista, PreviaVista, ReglasVista, RestauracionVista, Resultado,
-    UbicacionVista, Vista,
+    CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FilaPapelera,
+    FiltroVista, GrandeVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
+    NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar, PreviaVista, ReglasVista,
+    RestauracionVista, RestauradoVista, Resultado, UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -416,6 +416,50 @@ async fn deshacer(app: AppHandle) -> Resultado<Option<OrganizadoVista>> {
     en_segundo_plano(app, move |n| n.deshacer()).await?
 }
 
+// ── Papelera (set K) ────────────────────────────────────────────────────────────────────
+
+/// A-06: cuánto se va a enviar a la papelera y si hay que confirmar.
+#[tauri::command]
+async fn para_enviar(app: AppHandle, espacio: String, ids: Vec<String>) -> Resultado<ParaEnviar> {
+    en_segundo_plano(app, move |n| n.para_enviar(&espacio, &ids)).await?
+}
+
+/// «Enviar a la papelera» (`Supr`; HU-1.26, HU-1.28).
+#[tauri::command]
+async fn enviar_a_papelera(
+    app: AppHandle,
+    espacio: String,
+    ids: Vec<String>,
+) -> Resultado<OrganizadoVista> {
+    en_segundo_plano(app, move |n| n.enviar_a_papelera(&espacio, &ids)).await?
+}
+
+/// V-04: la papelera (`espacio` vacío: de todas las carpetas).
+#[tauri::command]
+async fn papelera(app: AppHandle, espacio: String) -> Resultado<PapeleraVista> {
+    en_segundo_plano(app, move |n| n.papelera(&espacio)).await?
+}
+
+/// V-04-E04: lo que tenía dentro una carpeta de la papelera.
+#[tauri::command]
+async fn contenido_papelera(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+) -> Resultado<Vec<FilaPapelera>> {
+    en_segundo_plano(app, move |n| n.contenido_papelera(&espacio, &id)).await?
+}
+
+/// V-04 «Restaurar» (HU-1.26, HU-1.28).
+#[tauri::command]
+async fn restaurar_de_papelera(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+) -> Resultado<RestauradoVista> {
+    en_segundo_plano(app, move |n| n.restaurar_de_papelera(&espacio, &id)).await?
+}
+
 // ── Restaurar (set G) ───────────────────────────────────────────────────────────────────
 
 /// A-07 «Restaurar» (HU-1.17). Si el archivo está en uso, queda pendiente (A-13).
@@ -636,6 +680,11 @@ pub fn run() {
             renombrar,
             mover,
             deshacer,
+            para_enviar,
+            enviar_a_papelera,
+            papelera,
+            contenido_papelera,
+            restaurar_de_papelera,
             ajustes_carpeta,
             cambiar_ajustes_carpeta,
             grandes,

@@ -347,7 +347,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-22: `.\pruebas -Completas 1k,1e,1h,1j` (`pruebas-2026-12-22_105221`), 319 de 319, con la batería K (17 pasos en Windows: lo enviado desde la app, encontrado de verdad en `$Recycle.Bin`; carpeta de 500 archivos en una sola entrada en 0,18 s y restaurada en 0,85 s, cada archivo con su `file_id`; foto de 20 MB recuperada idéntica; lo borrado en el Explorador, a la papelera; A-15) y las baterías E, H y J adaptadas. Al probar en Linux, un arreglo de rendimiento: lo vivo se calcula quitando lo oculto (D-85). Decisiones en `D-85`. Pendiente aparte: en el Mac, `papelera_del_sistema` (la parte en Swift). La revisión en la app, sin confirmar por el usuario. |
 | **Historias** | [HU-1.26](../historias/F1/HU-1.26.md) Borrar desde la app y recuperar de la papelera (M) · [HU-1.27](../historias/F1/HU-1.27.md) Borrar desde el Explorador (S) · [HU-1.28](../historias/F1/HU-1.28.md) Borrar y restaurar una carpeta entera (M) — 5 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.6, 6.10 · `INTERFAZ.md`, solo las fichas V-01, V-04 |

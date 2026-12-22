@@ -163,7 +163,7 @@ function definicionMenus() {
       SEP,
       ["Renombrar", "F2", seleccionOrganizable() ? () => empezarRenombrar() : undefined],
       ["Mover a…", "Ctrl+Mayús+M", seleccionOrganizable() ? moverADialogo : undefined],
-      ["Enviar a la papelera", "Supr"],
+      ["Enviar a la papelera", "Supr", seleccionOrganizable() ? enviarAPapelera : undefined],
       SEP,
       ["Proteger / Quitar protección", ""],
       SEP,
@@ -192,7 +192,7 @@ function definicionMenus() {
       ["Ver como estaba…", ""],
       ["Comparar dos momentos…", ""],
       SEP,
-      ["Papelera de esta carpeta", ""],
+      ["Papelera de esta carpeta", "", exp.espacio ? () => abrirPapelera(exp.espacio) : undefined],
       ["Actividad de esta carpeta", "", exp.espacio ? () => abrirActividad(exp.espacio, carpetaAbierta()) : undefined],
       ["Aprobaciones de esta carpeta", ""],
       SEP,
@@ -213,7 +213,7 @@ function definicionMenus() {
       ["Aprobaciones", "Ctrl+Mayús+A"],
       ["Tareas y transferencias", "Ctrl+J", () => abrirTareas()],
       ["Actividad", "Ctrl+Mayús+L", () => abrirActividad()],
-      ["Papelera", "Ctrl+Mayús+Supr"],
+      ["Papelera", "Ctrl+Mayús+Supr", () => abrirPapelera()],
       SEP,
       ["Siguiente carpeta compartida", "Ctrl+Av Pág"],
       ["Carpeta compartida anterior", "Ctrl+Re Pág"],
@@ -333,6 +333,7 @@ function atajos(ev) {
     if (ventana.vista === "historial") recargarHistorial();
     else if (ventana.vista === "comparar") abrirComparacion(his.izq, his.der);
     else if (ventana.vista === "actividad") cargarActividad(false);
+    else if (ventana.vista === "papelera") cargarPapelera();
     else recargarLista();
     return;
   }
@@ -341,6 +342,19 @@ function atajos(ev) {
   if (ev.key === "F2" && ventana.vista === "explorador" && !enCampo) {
     ev.preventDefault();
     empezarRenombrar();
+    return;
+  }
+  // Supr: enviar a la papelera (V-01); Ctrl+Mayús+Supr: abrir la Papelera (INTERFAZ 2.5).
+  if (ev.key === "Delete" && ev.ctrlKey && ev.shiftKey && !ev.altKey) {
+    ev.preventDefault();
+    cerrarMenus();
+    abrirPapelera();
+    return;
+  }
+  if (ev.key === "Delete" && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !enCampo
+    && ventana.vista === "explorador" && document.getElementById("dialogo").hidden) {
+    ev.preventDefault();
+    enviarAPapelera();
     return;
   }
   if (ev.ctrlKey && !ev.altKey && !enCampo && ventana.vista === "explorador"
@@ -442,9 +456,10 @@ function prepararSeparadores() {
 function marcarLateral() {
   // D-82: el panel de detalles, solo donde hay algo que seleccionar.
   document.getElementById("cuerpo").classList.toggle("vista-sin-panel",
-    !["explorador", "historial", "comparar", "actividad"].includes(ventana.vista));
+    !["explorador", "historial", "comparar", "actividad", "papelera"].includes(ventana.vista));
   document.getElementById("ir-ajustes").classList.toggle("activo", ventana.vista === "ajustes");
   document.getElementById("ir-actividad").classList.toggle("activo", ventana.vista === "actividad");
+  document.getElementById("ir-papelera").classList.toggle("activo", ventana.vista === "papelera");
   document.getElementById("ir-tareas").classList.toggle("activo", ventana.vista === "tareas");
   for (const b of document.querySelectorAll("#lista-espacios .espacio")) {
     b.classList.toggle("activo", ventana.vista === "explorador" && b.title === infoEspacio(exp.espacio)?.ruta);
@@ -537,6 +552,7 @@ async function actualizarEspacios() {
   }
   document.getElementById("indicador-tareas").setAttribute("aria-label", `Tareas y transferencias: ${cuantos(activas, "en curso", "en curso")}`);
   pintarOcupacion();
+  revisarAvisosA15();
   if (ventana.vista === "tareas") pintarTareas();
   // En Reglas, al terminar de leer la carpeta se desbloquean.
   if (ventana.vista === "carpeta" && ajc.datos?.bloqueadas && !ajc.edicion
@@ -556,6 +572,8 @@ async function actualizarEspacios() {
     await recargarLista(true);
     pintarPanel();
   }
+  // Con la papelera abierta, lo borrado fuera aparece (HU-1.27).
+  if (cambio && ventana.vista === "papelera" && !pap.ocupado) cargarPapelera();
   // Con el historial abierto, una versión nueva aparece arriba (V-03).
   if (cambio && ventana.vista === "historial" && his.espacio === exp.espacio) recargarHistorial();
   const vigilando = exp.espacios.some((e) => e.vigilancia?.activa || (e.restauraciones || []).length);
@@ -854,7 +872,8 @@ function pintarLista() {
       e ? el("div", { clase: "barra-acciones", attrs: { role: "toolbar", "aria-label": "Acciones de la carpeta" } },
         boton("Nueva carpeta", nuevaCarpeta, "secundario", { title: "Nueva carpeta (Ctrl+Mayús+N)", disabled: !puedeOrganizar() }),
         boton("Renombrar", () => empezarRenombrar(), "secundario", { title: "Renombrar (F2)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } }),
-        boton("Mover a…", moverADialogo, "secundario", { title: "Mover a otra carpeta (Ctrl+Mayús+M)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } })) : null,
+        boton("Mover a…", moverADialogo, "secundario", { title: "Mover a otra carpeta (Ctrl+Mayús+M)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } }),
+        boton("Enviar a la papelera", enviarAPapelera, "secundario", { title: "Enviar a la papelera (Supr)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } })) : null,
       el("div", { clase: "franja-carpeta", attrs: { id: "franja-carpeta" } }),
       el("div", { clase: "tabla", attrs: { role: "table", "aria-label": "Contenido de la carpeta" } }, cabecera, cuerpo)));
   pintarFranjaCarpeta();
@@ -1376,6 +1395,10 @@ async function pintarPanel() {
   }
   if (ventana.vista === "actividad") {
     pintarPanelActividad();
+    return;
+  }
+  if (ventana.vista === "papelera") {
+    pintarPanelPapelera();
     return;
   }
   const p = document.getElementById("panel-contenido");
@@ -2210,6 +2233,10 @@ const TIPOS_ACTIVIDAD = [
   ["ignorada", "Pasan a ignorarse"],
   ["renombrado", "Renombrados"],
   ["movido", "Movidos"],
+  ["papelera", "Enviados a la papelera"],
+  ["eliminado_fuera", "Eliminados fuera de Atmosphere"],
+  ["eliminado_sin_copia", "Eliminados sin poder recuperarlos"],
+  ["restaurada", "Restaurados de la papelera"],
 ];
 
 /** La ruta de la carpeta abierta en el explorador («» en la raíz). */
@@ -2236,12 +2263,20 @@ function accionEnPalabras(e) {
     case "ignorada": return "Pasó a ignorarse (reglas)";
     case "renombrado": return `Renombró «${(e.marca || "").split("/").pop()}»`;
     case "movido": return `Movió desde «${e.marca || "(raíz)"}»`;
+    case "papelera": return "Envió a la papelera";
+    case "eliminado_fuera": return "Eliminado fuera de Atmosphere (en la papelera)";
+    case "eliminado_sin_copia": return "Eliminado fuera de Atmosphere sin poder recuperarlo";
+    case "restaurada": return "Restauró de la papelera";
+    case "deshecha": return "Deshizo una carpeta nueva";
     default: return e.accion;
   }
 }
 
 /** Qué pasó y qué se puede hacer, para las entradas de aviso (V-05-E04). */
 function explicacionAviso(e) {
+  if (e.tipo === "eliminado_sin_copia") {
+    return `Se eliminó fuera de Atmosphere y no había copia previa (un archivo multimedia o de más de 50 MB). Aparece en la Papelera de Atmosphere, pero no se puede recuperar desde aquí: búscalo en ${papeleraDelSistema()}.`;
+  }
   if (e.tipo === "sobrescrita") {
     return "Otro programa cambió este archivo y no había copia de la versión anterior: era un archivo grande o un documento que se escribió encima de sí mismo. Esa versión sigue en el historial, pero ya no se puede abrir ni restaurar.";
   }
@@ -3799,6 +3834,340 @@ function crearResumen() {
   ], [crearBoton]);
 }
 
+// ── Papelera (V-04; set K: HU-1.26, HU-1.27, HU-1.28; A-06, A-15) ───────────
+
+const pap = {
+  espacio: "",       // «» = todas las carpetas compartidas
+  filas: [],         // FilaPapelera[] (lo más reciente primero)
+  ocupa: 0,
+  buscar: "",
+  sel: null,         // id de la fila seleccionada
+  abiertas: new Map(), // id de carpeta → FilaPapelera[] de dentro (V-04-E04)
+  error: null,
+  cargando: false,
+  ocupado: false,    // restaurando
+};
+
+/** Lo que el sistema llama a su papelera (A-15, V-04-E05). */
+function papeleraDelSistema() {
+  return /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "la Papelera" : "la Papelera de Windows";
+}
+
+async function abrirPapelera(espacio = "") {
+  if (ventana.vista !== "papelera" || espacio !== pap.espacio) {
+    pap.espacio = espacio || "";
+    pap.sel = null;
+    pap.abiertas = new Map();
+    pap.buscar = "";
+  }
+  ventana.vista = "papelera";
+  marcarLateral();
+  document.getElementById("ruta").textContent = "Papelera";
+  pintarNavegacion();
+  if (!exp.espacios.length) await actualizarEspacios();
+  await cargarPapelera();
+}
+
+async function cargarPapelera() {
+  pap.cargando = true;
+  try {
+    const r = await invocar("papelera", { espacio: pap.espacio });
+    pap.filas = r.filas;
+    pap.ocupa = r.ocupa;
+    pap.error = null;
+    // Lo desplegado se vuelve a pedir (puede haber cambiado).
+    for (const id of [...pap.abiertas.keys()]) {
+      const f = filaPapeleraPorId(id);
+      if (!f) { pap.abiertas.delete(id); continue; }
+      try {
+        pap.abiertas.set(id, await invocar("contenido_papelera", { espacio: f.espacio, id }));
+      } catch {
+        pap.abiertas.delete(id);
+      }
+    }
+    if (pap.sel && !filaPapeleraPorId(pap.sel)) pap.sel = null;
+    if (!pap.sel && pap.filas.length) pap.sel = pap.filas[0].id;
+  } catch (e) {
+    pap.filas = [];
+    pap.error = String(e);
+  }
+  pap.cargando = false;
+  pintarPapelera();
+  pintarPanel();
+}
+
+/** Las filas en el orden en que se ven: cada carpeta desplegada seguida de lo de dentro. */
+function filasPapeleraVisibles() {
+  const v = [];
+  const q = pap.buscar.trim().toLocaleLowerCase("es-ES");
+  const anadir = (filas, nivel) => {
+    for (const f of filas) {
+      if (nivel === 0 && q && !f.nombre.toLocaleLowerCase("es-ES").includes(q)) continue;
+      v.push({ f, nivel });
+      const dentro = pap.abiertas.get(f.id);
+      if (dentro) anadir(dentro, nivel + 1);
+    }
+  };
+  anadir(pap.filas, 0);
+  return v;
+}
+
+function filaPapeleraPorId(id) {
+  for (const f of pap.filas) if (f.id === id) return f;
+  for (const d of pap.abiertas.values()) for (const f of d) if (f.id === id) return f;
+  return null;
+}
+
+async function desplegarPapelera(f) {
+  if (pap.abiertas.has(f.id)) {
+    pap.abiertas.delete(f.id);
+  } else {
+    try {
+      pap.abiertas.set(f.id, await invocar("contenido_papelera", { espacio: f.espacio, id: f.id }));
+    } catch (e) {
+      mostrarFallo(String(e));
+      return;
+    }
+  }
+  pintarPapelera();
+}
+
+function pintarPapelera() {
+  if (ventana.vista !== "papelera") return;
+  const todas = !pap.espacio;
+  const e = infoEspacio(pap.espacio);
+  const carpeta = el("select", { attrs: { "aria-label": "Carpeta compartida" } },
+    el("option", { texto: "Todas las carpetas compartidas", attrs: { value: "" } }),
+    ...exp.espacios.map((x) => el("option", { texto: x.nombre, attrs: { value: x.id } })));
+  carpeta.value = pap.espacio;
+  carpeta.addEventListener("change", () => abrirPapelera(carpeta.value));
+  const buscar = el("input", { type: "search", clase: "pap-buscar", attrs: { "aria-label": "Buscar por nombre", placeholder: "Buscar por nombre…" } });
+  buscar.value = pap.buscar;
+  buscar.addEventListener("input", () => {
+    pap.buscar = buscar.value;
+    pintarPapelera();
+    document.querySelector(".pap-buscar")?.focus();
+  });
+  const sel = pap.sel ? filaPapeleraPorId(pap.sel) : null;
+  const partes = [
+    cabeceraVista("Papelera", todas ? "Todas las carpetas compartidas de este equipo" : (e ? e.nombre : "")),
+    el("div", { clase: "act-filtros" }, carpeta, buscar),
+    el("div", { clase: "pap-acciones", attrs: { role: "toolbar", "aria-label": "Acciones de la papelera" } },
+      boton(pap.ocupado ? "Restaurando…" : "Restaurar", () => restaurarDePapelera(sel), "primario", {
+        disabled: !sel || !sel.restaurable || pap.ocupado,
+        title: sel && !sel.restaurable ? "No se puede recuperar desde Atmosphere" : "Restaurar (Intro)",
+      }),
+      boton("Ver historial", () => historialDePapelera(sel), "secundario", { disabled: !sel || sel.carpeta }),
+      boton("Eliminar definitivamente", null, "secundario", { disabled: true, title: "Próximamente" })),
+  ];
+  if (pap.error) {
+    partes.push(el("p", { clase: "mensaje-error relleno", texto: pap.error }));
+  } else if (!pap.filas.length) {
+    partes.push(el("p", { clase: "relleno tenue", texto: pap.cargando ? "Cargando…" : "La papelera está vacía. Lo que elimines desde Atmosphere aparecerá aquí y se podrá recuperar." }));
+  } else {
+    const total = pap.filas.reduce((a, f) => a + f.tamano, 0);
+    partes.push(el("p", { clase: "pap-resumen tenue", texto: `${cuantos(pap.filas.length, "elemento", "elementos")} · ocupan ${tamano(total)} en el historial` }));
+    const visibles = filasPapeleraVisibles();
+    const cabecera = el("div", { clase: "pap-fila cabecera", attrs: { role: "row" } },
+      ...["Nombre", "Ubicación original", "Enviado", "Por", "Tamaño", "¿Se puede recuperar?"].map((t, i) => el("span", { clase: `celda${i === 4 ? " derecha" : ""}`, texto: t, attrs: { role: "columnheader" } })));
+    const lista = el("div", {
+      clase: "lista pap-lista",
+      attrs: { role: "treegrid", tabindex: "0", "aria-label": "Papelera" },
+      on: { keydown: teclaPapelera },
+    });
+    if (!visibles.length) lista.append(el("p", { clase: "relleno tenue", texto: "Nada coincide con la búsqueda." }));
+    for (const { f, nivel } of visibles) lista.append(filaPapelera(f, nivel, todas));
+    partes.push(el("div", { clase: "tabla pap-tabla" }, cabecera, lista));
+  }
+  const foco = document.activeElement?.classList.contains("pap-lista");
+  document.getElementById("central").replaceChildren(el("div", { clase: "papelera" }, ...partes));
+  if (foco) document.querySelector(".pap-lista")?.focus();
+}
+
+function filaPapelera(f, nivel, todas) {
+  const abierta = pap.abiertas.has(f.id);
+  // Lo de dentro de una carpeta desplegada ya se ve dónde está; con varias carpetas
+  // compartidas, «Todas» dice de cuál.
+  const conEspacio = todas && exp.espacios.length > 1;
+  const ubicacion = nivel > 0 ? ""
+    : (conEspacio ? [f.espacio_nombre, f.ubicacion].filter((x) => x).join(" › ") : f.ubicacion) || "(carpeta compartida)";
+  const fila = el("div", {
+    clase: `pap-fila nivel-${Math.min(nivel, 6)}${f.id === pap.sel ? " seleccionada" : ""}${f.restaurable && !f.no_recuperables ? "" : " no-recuperable"}`,
+    attrs: {
+      role: "row",
+      "aria-selected": String(f.id === pap.sel),
+      "aria-level": String(nivel + 1),
+      ...(f.carpeta ? { "aria-expanded": String(abierta) } : {}),
+    },
+    on: { click: () => seleccionarPapelera(f.id), dblclick: () => (f.carpeta ? desplegarPapelera(f) : restaurarDePapelera(f)) },
+  },
+  el("span", { clase: "celda pap-nombre", title: f.nombre },
+    f.carpeta
+      ? el("button", { type: "button", clase: "pap-desplegar", texto: abierta ? "▾" : "▸", attrs: { "aria-label": abierta ? `Plegar «${f.nombre}»` : `Desplegar «${f.nombre}»` }, on: { click: (ev) => { ev.stopPropagation(); desplegarPapelera(f); } } })
+      : el("span", { clase: "pap-hueco" }),
+    el("span", { texto: f.carpeta && nivel === 0 ? `${f.nombre} (${cuantos(f.elementos, "elemento", "elementos")})` : f.nombre })),
+  el("span", { clase: "celda tenue", texto: ubicacion, title: ubicacion }),
+  el("span", { clase: "celda", texto: nivel === 0 ? fecha(f.enviado_ms) : "" }),
+  el("span", { clase: "celda tenue", texto: nivel === 0 ? f.por : "", title: nivel === 0 ? `${f.por} · Este equipo` : "" }),
+  el("span", { clase: "celda derecha", texto: tamano(f.tamano) }),
+  el("span", { clase: "celda pap-recuperable", texto: f.recuperable, title: f.recuperable }));
+  fila.dataset.id = f.id;
+  return fila;
+}
+
+function seleccionarPapelera(id) {
+  pap.sel = id;
+  for (const x of document.querySelectorAll(".pap-lista .pap-fila")) {
+    const si = x.dataset.id === id;
+    x.classList.toggle("seleccionada", si);
+    x.setAttribute("aria-selected", String(si));
+    if (si) x.scrollIntoView({ block: "nearest" });
+  }
+  const f = filaPapeleraPorId(id);
+  const acciones = document.querySelectorAll(".pap-acciones button");
+  if (acciones.length >= 2) {
+    acciones[0].disabled = !f || !f.restaurable || pap.ocupado;
+    acciones[0].title = f && !f.restaurable ? "No se puede recuperar desde Atmosphere" : "Restaurar (Intro)";
+    acciones[1].disabled = !f || f.carpeta;
+  }
+  pintarPanel();
+}
+
+function teclaPapelera(ev) {
+  const v = filasPapeleraVisibles();
+  if (!v.length) return;
+  const i = Math.max(0, v.findIndex((x) => x.f.id === pap.sel));
+  const f = v[i]?.f;
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    ev.preventDefault();
+    const j = Math.max(0, Math.min(v.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
+    seleccionarPapelera(v[j].f.id);
+  } else if (ev.key === "ArrowRight" && f?.carpeta && !pap.abiertas.has(f.id)) {
+    ev.preventDefault();
+    desplegarPapelera(f);
+  } else if (ev.key === "ArrowLeft" && f?.carpeta && pap.abiertas.has(f.id)) {
+    ev.preventDefault();
+    desplegarPapelera(f);
+  } else if (ev.key === "Enter" && f) {
+    ev.preventDefault();
+    restaurarDePapelera(f);
+  }
+}
+
+async function restaurarDePapelera(f) {
+  if (!f || !f.restaurable || pap.ocupado) return;
+  pap.ocupado = true;
+  pintarPapelera();
+  try {
+    const r = await invocar("restaurar_de_papelera", { espacio: f.espacio, id: f.id });
+    notificar(r.aviso, false);
+    pap.sel = null;
+    await cargarPapelera();
+    actualizarEspacios();
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  pap.ocupado = false;
+  pintarPapelera();
+}
+
+async function historialDePapelera(f) {
+  if (!f || f.carpeta) return;
+  exp.espacio = f.espacio;
+  await abrirHistorial(f.espacio, f.id);
+}
+
+/** V-04: el panel de la fila seleccionada. */
+function pintarPanelPapelera() {
+  const p = document.getElementById("panel-contenido");
+  const f = pap.sel ? filaPapeleraPorId(pap.sel) : null;
+  if (!f) {
+    p.replaceChildren(el("p", { texto: "No hay nada seleccionado." }),
+      el("p", { clase: "tenue", texto: "Selecciona un elemento de la papelera para ver de dónde es y si se puede recuperar." }));
+    return;
+  }
+  const partes = [
+    el("h2", { clase: "titulo-panel", texto: f.nombre }),
+    el("p", { clase: "tenue", texto: f.carpeta ? "Carpeta" : "Archivo" }),
+    linea("Ubicación original", el("span", { texto: [f.espacio_nombre, f.ubicacion].filter((x) => x).join(" › ") })),
+    linea("Enviado", el("span", { texto: `${fecha(f.enviado_ms)} · ${f.por}` })),
+    linea("Tamaño", el("span", { texto: tamano(f.tamano) })),
+    f.carpeta ? linea("Dentro", el("span", { texto: cuantos(f.elementos, "elemento", "elementos") })) : null,
+    linea("¿Se puede recuperar?", el("span", { texto: f.recuperable })),
+  ];
+  if (!f.restaurable) {
+    partes.push(el("p", { clase: "panel-aviso", texto: `Se borró fuera de Atmosphere y su contenido no se conservó (los archivos multimedia y los de más de 50 MB no tienen copia previa). Búscalo en ${papeleraDelSistema()}.` }));
+  } else if (f.no_recuperables) {
+    partes.push(el("p", { clase: "panel-aviso", texto: `${cuantos(f.no_recuperables, "archivo de dentro no se puede recuperar", "archivos de dentro no se pueden recuperar")}: se borraron fuera de Atmosphere sin copia. Al restaurar, lo demás vuelve y ${f.no_recuperables === 1 ? "ese sigue" : "esos siguen"} en la papelera.` }));
+  }
+  partes.push(el("div", { clase: "acciones-panel" },
+    f.restaurable ? boton("Restaurar", () => restaurarDePapelera(f), "primario") : null,
+    f.carpeta ? null : boton("Ver historial", () => historialDePapelera(f), "secundario")));
+  p.replaceChildren(...partes.filter((x) => x));
+}
+
+// Enviar a la papelera desde el explorador (Supr; A-06).
+
+/** Lo seleccionado que se puede enviar a la papelera. */
+function seleccionParaPapelera() {
+  const f = seleccionOrganizable();
+  return f ? [f.id] : [];
+}
+
+async function enviarAPapelera() {
+  const ids = seleccionParaPapelera();
+  if (!ids.length) return;
+  const espacio = exp.espacio;
+  try {
+    const pe = await invocar("para_enviar", { espacio, ids });
+    if (pe.confirmar) {
+      const e = infoEspacio(espacio);
+      const de = pe.desde || e?.nombre || "la carpeta compartida";
+      const si = await confirmar("Enviar a la papelera",
+        `Vas a enviar a la papelera ${cuantos(pe.elementos, "elemento", "elementos")} (${tamano(pe.bytes)}) de ${de}. Podrás recuperarlos desde la Papelera.`,
+        "Enviar a la papelera");
+      if (!si) return;
+    }
+    const r = await invocar("enviar_a_papelera", { espacio, ids });
+    exp.seleccion = null;
+    await trasOrganizar(r, false);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+// A-15: lo borrado fuera de Atmosphere que no se puede recuperar (agrupado).
+
+const avisosA15 = new Map(); // espacio → último número visto
+
+function revisarAvisosA15() {
+  const nuevos = [];
+  for (const e of exp.espacios) {
+    const lista = e.vigilancia?.sin_recuperar || [];
+    const visto = avisosA15.get(e.id) ?? 0;
+    for (const a of lista) if (a.n > visto) nuevos.push(a);
+    if (lista.length) avisosA15.set(e.id, Math.max(visto, ...lista.map((a) => a.n)));
+  }
+  if (!nuevos.length) return;
+  const donde = papeleraDelSistema();
+  let texto;
+  if (nuevos.length === 1 && !nuevos[0].carpeta) {
+    const nombre = nuevos[0].ruta.split("/").pop();
+    texto = `${nombre} se ha eliminado fuera de Atmosphere. Búscalo en ${donde}.`;
+  } else {
+    const archivos = nuevos.reduce((s, a) => s + a.archivos, 0);
+    texto = `Se han eliminado fuera de Atmosphere ${cuantos(archivos, "archivo que no se puede recuperar", "archivos que no se pueden recuperar")} desde aquí. Búscalos en ${donde}.`;
+  }
+  const n = document.getElementById("notificacion");
+  clearTimeout(org.temporizador);
+  n.replaceChildren(
+    el("span", { clase: "notificacion-texto", texto }),
+    boton("Ver en la actividad", () => { n.hidden = true; abrirActividad(); }, "boton-texto"),
+    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: () => { n.hidden = true; } } }));
+  n.hidden = false;
+  org.temporizador = setTimeout(() => { n.hidden = true; }, 12000);
+}
+
 // ── Arranque ───────────────────────────────────────────────────────────────
 
 async function arrancar() {
@@ -3821,6 +4190,7 @@ async function arrancar() {
   document.getElementById("nav-subir").addEventListener("click", subir);
   document.getElementById("ir-tareas").addEventListener("click", () => abrirTareas());
   document.getElementById("ir-actividad").addEventListener("click", () => abrirActividad());
+  document.getElementById("ir-papelera").addEventListener("click", () => abrirPapelera());
   document.getElementById("indicador-tareas").addEventListener("click", () => abrirTareas());
   document.getElementById("estado-ocupacion").addEventListener("click", () => {
     if (exp.espacio) { exp.seleccion = null; ir(exp.espacio, "", true); }

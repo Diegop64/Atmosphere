@@ -27,6 +27,7 @@ pub mod claves;
 pub mod defender;
 pub mod enlace;
 pub mod organizar;
+pub mod papelera;
 pub mod sistema;
 pub mod sustitucion;
 pub mod usn;

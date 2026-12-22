@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use atmosphere_core::actividad::{DESHECHA, DE_LA_PAPELERA, FUERA, FUERA_SIN_COPIA};
 use atmosphere_core::almacen::{self, Almacen};
 use atmosphere_core::cola::SOBRESCRITA;
 use atmosphere_core::diferencias::{self, Tipo};
@@ -204,6 +205,9 @@ fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> Option<String> 
         }
         "retirar" => "Dejó de tener historial por una regla de la carpeta".into(),
         "restaurar" if detalle.contains(" → v") => return None,
+        "restaurar" if detalle.contains(&format!(" ({DE_LA_PAPELERA}")) => {
+            "Restaurado de la papelera".into()
+        }
         "restaurar" => "Volvió a la lista al quitar una regla".into(),
         // «antes → después» (HU-1.22): en la misma carpeta, un renombrado.
         "mover" => match detalle.split_once(atmosphere_core::actividad::FLECHA) {
@@ -229,6 +233,13 @@ fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> Option<String> 
             }
             None => format!("Movido o renombrado: «{detalle}»"),
         },
+        "borrar" if detalle.ends_with(&format!(" ({FUERA_SIN_COPIA})")) => {
+            "Eliminado fuera de Atmosphere: no se puede recuperar desde la papelera".into()
+        }
+        "borrar" if detalle.ends_with(&format!(" ({FUERA})")) => {
+            "Eliminado fuera de Atmosphere (está en la papelera)".into()
+        }
+        "borrar" if detalle.ends_with(&format!(" ({DESHECHA})")) => return None,
         "borrar" => "Enviado a la papelera".into(),
         otro => otro.into(),
     })
@@ -294,8 +305,9 @@ impl Nucleo {
             .to_path_buf();
         let fid = id(id_elemento)?;
         let l = Lector::abrir(&interna).map_err(texto)?;
+        // También de lo que está en la papelera (V-04 «Ver historial», set K).
         let d = l
-            .detalle(&fid)
+            .detalle_incluso_en_papelera(&fid)
             .map_err(texto)?
             .ok_or_else(|| "Ese archivo ya no existe.".to_string())?;
         if d.carpeta {
@@ -315,16 +327,14 @@ impl Nucleo {
                 let _ = cola.anotar_cifras(nuevas);
             }
         }
-        let camino = l.camino(&fid).map_err(texto)?.unwrap_or_default();
+        // La carpeta donde está (o estaba, si está en la papelera), sin el propio archivo.
+        let ruta = atmosphere_core::papelera::ruta_completa(l.conexion(), &fid)
+            .map_err(texto)?
+            .unwrap_or_default();
         let mut tramos: Vec<&str> = vec![a.nombre()];
-        // Sin la raíz (ya va con su nombre visible) ni el propio archivo.
-        tramos.extend(
-            camino
-                .iter()
-                .skip(1)
-                .take(camino.len().saturating_sub(2))
-                .map(|(_, n)| n.as_str()),
-        );
+        if let Some((carpeta, _)) = ruta.rsplit_once('/') {
+            tramos.extend(carpeta.split('/'));
+        }
         let categoria = d.categoria.as_deref();
         let sin_historial = if categoria == Some("asset") {
             Some(format!(
@@ -406,7 +416,7 @@ impl Nucleo {
         let fid = id(id_elemento)?;
         let l = Lector::abrir(&interna).map_err(texto)?;
         let nombre = l
-            .detalle(&fid)
+            .detalle_incluso_en_papelera(&fid)
             .map_err(texto)?
             .ok_or_else(|| "Ese archivo ya no existe.".to_string())?
             .nombre;
@@ -749,6 +759,18 @@ mod tests {
             Some("Enviado a la papelera")
         );
         assert_eq!(evento("restaurar", Some("a.md (v3 → v6)"), 10), None);
+        assert_eq!(
+            evento("restaurar", Some("docs/a.md (de la papelera)"), 10).as_deref(),
+            Some("Restaurado de la papelera")
+        );
+        assert_eq!(
+            evento("borrar", Some("docs/a.md (fuera de Atmosphere)"), 10).as_deref(),
+            Some("Eliminado fuera de Atmosphere (está en la papelera)")
+        );
+        assert_eq!(
+            evento("borrar", Some("v.jpg (fuera de Atmosphere, sin copia)"), 10).as_deref(),
+            Some("Eliminado fuera de Atmosphere: no se puede recuperar desde la papelera")
+        );
         assert_eq!(
             evento("mover", Some("docs/borrador.md → docs/informe.md"), 10).as_deref(),
             Some("Renombrado de «borrador.md» a «informe.md»")

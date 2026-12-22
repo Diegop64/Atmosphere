@@ -114,16 +114,19 @@ impl Escritor {
 /// Los de SQLite.
 pub fn por_recuperar(conn: &Connection) -> rusqlite::Result<Vec<PorRecuperar>> {
     let marca = format!("% ({})", crate::actividad::SIN_ESPACIO);
-    let mut st = conn.prepare(
-        "SELECT v.file_id, v.version_id, v.content_hash, v.size
+    let mut st = conn.prepare(&format!(
+        "{}
+         SELECT v.file_id, v.version_id, v.content_hash, v.size
            FROM versions v
-           JOIN entries e ON e.file_id = v.file_id AND e.deleted = 0 AND e.excluded = 0
+           JOIN entries e ON e.file_id = v.file_id AND e.excluded = 0
+                         AND e.file_id NOT IN ocultas
           WHERE v.storage = 'none' AND v.content_hash IS NOT NULL
             AND v.version_no = (SELECT max(version_no) FROM versions WHERE file_id = v.file_id)
             AND (SELECT l.target FROM log l
                   WHERE l.file_id = v.file_id AND l.action = 'nueva_version'
                   ORDER BY l.id DESC LIMIT 1) LIKE ?1",
-    )?;
+        crate::papelera::VIVAS
+    ))?;
     let filas = st
         .query_map(params![marca], |f| {
             let a: Vec<u8> = f.get(0)?;

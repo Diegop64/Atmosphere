@@ -1,18 +1,18 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-12-19 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-22 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 33 %
+## Avance global: 35 %
 
-`█████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░` 79 de 239 puntos · 42 de 126 historias
+`██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░` 84 de 239 puntos · 45 de 126 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 55 | 29 | 53/100 | `███████████░░░░░░░░░` 53 % |
+| 1 · Motor local (Windows) | 55 | 32 | 58/100 | `████████████░░░░░░░░` 58 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -29,7 +29,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | E1.2 Crear y explorar una carpeta compartida | 10 | 7 | `████████░░` 78 % |
 | E1.3 Versiones | 10 | 10 | `██████████` 100 % |
 | E1.4 Organizar | 5 | 4 | `████████░░` 75 % |
-| E1.5 Borrar y recuperar | 3 | 0 | `░░░░░░░░░░` 0 % |
+| E1.5 Borrar y recuperar | 3 | 3 | `██████████` 100 % |
 | E1.6 Fotos y archivos pesados | 4 | 0 | `░░░░░░░░░░` 0 % |
 | E1.7 Viaje en el tiempo | 3 | 0 | `░░░░░░░░░░` 0 % |
 | E1.8 Actividad y protecciones | 6 | 3 | `█████░░░░░` 50 % |
@@ -62,11 +62,15 @@ Ninguna.
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
 | [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | S | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | M | E1.5 Borrar y recuperar |
 | [HU-1.29](historias/F1/HU-1.29.md) | Añadir archivos a la carpeta compartida desde la app | S | E1.6 Fotos y archivos pesados |
+| [HU-1.33](historias/F1/HU-1.33.md) | Ver la carpeta compartida como estaba en el pasado | L | E1.7 Viaje en el tiempo |
+| [HU-1.38](historias/F1/HU-1.38.md) | Marcar archivos y carpetas como protegidos | S | E1.8 Actividad y protecciones |
+| [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | M | E1.8 Actividad y protecciones |
 | [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | M | E1.8 Actividad y protecciones |
+| [HU-1.42](historias/F1/HU-1.42.md) | Comprobar la coherencia de una carpeta compartida | M | E1.9 Robustez |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | M | E1.1 Esqueleto de la app |
+| [HU-1.50](historias/F1/HU-1.50.md) | Usar la app con el teclado | M | E1.1 Esqueleto de la app |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | S | E1.2 Crear y explorar una carpeta compartida |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
@@ -119,9 +123,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 23. [x] [HU-1.23](historias/F1/HU-1.23.md) Renombrar, mover y crear carpetas desde la app (M)
 24. [x] [HU-1.24](historias/F1/HU-1.24.md) Nombres que no valen en otros sistemas (S)
 25. [x] [HU-1.25](historias/F1/HU-1.25.md) Archivos en uso o que no dejan de cambiar (S)
-26. [ ] [HU-1.26](historias/F1/HU-1.26.md) Borrar desde la app y recuperar de la papelera (M)
-27. [ ] [HU-1.27](historias/F1/HU-1.27.md) Borrar desde el Explorador (S)
-28. [ ] [HU-1.28](historias/F1/HU-1.28.md) Borrar y restaurar una carpeta entera (M)
+26. [x] [HU-1.26](historias/F1/HU-1.26.md) Borrar desde la app y recuperar de la papelera (M)
+27. [x] [HU-1.27](historias/F1/HU-1.27.md) Borrar desde el Explorador (S)
+28. [x] [HU-1.28](historias/F1/HU-1.28.md) Borrar y restaurar una carpeta entera (M)
 29. [ ] [HU-1.29](historias/F1/HU-1.29.md) Añadir archivos a la carpeta compartida desde la app (S)
 30. [ ] [HU-1.30](historias/F1/HU-1.30.md) Foto con el mismo nombre y distinto contenido (M)
 31. [ ] [HU-1.31](historias/F1/HU-1.31.md) Foto que ya está en la carpeta compartida con otro nombre (M)
@@ -249,9 +253,9 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.23](historias/F1/HU-1.23.md) | Renombrar, mover y crear carpetas desde la app | 1 | M | Hecha | HU-1.22 |
 | [HU-1.24](historias/F1/HU-1.24.md) | Nombres que no valen en otros sistemas | 1 | S | Hecha | HU-1.23 |
 | [HU-1.25](historias/F1/HU-1.25.md) | Archivos en uso o que no dejan de cambiar | 1 | S | Hecha | HU-1.17 |
-| [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | 1 | M | Pendiente | HU-1.14 |
-| [HU-1.27](historias/F1/HU-1.27.md) | Borrar desde el Explorador | 1 | S | Pendiente | HU-1.26 |
-| [HU-1.28](historias/F1/HU-1.28.md) | Borrar y restaurar una carpeta entera | 1 | M | Pendiente | HU-1.26 |
+| [HU-1.26](historias/F1/HU-1.26.md) | Borrar desde la app y recuperar de la papelera | 1 | M | Hecha | HU-1.14 |
+| [HU-1.27](historias/F1/HU-1.27.md) | Borrar desde el Explorador | 1 | S | Hecha | HU-1.26 |
+| [HU-1.28](historias/F1/HU-1.28.md) | Borrar y restaurar una carpeta entera | 1 | M | Hecha | HU-1.26 |
 | [HU-1.29](historias/F1/HU-1.29.md) | Añadir archivos a la carpeta compartida desde la app | 1 | S | Pendiente | HU-1.06 |
 | [HU-1.30](historias/F1/HU-1.30.md) | Foto con el mismo nombre y distinto contenido | 1 | M | Pendiente | HU-1.29, HU-1.26 |
 | [HU-1.31](historias/F1/HU-1.31.md) | Foto que ya está en la carpeta compartida con otro nombre | 1 | M | Pendiente | HU-1.30 |

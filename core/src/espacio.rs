@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::{self, DbError, DbKind};
+use crate::papelera::VIVAS;
 
 /// Carpeta interna en la raíz de cada volumen con espacios.
 pub const CARPETA_INTERNA: &str = ".atmosphere";
@@ -324,7 +325,7 @@ pub struct Ocupacion {
     /// Historial: paquetes de bloques y archivos enteros que ya no comparten disco con el
     /// archivo actual (un enlace duro al archivo de la carpeta no ocupa nada).
     pub historial: u64,
-    /// Papelera (el set K la llena).
+    /// Papelera: lo guardado entero que ya solo usa lo que está en la papelera (set K).
     pub papelera: u64,
     /// La lista y el registro: `space.sqlite` con su diario (`-wal`).
     pub lista_y_registro: u64,
@@ -627,11 +628,14 @@ impl Lector {
     /// Recuento del espacio.
     pub fn resumen(&self) -> Result<Resumen, ErrorEspacio> {
         let (archivos, carpetas, bytes): (i64, i64, i64) = self.conn.query_row(
-            "SELECT coalesce(sum(e.kind = 'archivo'), 0),
-                    coalesce(sum(e.kind = 'carpeta' AND e.parent_id IS NOT NULL), 0),
-                    coalesce(sum(v.size), 0)
-               FROM entries e LEFT JOIN versions v ON v.version_id = e.current_version_id
-              WHERE e.deleted = 0 AND e.excluded = 0",
+            &format!(
+                "{VIVAS}
+                 SELECT coalesce(sum(e.kind = 'archivo'), 0),
+                        coalesce(sum(e.kind = 'carpeta' AND e.parent_id IS NOT NULL), 0),
+                        coalesce(sum(v.size), 0)
+                   FROM entries e LEFT JOIN versions v ON v.version_id = e.current_version_id
+                  WHERE e.file_id NOT IN ocultas AND e.excluded = 0"
+            ),
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
@@ -912,10 +916,11 @@ impl Lector {
     /// y si están ignoradas. Para las vistas previas de las reglas.
     pub fn rutas(&self) -> Result<Vec<(String, bool, bool)>, ErrorEspacio> {
         let raiz = self.datos()?.raiz_file_id;
-        let mut st = self.conn.prepare(
-            "SELECT file_id, parent_id, name, kind = 'carpeta', excluded FROM entries
-              WHERE deleted = 0 AND parent_id IS NOT NULL",
-        )?;
+        let mut st = self.conn.prepare(&format!(
+            "{VIVAS}
+             SELECT file_id, parent_id, name, kind = 'carpeta', excluded FROM entries
+              WHERE file_id NOT IN ocultas AND parent_id IS NOT NULL"
+        ))?;
         let filas = st
             .query_map([], |r| {
                 Ok((
@@ -955,11 +960,14 @@ impl Lector {
     /// Archivos y bytes que faltan por preparar (`indexando`).
     pub fn por_indexar(&self) -> Result<(u64, u64), ErrorEspacio> {
         let (n, b): (i64, i64) = self.conn.query_row(
-            "SELECT count(*), coalesce(sum(v.size), 0)
-               FROM disk_state d
-               JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0 AND e.excluded = 0
-               JOIN versions v ON v.version_id = e.current_version_id
-              WHERE d.status = 'indexando'",
+            &format!(
+                "{VIVAS}
+                 SELECT count(*), coalesce(sum(v.size), 0)
+                   FROM disk_state d
+                   JOIN entries e ON e.file_id = d.file_id AND e.excluded = 0
+                   JOIN versions v ON v.version_id = e.current_version_id
+                  WHERE d.status = 'indexando' AND e.file_id NOT IN ocultas"
+            ),
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -971,9 +979,12 @@ impl Lector {
     pub fn ocupacion(&self) -> Result<Ocupacion, ErrorEspacio> {
         let n = |x: i64| u64::try_from(x).unwrap_or(0);
         let archivos: i64 = self.conn.query_row(
-            "SELECT coalesce(sum(v.size), 0) FROM entries e
-               JOIN versions v ON v.version_id = e.current_version_id
-              WHERE e.deleted = 0 AND e.excluded = 0 AND e.kind = 'archivo'",
+            &format!(
+                "{VIVAS}
+                 SELECT coalesce(sum(v.size), 0) FROM entries e
+                   JOIN versions v ON v.version_id = e.current_version_id
+                  WHERE e.file_id NOT IN ocultas AND e.excluded = 0 AND e.kind = 'archivo'"
+            ),
             [],
             |r| r.get(0),
         )?;
@@ -984,14 +995,18 @@ impl Lector {
         // enlace duro a ese archivo: no ocupa nada aparte. Salvo si esa versión actual es una
         // restauración: el archivo restaurado es una copia (set G), no el enlace.
         let enteros: i64 = self.conn.query_row(
-            "SELECT coalesce(sum(c.size), 0) FROM contents c
-              WHERE c.storage = 'whole'
-                AND NOT EXISTS (
-                    SELECT 1 FROM entries e
-                      JOIN versions v ON v.version_id = e.current_version_id
-                     WHERE e.deleted = 0 AND v.storage = 'whole'
-                       AND v.origin <> 'restauracion'
-                       AND v.content_hash = c.content_hash)",
+            &format!(
+                "{VIVAS}
+                 SELECT coalesce(sum(c.size), 0) FROM contents c
+                  WHERE c.storage = 'whole'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM versions v
+                          JOIN entries e ON e.file_id = v.file_id
+                           AND e.current_version_id = v.version_id
+                         WHERE v.content_hash = c.content_hash AND v.storage = 'whole'
+                           AND v.origin <> 'restauracion'
+                           AND e.file_id NOT IN ocultas)"
+            ),
             [],
             |r| r.get(0),
         )?;
@@ -1002,10 +1017,12 @@ impl Lector {
             let a = self.carpeta.join(format!("{ARCHIVO_SPACE}{sufijo}"));
             base += std::fs::metadata(a).map_or(0, |m| m.len());
         }
+        // Lo que solo usa la papelera (set K) se cuenta aparte del historial.
+        let papelera = crate::papelera::ocupa(&self.conn)?;
         Ok(Ocupacion {
             archivos: n(archivos),
-            historial: n(paquetes) + n(enteros),
-            papelera: 0,
+            historial: (n(paquetes) + n(enteros)).saturating_sub(papelera),
+            papelera,
             lista_y_registro: base,
             temporales: tamano_de_carpeta(&self.carpeta.join("staging")),
         })
@@ -1118,11 +1135,12 @@ impl Lector {
             .prepare("SELECT 1 FROM large_notified LIMIT 0")
             .is_ok();
         let sql = format!(
-            "SELECT e.file_id, v.size, v.category, {}
+            "{VIVAS}
+             SELECT e.file_id, v.size, v.category, {}
                FROM entries e
                JOIN versions v ON v.version_id = e.current_version_id
                JOIN disk_state d ON d.file_id = e.file_id
-              WHERE e.deleted = 0 AND e.excluded = 0 AND e.kind = 'archivo'
+              WHERE e.file_id NOT IN ocultas AND e.excluded = 0 AND e.kind = 'archivo'
                 AND v.category IN ('texto', 'binario') AND v.size > ?1
                 AND d.status <> 'indexando'",
             if avisados {
@@ -1207,11 +1225,12 @@ impl Lector {
             [],
             |f| Ok((id16(f.get(0)?)?, f.get(1)?)),
         )?;
-        let mut st = self.conn.prepare(
-            "SELECT e.file_id, e.parent_id, e.name, e.kind = 'carpeta', d.fs_id
-               FROM entries e LEFT JOIN disk_state d ON d.file_id = e.file_id
-              WHERE e.deleted = 0 AND e.parent_id IS NOT NULL",
-        )?;
+        let mut st = self.conn.prepare(&format!(
+            "{VIVAS}
+                 SELECT e.file_id, e.parent_id, e.name, e.kind = 'carpeta', d.fs_id
+                   FROM entries e LEFT JOIN disk_state d ON d.file_id = e.file_id
+                  WHERE e.file_id NOT IN ocultas AND e.parent_id IS NOT NULL"
+        ))?;
         let filas = st
             .query_map([], |r| {
                 Ok((
@@ -1311,6 +1330,23 @@ impl Lector {
     /// Detalles de un archivo o carpeta, con lo que ocupa su historial (V-02-E05, E10;
     /// HU-1.10). `None` si no existe.
     pub fn detalle(&self, file_id: &[u8; 16]) -> Result<Option<Detalle>, ErrorEspacio> {
+        self.detalle_con(file_id, false)
+    }
+
+    /// Como [`Lector::detalle`], también de lo que está en la papelera (para ver su
+    /// historial desde V-04; set K).
+    pub fn detalle_incluso_en_papelera(
+        &self,
+        file_id: &[u8; 16],
+    ) -> Result<Option<Detalle>, ErrorEspacio> {
+        self.detalle_con(file_id, true)
+    }
+
+    fn detalle_con(
+        &self,
+        file_id: &[u8; 16],
+        incluso_borrado: bool,
+    ) -> Result<Option<Detalle>, ErrorEspacio> {
         let fila = self
             .conn
             .query_row(
@@ -1321,8 +1357,8 @@ impl Lector {
                    FROM entries e
                    LEFT JOIN versions v ON v.version_id = e.current_version_id
                    LEFT JOIN disk_state d ON d.file_id = e.file_id
-                  WHERE e.file_id = ?1 AND e.deleted = 0",
-                params![&file_id[..]],
+                  WHERE e.file_id = ?1 AND (e.deleted = 0 OR ?2)",
+                params![&file_id[..], incluso_borrado],
                 |r| {
                     let huella: Option<Vec<u8>> = r.get(9)?;
                     Ok(Detalle {

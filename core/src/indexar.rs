@@ -207,13 +207,15 @@ pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendie
         }
         None
     };
-    let mut st = conn.prepare(
-        "SELECT e.file_id, e.name, v.version_id, v.size
-           FROM disk_state d
-           JOIN entries e ON e.file_id = d.file_id AND e.deleted = 0 AND e.excluded = 0
-           JOIN versions v ON v.version_id = e.current_version_id
-          WHERE d.status = 'indexando'",
-    )?;
+    let mut st = conn.prepare(&format!(
+        "{}
+             SELECT e.file_id, e.name, v.version_id, v.size
+               FROM disk_state d
+               JOIN entries e ON e.file_id = d.file_id AND e.excluded = 0
+               JOIN versions v ON v.version_id = e.current_version_id
+              WHERE d.status = 'indexando' AND e.file_id NOT IN ocultas",
+        crate::papelera::VIVAS
+    ))?;
     let mut v: Vec<Pendiente> = st
         .query_map([], |r| {
             Ok((

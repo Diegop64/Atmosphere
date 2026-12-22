@@ -224,17 +224,14 @@ fn margen() {
     std::thread::sleep(Duration::from_secs(if cfg!(windows) { 4 } else { 7 }));
 }
 
-fn estado_disco(interna: &Path, nombre: &str) -> String {
-    Lector::abrir(interna)
+/// Si `nombre` está en la papelera, borrado fuera de Atmosphere (set K, `D-85`: lo que
+/// desaparece del disco ya no se queda «No está en el disco»).
+fn en_papelera_fuera(n: &Nucleo, espacio: &str, nombre: &str) -> bool {
+    n.papelera(espacio)
         .unwrap()
-        .conexion()
-        .query_row(
-            "SELECT d.status FROM disk_state d JOIN entries e ON e.file_id = d.file_id
-              WHERE e.name = ?1 AND e.deleted = 0",
-            params![nombre],
-            |f| f.get(0),
-        )
-        .unwrap()
+        .filas
+        .iter()
+        .any(|f| f.nombre == nombre && f.por == "fuera de Atmosphere")
 }
 
 fn comprobar_registro(r: &Relato, l: &Lector) -> u64 {
@@ -576,7 +573,7 @@ fn fase1_set_e_versionar_lo_que_cambia_en_disco() {
     r.ok("4 versiones con su huella y ningún contenido guardado");
 
     // 8 ─────────────────────────────────────────────────────────────────────────────────
-    r.paso("Lo nuevo entra con su historial; lo borrado queda «No está en el disco»; lo ignorado, no entra");
+    r.paso("Lo nuevo entra con su historial; lo borrado va a la papelera; lo ignorado, no entra");
     escribir(&raiz.join("fotos/2026/viaje.txt"), b"apuntes del viaje\n");
     escribir(&raiz.join("fotos/2026/lista.txt"), b"lista\n");
     escribir(&raiz.join("proyecto/node_modules/lib/x.js"), b"ignorado");
@@ -590,17 +587,15 @@ fn fase1_set_e_versionar_lo_que_cambia_en_disco() {
             let ok = versiones(&interna, "viaje.txt")
                 .first()
                 .is_some_and(|x| x.1.is_some())
-                && estado_disco(&interna, "borrame.txt") == "ausente";
+                && en_papelera_fuera(&n, &e.id, "borrame.txt");
             (ok && i.por_preparar == 0).then_some(())
         },
     );
     let raiz_v = n.listar(&e.id, "", "nombre", false, 0, 200).unwrap();
-    let borrado = raiz_v
-        .filas
-        .iter()
-        .find(|f| f.nombre == "borrame.txt")
-        .unwrap();
-    assert_eq!(borrado.estado, "No está en el disco");
+    assert!(
+        !raiz_v.filas.iter().any(|f| f.nombre == "borrame.txt"),
+        "ya no está en la lista"
+    );
     let l = Lector::abrir(&interna).unwrap();
     for x in ["x.js", "~$borrador.docx", "node_modules"] {
         let hay: i64 = l
@@ -613,7 +608,7 @@ fn fase1_set_e_versionar_lo_que_cambia_en_disco() {
             .unwrap();
         assert_eq!(hay, 0, "{x}");
     }
-    r.ok("fotos\\2026 entra con sus 2 textos preparados; borrame.txt sigue en la lista como «No está en el disco»");
+    r.ok("fotos\\2026 entra con sus 2 textos preparados; borrame.txt sale de la lista y va a la papelera («fuera de Atmosphere», set K)");
     r.ok("node_modules (regla) y ~$borrador.docx (temporal) no entran");
     drop(l);
 
@@ -719,8 +714,8 @@ fn fase1_set_e_versionar_lo_que_cambia_en_disco() {
     assert_eq!(sin_contenido, 0, "todas preparadas");
     r.dato("versiones de origen disco", de_disco);
     r.dato("entradas del registro", entradas);
-    assert_eq!(estado_disco(&interna, "borrame.txt"), "ausente");
-    r.ok("borrame.txt sigue «No está en el disco»; todo preparado");
+    assert!(en_papelera_fuera(&n, &e.id, "borrame.txt"));
+    r.ok("borrame.txt sigue en la papelera; todo preparado");
 
     r.fin();
 }

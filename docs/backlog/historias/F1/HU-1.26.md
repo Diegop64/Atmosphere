@@ -4,7 +4,7 @@ titulo: Borrar desde la app y recuperar de la papelera
 fase: 1
 epica: E1.5 Borrar y recuperar
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.14]
 vistas: [V-04, V-01]
 avisos: [A-06]
@@ -31,3 +31,7 @@ avisos: [A-06]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-19, set K (`D-85`): borrar desde la app (`Supr`, «Enviar a la papelera») manda el elemento a la papelera del sistema (Windows o macOS) y a la de Atmosphere. Antes, lo que no tiene copia previa (multimedia, texto de más de 50 MB) recibe un enlace duro en `whole\`: así una foto de 20 MB se recupera igual que un texto. Una revisión y `borrar` en el registro. Restaurar devuelve el mismo archivo (`file_id`) con todas sus versiones; con el nombre ocupado, «nombre (restaurado).ext» y la notificación lo dice. `Ctrl+Z` justo después lo restaura. Más de 20 elementos o una carpeta con más de 100 dentro piden confirmar (A-06).
+  - Código: `core::papelera` (lista, `sin_copia`, `enlazar`, `restaurar`), `core::cola::papelera` (escritor), `platform::papelera` (papelera del sistema), `app::nucleo::papelera` y la vista V-04 en `app/ui/main.js`.
+  - Pruebas: `core/tests/papelera.rs` (`hu126_…`, `pa05_…`, la restauración cortada), `platform/tests/papelera_del_sistema.rs` y la batería `fase1_set_k` (pasos 4 a 9).

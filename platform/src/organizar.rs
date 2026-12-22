@@ -113,6 +113,17 @@ pub fn quitar_carpeta_vacia(raiz: &Path, rel: &str) -> Result<(), ErrorOrganizar
     so::quitar_carpeta_vacia(raiz, &p, n)
 }
 
+/// Comprueba que `rel` existe y que ni él ni ninguna carpeta del camino es un enlace (antes
+/// de enviarlo a la papelera del sistema, set K).
+///
+/// # Errors
+///
+/// [`ErrorOrganizar::Enlace`], [`ErrorOrganizar::NoEsta`] u otro del sistema.
+pub fn sin_enlaces(raiz: &Path, rel: &str) -> Result<(), ErrorOrganizar> {
+    let (p, n) = separar(rel)?;
+    so::sin_enlaces(raiz, &p, n)
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)] // D-56: llamadas a Windows, cada bloque justificado con `SEGURIDAD:`
 mod so {
@@ -204,6 +215,21 @@ mod so {
             if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
                 return Err(ErrorOrganizar::NoEsta);
             }
+        }
+        Ok(())
+    }
+
+    pub(super) fn sin_enlaces(
+        raiz: &Path,
+        padre: &[&str],
+        nombre: &str,
+    ) -> Result<(), ErrorOrganizar> {
+        camino(raiz, padre)?;
+        let mut p = padre.to_vec();
+        p.push(nombre);
+        let (_, info) = abrir(&literal(raiz, &p), FILE_READ_ATTRIBUTES)?;
+        if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(ErrorOrganizar::Enlace);
         }
         Ok(())
     }
@@ -398,6 +424,19 @@ mod so {
 
     fn es_enlace(dir: &OwnedFd, nombre: &str) -> bool {
         estado(dir, nombre).is_some_and(|s| s.st_mode & libc::S_IFMT == libc::S_IFLNK)
+    }
+
+    pub(super) fn sin_enlaces(
+        raiz: &Path,
+        padre: &[&str],
+        nombre: &str,
+    ) -> Result<(), ErrorOrganizar> {
+        let dir = abrir_camino(raiz, padre)?;
+        match estado(&dir, nombre) {
+            None => Err(ErrorOrganizar::NoEsta),
+            Some(s) if s.st_mode & libc::S_IFMT == libc::S_IFLNK => Err(ErrorOrganizar::Enlace),
+            Some(_) => Ok(()),
+        }
     }
 
     pub(super) fn renombrar(

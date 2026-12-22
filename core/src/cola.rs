@@ -33,10 +33,12 @@ use crate::registro;
 use crate::reglas::{self, Politica, Regla};
 
 mod ajustes;
+mod papelera;
 mod restaurar;
 pub mod sin_espacio;
 
 pub use ajustes::{Ajuste, UMBRAL_GRANDE_MAX, UMBRAL_GRANDE_MIN};
+pub use papelera::SinRecuperar;
 pub use restaurar::{
     pendientes as restauraciones_pendientes, preparar_temporal, ruta_en, Pendiente, Restauracion,
     INTENCION_RESTAURAR,
@@ -158,6 +160,8 @@ enum Peticion {
         lote: Vec<sin_espacio::Recuperar>,
         respuesta: Sender<Result<u64, String>>,
     },
+    /// Algo que se hace con el escritor (la papelera, set K): se ejecuta en su hilo.
+    Ejecutar(Box<dyn FnOnce(&mut Escritor) + Send>),
 }
 
 /// Lo que hizo un grupo de cambios de origen `disco` (set E, `D-78`).
@@ -169,8 +173,13 @@ pub struct ResumenDisco {
     pub sin_cambios: u64,
     /// Entradas nuevas (con lo que tengan dentro).
     pub nuevos: u64,
-    /// Archivos que ya no están en el disco.
+    /// Archivos que ya no están en el disco sin haberse borrado (un archivo que desaparece
+    /// mientras se prepara su historial; lo borrado va a la papelera, `borrados`).
     pub ausentes: u64,
+    /// Archivos y carpetas borrados fuera de Atmosphere: van a la papelera (HU-1.27).
+    pub borrados: u64,
+    /// De lo borrado fuera de Atmosphere, lo que no se puede recuperar (A-15).
+    pub sin_recuperar: Vec<SinRecuperar>,
     /// Archivos y carpetas renombrados o movidos dentro de la carpeta compartida (HU-1.22).
     pub movidos: u64,
     /// Versiones anteriores que se perdieron al escribir encima de su enlace duro.
@@ -227,6 +236,8 @@ impl Cola {
         // D-69: las restauraciones cortadas entre apartar y colocar, antes de que nadie lea
         // la carpeta.
         escritor.recuperar_restauraciones()?;
+        // Set K: las restauraciones de la papelera cortadas.
+        escritor.recuperar_papelera()?;
         let (tx, rx) = mpsc::channel::<Peticion>();
         let hilo = std::thread::Builder::new()
             .name("atm-escritor".into())
@@ -308,6 +319,7 @@ impl Cola {
                             let r = escritor.guardar_punto(&punto).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
+                        Peticion::Ejecutar(f) => f(&mut escritor),
                     }
                 }
             })?;
@@ -559,6 +571,113 @@ impl Cola {
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
     }
 
+    fn ejecutar<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Escritor) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let (respuesta, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .ok_or("la cola está cerrada")?
+            .send(Peticion::Ejecutar(Box::new(move |e| {
+                let _ = respuesta.send(f(e));
+            })))
+            .map_err(|_| "el escritor del espacio no responde".to_string())?;
+        rx.recv()
+            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// Apunta una intención en el diario (`intents`, paso 0). Devuelve su número.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn apuntar_intencion(
+        &self,
+        kind: &str,
+        file_id: Option<[u8; 16]>,
+        payload: Vec<u8>,
+    ) -> Result<i64, String> {
+        let kind = kind.to_string();
+        self.ejecutar(move |e| {
+            e.apuntar_intencion(&kind, file_id, &payload)
+                .map_err(|x| x.to_string())
+        })
+    }
+
+    /// Quita una intención del diario.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn quitar_intencion(&self, intento: i64) -> Result<(), String> {
+        self.ejecutar(move |e| {
+            e.alm
+                .conexion()
+                .execute("DELETE FROM intents WHERE intent_id = ?1", params![intento])
+                .map(|_| ())
+                .map_err(|x| x.to_string())
+        })
+    }
+
+    /// Envía a la papelera desde la app (set K, HU-1.26): `cuales` (archivo o carpeta y su
+    /// ruta) ya están en la papelera del sistema; `enlazados`, los archivos sin copia a los
+    /// que se hizo un enlace en `whole\` para poder recuperarlos. Una revisión; devuelve cuál.
+    ///
+    /// # Errors
+    ///
+    /// Si ninguno sigue en la carpeta, el escritor no responde o los de SQLite.
+    pub fn enviar_a_papelera(
+        &self,
+        cuales: Vec<([u8; 16], String)>,
+        enlazados: Vec<crate::papelera::SinCopia>,
+    ) -> Result<i64, String> {
+        self.ejecutar(move |e| {
+            e.enviar_a_papelera(&cuales, &enlazados)
+                .map_err(|x| x.to_string())
+        })
+    }
+
+    /// Anota una restauración de la papelera ([`crate::papelera::restaurar`]). Devuelve la
+    /// revisión.
+    ///
+    /// # Errors
+    ///
+    /// Si ya no está en la papelera, el escritor no responde o los de SQLite.
+    pub fn restaurar_de_papelera(&self, a: crate::papelera::Anotar) -> Result<i64, String> {
+        self.ejecutar(move |e| e.restaurar_de_papelera(&a).map_err(|x| x.to_string()))
+    }
+
+    /// Lo restaurado no se pudo colocar en el disco: vuelve a la papelera.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn deshacer_restauracion(
+        &self,
+        file_id: [u8; 16],
+        ruta: String,
+        nuevas: Vec<([u8; 16], String)>,
+    ) -> Result<i64, String> {
+        self.ejecutar(move |e| {
+            e.deshacer_restauracion(&file_id, &ruta, &nuevas)
+                .map_err(|x| x.to_string())
+        })
+    }
+
+    /// Lo restaurado ya está en su sitio: cierra la intención (ver
+    /// [`crate::papelera::restaurar`]).
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn terminar_restauracion(&self, intento: i64, file_id: [u8; 16]) -> Result<(), String> {
+        self.ejecutar(move |e| {
+            e.terminar_restauracion(intento, &file_id)
+                .map_err(|x| x.to_string())
+        })
+    }
+
     pub fn sincronia_disco_normal(&self, normal: bool) {
         if let Some(tx) = self.tx.as_ref() {
             let _ = tx.send(Peticion::Sincronia { normal });
@@ -675,14 +794,21 @@ pub(crate) fn mover_en(
     let Some(padre) = carpeta_de_ruta(t, raiz, ruta_padre)? else {
         return Ok(false);
     };
-    let (padre_antes, nombre_antes, clave_antes, version): (Vec<u8>, String, String, Option<i64>) =
-        t.query_row(
-            "SELECT parent_id, name, name_key, current_version_id FROM entries WHERE file_id = ?1",
-            params![&file_id[..]],
-            |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?)),
-        )?;
+    let (padre_antes, nombre_antes, clave_antes, version, borrada): (
+        Vec<u8>,
+        String,
+        String,
+        Option<i64>,
+        bool,
+    ) = t.query_row(
+        "SELECT parent_id, name, name_key, current_version_id, deleted FROM entries
+          WHERE file_id = ?1",
+        params![&file_id[..]],
+        |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?, f.get(4)?)),
+    )?;
     let padre_antes = id16(padre_antes)?;
-    if padre_antes == padre && nombre_antes == nombre {
+    // Lo que estaba en la papelera y vuelve a aparecer en su sitio sale de ella (set K).
+    if padre_antes == padre && nombre_antes == nombre && !borrada {
         return Ok(false);
     }
     // Una carpeta no puede ir dentro de sí misma.
@@ -710,7 +836,7 @@ pub(crate) fn mover_en(
     let problema = problema_en(t, &padre, nombre, file_id)?;
     t.execute(
         "UPDATE entries SET parent_id = ?2, name = ?3, name_key = ?4, name_problem = ?5,
-                            shareable = ?5 IS NULL, changed_seq = ?6
+                            shareable = ?5 IS NULL, changed_seq = ?6, deleted = 0
           WHERE file_id = ?1",
         params![
             &file_id[..],
@@ -1161,10 +1287,12 @@ impl Escritor {
     fn entradas_con_ruta(&mut self) -> rusqlite::Result<Vec<EntradaConRuta>> {
         let raiz = self.raiz;
         let conn = self.alm.conexion();
-        let mut st = conn.prepare(
-            "SELECT file_id, parent_id, name, kind = 'carpeta', excluded FROM entries
-              WHERE deleted = 0 AND parent_id IS NOT NULL",
-        )?;
+        let mut st = conn.prepare(&format!(
+            "{}
+             SELECT file_id, parent_id, name, kind = 'carpeta', excluded FROM entries
+              WHERE file_id NOT IN ocultas AND parent_id IS NOT NULL",
+            crate::papelera::VIVAS
+        ))?;
         let filas = st
             .query_map([], |f| {
                 Ok((
@@ -1315,12 +1443,17 @@ impl Escritor {
             }
             // Lo que vuelve y nunca se llegó a leer (ignorado al crear) queda por preparar.
             t.execute(
-                "UPDATE disk_state SET status = 'indexando'
+                &format!(
+                    "{}
+                 UPDATE disk_state SET status = 'indexando'
                   WHERE file_id IN (SELECT e.file_id FROM entries e
                                       JOIN versions v ON v.version_id = e.current_version_id
                                      WHERE e.excluded = 0 AND e.deleted = 0
-                                       AND v.content_hash IS NULL)
+                                       AND v.content_hash IS NULL
+                                       AND e.file_id NOT IN ocultas)
                     AND status = 'ok'",
+                    crate::papelera::VIVAS
+                ),
                 [],
             )?;
             let hash = sha256(
@@ -1479,7 +1612,7 @@ impl Escritor {
                 equipo: &equipo,
                 accion: "borrar",
                 file_id: Some(file_id),
-                ruta: Some(ruta),
+                ruta: Some(&format!("{ruta} ({})", crate::actividad::DESHECHA)),
                 resultado: "aplicada",
                 seq: Some(seq),
             },
@@ -1528,7 +1661,10 @@ impl Escritor {
         let comparte = cambios.iter().any(|c| {
             matches!(
                 c,
-                CambioDisco::Version { .. } | CambioDisco::Nuevos(_) | CambioDisco::Mover { .. }
+                CambioDisco::Version { .. }
+                    | CambioDisco::Nuevos(_)
+                    | CambioDisco::Mover { .. }
+                    | CambioDisco::Borrado { .. }
             )
         });
         if cambios.is_empty() {
@@ -1637,6 +1773,7 @@ impl Escritor {
         let mut nuevas: Vec<Nueva> = Vec::new();
         let mut estados: Vec<EstadoDisco> = Vec::new();
         let mut movidos: Vec<([u8; 16], String, String, Option<u64>)> = Vec::new();
+        let mut borrados: Vec<([u8; 16], String)> = Vec::new();
         // Qué contenidos ya están guardados por bloques (un documento igual a un texto ya
         // guardado no necesita enlace).
         let mut por_bloques: std::collections::HashSet<[u8; 32]> = std::collections::HashSet::new();
@@ -1665,6 +1802,14 @@ impl Escritor {
                 }
             }
         }
+        let reglas_espacio = if resto
+            .iter()
+            .any(|c| matches!(c, CambioDisco::Borrado { .. }))
+        {
+            espacio::reglas_de(self.alm.conexion()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let mut l = self.alm.lote();
         for c in resto {
             match c {
@@ -1730,6 +1875,7 @@ impl Escritor {
                     desde,
                     fs_id,
                 } => movidos.push((file_id, desde, hacia, fs_id)),
+                CambioDisco::Borrado { file_id, ruta } => borrados.push((file_id, ruta)),
                 CambioDisco::Version { .. } | CambioDisco::Nuevos(_) => {}
                 CambioDisco::Estado {
                     file_id,
@@ -1747,8 +1893,12 @@ impl Escritor {
                 }
             }
         }
-        let hay_revision =
-            comparte && (!nuevas.is_empty() || !creados.is_empty() || !movidos.is_empty());
+        let hay_revision = comparte
+            && (!nuevas.is_empty()
+                || !creados.is_empty()
+                || !movidos.is_empty()
+                || !borrados.is_empty());
+
         let raiz = self.raiz;
         let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
         let op_id = uuid7();
@@ -1767,6 +1917,18 @@ impl Escritor {
                           WHERE file_id = ?1",
                         params![&file_id[..], fs(*fs_id), ahora],
                     )?;
+                    // En su mismo sitio: volvió de la papelera del sistema (set K).
+                    let (accion, texto) = if desde == hacia {
+                        (
+                            "restaurar",
+                            format!("{hacia} ({})", crate::actividad::DE_LA_PAPELERA),
+                        )
+                    } else {
+                        (
+                            "mover",
+                            format!("{desde}{}{hacia}", crate::actividad::FLECHA),
+                        )
+                    };
                     registro::anotar(
                         t,
                         &space_id,
@@ -1774,15 +1936,37 @@ impl Escritor {
                             fecha: ahora,
                             device_no,
                             equipo: &equipo,
-                            accion: "mover",
+                            accion,
                             file_id: Some(file_id),
-                            ruta: Some(&format!("{desde}{}{hacia}", crate::actividad::FLECHA)),
+                            ruta: Some(&texto),
                             resultado: "aplicada",
                             seq: Some(seq),
                         },
                     )?;
                     r.movidos += 1;
                 }
+            }
+            // Lo borrado fuera de Atmosphere va a la papelera (HU-1.27, `D-85`).
+            for (file_id, ruta) in &borrados {
+                let autor = Autor {
+                    space_id: &space_id,
+                    equipo: &equipo,
+                    device_no,
+                };
+                let (hecho, sin) = papelera::borrado_fuera(
+                    t,
+                    &autor,
+                    &whole,
+                    &reglas_espacio,
+                    file_id,
+                    ruta,
+                    seq,
+                    ahora,
+                )?;
+                if hecho {
+                    r.borrados += 1;
+                }
+                r.sin_recuperar.extend(sin);
             }
             for n in &nuevas {
                 let (no, padre, nombre): (i64, Vec<u8>, String) = t.query_row(

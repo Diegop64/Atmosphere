@@ -7,8 +7,9 @@
 //!
 //! 1. [`decidir`] la compara con la lista (`entries` y `disk_state`): si no cambió tamaño,
 //!    fecha ni identificador, no hay nada que hacer; si la ruta es nueva, se da de alta (la
-//!    carpeta más alta que falte, con lo que tenga dentro); si ya no está, queda «No está en
-//!    el disco» (borrar y renombrar son de los sets J y K).
+//!    carpeta más alta que falte, con lo que tenga dentro); si ya no está, **va a la
+//!    papelera** (set K, HU-1.27: lo más alto que falte; lo de dentro de una carpeta borrada
+//!    va con ella).
 //! 2. Lo que cambió se lee una vez con [`crate::indexar::procesar`] (huella y, si es texto,
 //!    sus bloques). [`leido`] decide: **con la misma huella no hay versión nueva**
 //!    (HU-1.13), solo se anota el tamaño y la fecha; con otra, una versión de origen `disco`.
@@ -91,10 +92,15 @@ pub enum Decision {
         /// Ruta relativa (para el registro).
         ruta: String,
     },
-    /// Ya no está en el disco.
+    /// Ya no está en el disco: se borró fuera de Atmosphere y va a la papelera (HU-1.27).
     Ausente {
-        /// Archivo.
+        /// Archivo o carpeta.
         file_id: [u8; 16],
+        /// Su ruta (con los nombres de la lista).
+        ruta: String,
+        /// En su sitio hay otra cosa (un archivo donde había una carpeta, o al revés), que
+        /// hay que dar de alta después.
+        sustituido: bool,
     },
     /// Cambió solo en mayúsculas o en la forma de los acentos (`informe.txt` →
     /// `Informe.txt`): un renombrado (HU-1.22).
@@ -158,8 +164,17 @@ pub enum CambioDisco {
     },
     /// Entradas nuevas: la más alta primero y después lo que tenga dentro.
     Nuevos(Vec<ElementoDisco>),
+    /// Un archivo o una carpeta (con lo que tenga dentro) borrado fuera de Atmosphere: va a
+    /// la papelera (HU-1.27, `D-85`).
+    Borrado {
+        /// Archivo o carpeta.
+        file_id: [u8; 16],
+        /// Su ruta (para el registro).
+        ruta: String,
+    },
     /// Un archivo o una carpeta (con lo que tenga dentro) que se renombró o movió dentro de
-    /// la carpeta compartida (HU-1.22): mismo `file_id`, mismo historial.
+    /// la carpeta compartida (HU-1.22): mismo `file_id`, mismo historial. Si estaba en la
+    /// papelera (se borró y aparece en otro sitio con su identificador), sale de ella.
     Mover {
         /// Archivo o carpeta.
         file_id: [u8; 16],
@@ -178,12 +193,13 @@ fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
     })
 }
 
-/// Rutas que nunca se miran: las exclusiones fijas, los temporales de la propia app y su
-/// carpeta interna.
+/// Rutas que nunca se miran: las exclusiones fijas, los temporales de la propia app (también
+/// el de restaurar de la papelera, set K) y su carpeta interna.
 pub fn ignorada_siempre(ruta: &str) -> bool {
     ruta.split('/').any(|c| {
         nombres::excluido_fijo(c)
             || c.starts_with(".atm-despertar-")
+            || c.starts_with(crate::papelera::PREFIJO_TEMPORAL)
             || c.contains(".atm-sust-")
             || c.eq_ignore_ascii_case(".atmosphere")
     })
@@ -328,17 +344,18 @@ fn decidir_uno(
                 if f.ruta != ruta && existe_tal_cual(raiz, &f.ruta) {
                     return Ok(Decision::Nada);
                 }
-                let estado: Option<String> = conn
-                    .query_row(
-                        "SELECT status FROM disk_state WHERE file_id = ?1",
-                        params![&f.file_id[..]],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                return Ok(if estado.as_deref() == Some("ausente") {
-                    Decision::Nada
-                } else {
-                    Decision::Ausente { file_id: f.file_id }
+                // Si tampoco está su carpeta, se borró con ella: va a la papelera dentro de
+                // la carpeta (la más alta que falte, que tendrá su propio aviso o saldrá en la
+                // lectura completa).
+                if let Some((padre, _)) = f.ruta.rsplit_once('/') {
+                    if !nombres::ruta_en_disco(raiz, padre).is_dir() {
+                        return Ok(Decision::Nada);
+                    }
+                }
+                return Ok(Decision::Ausente {
+                    file_id: f.file_id,
+                    ruta: f.ruta.clone(),
+                    sustituido: false,
                 });
             };
             let nombre_disco = ruta.rsplit('/').next().unwrap_or(ruta);
@@ -372,9 +389,13 @@ fn decidir_uno(
                 });
             }
             if d.carpeta != f.carpeta {
-                // Un archivo donde había una carpeta (o al revés): borrar y crear son de los
-                // sets J y K; de momento, lo que había queda «no está en el disco».
-                return Ok(Decision::Ausente { file_id: f.file_id });
+                // Un archivo donde había una carpeta (o al revés): lo que había va a la
+                // papelera y lo nuevo entra después.
+                return Ok(Decision::Ausente {
+                    file_id: f.file_id,
+                    ruta: f.ruta.clone(),
+                    sustituido: true,
+                });
             }
             let estado: Option<(Option<Vec<u8>>, i64, i64, String)> = conn
                 .query_row(
@@ -663,9 +684,10 @@ pub fn comparar_con_disco(
         }
     }
     for (ruta, e) in &lista {
-        if !vistas.contains(ruta.as_str()) && !e.excluida && e.status.as_deref() != Some("ausente")
-        {
-            // No está en el disco (o está dentro de algo que ahora no se lee).
+        if !vistas.contains(ruta.as_str()) && !e.excluida {
+            // No está en el disco (o está dentro de algo que ahora no se lee): se revisa, y
+            // si se borró va a la papelera. También lo que quedó «No está en el disco» antes
+            // del set K.
             revisar.push(ruta.clone());
         }
     }
@@ -752,6 +774,11 @@ fn ruta_de(conn: &Connection, raiz: &[u8; 16], id: &[u8; 16]) -> rusqlite::Resul
 /// La entrada de la lista que es `e`, si `e` es algo que se movió o renombró: el mismo
 /// `fs_id`, la misma clase (archivo o carpeta) y ya no está donde estaba. Devuelve su
 /// `file_id` y su ruta de antes.
+///
+/// También lo que está en la papelera (set K, `D-85`): algo borrado fuera de Atmosphere que
+/// aparece en otro sitio (o en el mismo: se sacó de la papelera del sistema) con su
+/// identificador. Como el sistema puede reutilizar un identificador, un archivo tiene que
+/// tener además el mismo tamaño y la misma fecha que cuando se borró.
 fn movido_de(
     conn: &Connection,
     raiz_disco: &Path,
@@ -766,28 +793,44 @@ fn movido_de(
         return Ok(None);
     }
     let mut st = conn.prepare_cached(
-        "SELECT d.file_id FROM disk_state d JOIN entries x ON x.file_id = d.file_id
-          WHERE d.fs_id = ?1 AND x.deleted = 0 AND x.excluded = 0
+        "SELECT d.file_id, d.size, d.mtime_ns FROM disk_state d
+           JOIN entries x ON x.file_id = d.file_id
+          WHERE d.fs_id = ?1 AND x.excluded = 0
             AND x.parent_id IS NOT NULL AND (x.kind = 'carpeta') = ?2",
     )?;
     let ids = st
         .query_map(params![fs.to_be_bytes().to_vec(), e.carpeta], |f| {
-            id16(f.get(0)?)
+            Ok((id16(f.get(0)?)?, f.get::<_, i64>(1)?, f.get::<_, i64>(2)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for id in ids {
+    for (id, tam, mtime) in ids {
         if ya.contains(&id) {
             continue;
         }
-        let Some(antes) = ruta_de(conn, raiz, &id)? else {
-            continue;
-        };
-        if antes == e.ruta || e.ruta.starts_with(&format!("{antes}/")) {
+        if crate::papelera::viva(conn, &id)? {
+            let Some(antes) = ruta_de(conn, raiz, &id)? else {
+                continue;
+            };
+            if antes == e.ruta || e.ruta.starts_with(&format!("{antes}/")) {
+                continue;
+            }
+            // Si sigue donde estaba, son dos nombres del mismo archivo (un enlace duro) o el
+            // sistema reutilizó el identificador: no es un movimiento.
+            if existe_tal_cual(raiz_disco, &antes) {
+                continue;
+            }
+            return Ok(Some((id, antes)));
+        }
+        // En la papelera.
+        if !e.carpeta && (u64::try_from(tam).ok() != Some(e.tamano) || mtime != e.mtime_ns) {
             continue;
         }
-        // Si sigue donde estaba, son dos nombres del mismo archivo (un enlace duro) o el
-        // sistema reutilizó el identificador: no es un movimiento.
-        if existe_tal_cual(raiz_disco, &antes) {
+        let Some(antes) = crate::papelera::ruta_completa(conn, &id)? else {
+            continue;
+        };
+        if antes != e.ruta
+            && (e.ruta.starts_with(&format!("{antes}/")) || existe_tal_cual(raiz_disco, &antes))
+        {
             continue;
         }
         return Ok(Some((id, antes)));
@@ -846,13 +889,16 @@ fn aplicar_vuelta(
                 fs_id: disco.fs_id,
                 status,
             }),
-            Decision::Ausente { file_id } => cambios.push(CambioDisco::Estado {
+            Decision::Ausente {
                 file_id,
-                tamano: 0,
-                mtime_ns: 0,
-                fs_id: None,
-                status: "ausente",
-            }),
+                ruta,
+                sustituido,
+            } => {
+                if sustituido {
+                    otra_vuelta.push(o.clone());
+                }
+                cambios.push(CambioDisco::Borrado { file_id, ruta });
+            }
             Decision::Mover {
                 file_id,
                 desde,
@@ -996,8 +1042,28 @@ fn aplicar_vuelta(
                 }
             }
         }
-        cambios.retain(|c| {
-            !matches!(c, CambioDisco::Estado { file_id, status: "ausente", .. } if fuera.contains(file_id))
+        cambios.retain(|c| match c {
+            CambioDisco::Estado {
+                file_id,
+                status: "ausente",
+                ..
+            }
+            | CambioDisco::Borrado { file_id, .. } => !fuera.contains(file_id),
+            _ => true,
+        });
+    }
+    // Lo borrado dentro de otra carpeta borrada en este mismo grupo va con ella.
+    let carpetas_borradas: Vec<String> = cambios
+        .iter()
+        .filter_map(|c| match c {
+            CambioDisco::Borrado { ruta, .. } => Some(ruta.clone()),
+            _ => None,
+        })
+        .collect();
+    if carpetas_borradas.len() > 1 {
+        cambios.retain(|c| match c {
+            CambioDisco::Borrado { ruta, .. } => !carpetas_borradas.iter().any(|b| dentro(ruta, b)),
+            _ => true,
         });
     }
     drop(lector);
