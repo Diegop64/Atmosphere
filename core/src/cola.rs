@@ -39,6 +39,7 @@ pub mod sin_espacio;
 
 pub use ajustes::{Ajuste, UMBRAL_GRANDE_MAX, UMBRAL_GRANDE_MIN};
 pub use papelera::SinRecuperar;
+pub(crate) use restaurar::nombres_en_intenciones;
 pub use restaurar::{
     pendientes as restauraciones_pendientes, preparar_temporal, ruta_en, Pendiente, Restauracion,
     INTENCION_RESTAURAR,
@@ -238,6 +239,8 @@ impl Cola {
         escritor.recuperar_restauraciones()?;
         // Set K: las restauraciones de la papelera cortadas.
         escritor.recuperar_papelera()?;
+        // Set L: lo que vuelve al quitar una regla, cortado a mitad (HU-1.43).
+        escritor.recuperar_incorporar()?;
         let (tx, rx) = mpsc::channel::<Peticion>();
         let hilo = std::thread::Builder::new()
             .name("atm-escritor".into())
@@ -585,6 +588,28 @@ impl Cola {
             .map_err(|_| "el escritor del espacio no responde".to_string())?;
         rx.recv()
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
+    }
+
+    /// «Arreglar» de la comprobación de coherencia (HU-1.42): olvida lo que se sabía del
+    /// disco de estos archivos (su fecha pasa a -1), para que el reconciliador los vuelva a
+    /// leer aunque su tamaño y su fecha digan que no cambiaron: lo que hay en el disco manda.
+    /// No crea revisión.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn olvidar_disco(&self, ids: Vec<[u8; 16]>) -> Result<(), String> {
+        self.ejecutar(move |e| {
+            let t = e.alm.conexion().transaction().map_err(|x| x.to_string())?;
+            for id in &ids {
+                t.execute(
+                    "UPDATE disk_state SET mtime_ns = -1, status = 'ok' WHERE file_id = ?1",
+                    params![&id[..]],
+                )
+                .map_err(|x| x.to_string())?;
+            }
+            t.commit().map_err(|x| x.to_string())
+        })
     }
 
     /// Apunta una intención en el diario (`intents`, paso 0). Devuelve su número.
@@ -951,6 +976,10 @@ fn purgar_d59(
     Ok((purgadas, borrar_whole))
 }
 
+/// `intents.kind` de una incorporación (lo que vuelve al quitar una regla): `step` es la
+/// revisión con la que entra y `payload`, la ruta de su carpeta (set L, HU-1.43).
+pub const INTENCION_INCORPORAR: &str = "incorporar";
+
 /// Marca de las entradas «purgar» del registro cuyo contenido se cambió fuera de la app sin
 /// copia previa: «ruta (vN, sobrescrita)» (HU-1.20).
 pub const SOBRESCRITA: &str = "sobrescrita";
@@ -1047,7 +1076,9 @@ impl Escritor {
             let lote = lote.map_err(|e| fallo(&format!("no se pudo leer la carpeta: {e}")))?;
             self.lote_de_alta(&lote, &mut rutas, &mut r, 1)?;
             r.lotes += 1;
+            crate::fallos::punto("alta-lote");
         }
+        crate::fallos::punto("alta-antes-de-cerrar");
         // Cierre: una sola revisión, la 1, con su operación y su entrada en el registro.
         // Los recuentos salen de la base: incluyen lo que entró antes de un corte.
         let (archivos, carpetas, bytes): (i64, i64, i64) = self.alm.conexion().query_row(
@@ -1474,6 +1505,7 @@ impl Escritor {
             cambio.seq = Some(seq);
         }
         t.commit()?;
+        crate::fallos::punto("reglas-confirmadas");
         cambio.retirados = retirar.len() as u64;
         cambio.devueltos = devolver.len() as u64;
         cambio.por_leer = devolver
@@ -1497,6 +1529,15 @@ impl Escritor {
             .conexion()
             .query_row("SELECT seq FROM space", [], |f| f.get(0))?;
         let seq = seq + 1;
+        // HU-1.43: cada lote entra en su transacción con la revisión `seq`, que se cierra al
+        // final. Si el proceso muere entre medias, al abrir la cola se cierra con lo que entró
+        // (`recuperar_incorporar`): la revisión del espacio nunca se queda por detrás.
+        self.alm.conexion().execute(
+            "INSERT INTO intents (kind, file_id, step, payload, created_at)
+             VALUES (?1, NULL, ?2, ?3, ?4)",
+            params![INTENCION_INCORPORAR, seq, desde.as_bytes(), ahora_ms()],
+        )?;
+        let intento = self.alm.conexion().last_insert_rowid();
         let antes: i64 =
             self.alm
                 .conexion()
@@ -1513,18 +1554,38 @@ impl Escritor {
         for lote in lotes {
             let lote = lote.map_err(ErrorAlmacen::Parametros)?;
             self.lote_de_alta(&lote, &mut rutas, &mut r, seq)?;
+            // HU-1.43: un lote dentro, sin la revisión que lo cierra.
+            crate::fallos::punto("incorporar-lote");
         }
         let despues: i64 =
             self.alm
                 .conexion()
                 .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
         let nuevos = u64::try_from(despues - antes).unwrap_or(0);
-        if nuevos > 0 {
-            let carpeta = rutas[desde];
-            let (space_id, equipo, device_no, op_id) =
-                (self.space_id, self.equipo, self.device_no, r.op_id);
-            let ahora = ahora_ms();
-            let t = self.alm.conexion().transaction()?;
+        self.cerrar_incorporar(intento, desde, seq, nuevos > 0)?;
+        Ok(nuevos)
+    }
+
+    /// Cierra una incorporación (lo que vuelve al quitar una regla): con algo nuevo, su
+    /// revisión (`applied_ops`, `children_seq` de la carpeta, `crear` en el registro y
+    /// `space.seq`); y quita la intención.
+    fn cerrar_incorporar(
+        &mut self,
+        intento: i64,
+        desde: &str,
+        seq: i64,
+        hubo: bool,
+    ) -> Result<(), ErrorAlmacen> {
+        let carpeta = if hubo {
+            self.rutas_ya_dadas_de_alta()?.get(desde).copied()
+        } else {
+            None
+        };
+        let (space_id, equipo, device_no, op_id) =
+            (self.space_id, self.equipo, self.device_no, uuid7());
+        let ahora = ahora_ms();
+        let t = self.alm.conexion().transaction()?;
+        if hubo {
             let hash = sha256(
                 &Mapa::nuevo()
                     .con(0, Valor::Texto("atmosphere-op-local-v1".into()))
@@ -1539,10 +1600,12 @@ impl Escritor {
                  VALUES (?1, ?2, 0, ?3, 'aplicada', ?4, ?5)",
                 params![device_no, &op_id[..], &hash[..], seq, ahora],
             )?;
-            t.execute(
-                "UPDATE entries SET children_seq = ?2 WHERE file_id = ?1",
-                params![&carpeta[..], seq],
-            )?;
+            if let Some(c) = carpeta {
+                t.execute(
+                    "UPDATE entries SET children_seq = ?2 WHERE file_id = ?1",
+                    params![&c[..], seq],
+                )?;
+            }
             registro::anotar(
                 &t,
                 &space_id,
@@ -1551,16 +1614,44 @@ impl Escritor {
                     device_no,
                     equipo: &equipo,
                     accion: "crear",
-                    file_id: Some(&carpeta),
+                    file_id: carpeta.as_ref(),
                     ruta: Some(desde),
                     resultado: "aplicada",
                     seq: Some(seq),
                 },
             )?;
             t.execute("UPDATE space SET seq = ?1", params![seq])?;
-            t.commit()?;
         }
-        Ok(nuevos)
+        t.execute("DELETE FROM intents WHERE intent_id = ?1", params![intento])?;
+        t.commit()?;
+        Ok(())
+    }
+
+    /// Al abrir: las incorporaciones cortadas (HU-1.43). Lo que entró con la revisión
+    /// apuntada se cierra; lo que no llegó a entrar lo encontrará la lectura completa.
+    fn recuperar_incorporar(&mut self) -> Result<u64, ErrorAlmacen> {
+        let abiertas: Vec<(i64, i64, Vec<u8>)> = self
+            .alm
+            .conexion()
+            .prepare("SELECT intent_id, step, payload FROM intents WHERE kind = ?1")?
+            .query_map(params![INTENCION_INCORPORAR], |f| {
+                Ok((f.get(0)?, f.get(1)?, f.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let n = abiertas.len() as u64;
+        for (intento, seq, desde) in abiertas {
+            let desde = String::from_utf8_lossy(&desde).into_owned();
+            let (actual, entraron): (i64, i64) = self.alm.conexion().query_row(
+                "SELECT (SELECT seq FROM space),
+                        (SELECT count(*) FROM entries WHERE created_seq = ?1)",
+                params![seq],
+                |f| Ok((f.get(0)?, f.get(1)?)),
+            )?;
+            // Solo si nada ha usado esa revisión después (siempre, al abrir la cola).
+            let hubo = entraron > 0 && actual < seq;
+            self.cerrar_incorporar(intento, &desde, seq, hubo)?;
+        }
+        Ok(n)
     }
 
     fn quitar_carpeta_nueva(&mut self, file_id: &[u8; 16], ruta: &str) -> rusqlite::Result<i64> {

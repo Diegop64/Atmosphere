@@ -194,13 +194,15 @@ fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
 }
 
 /// Rutas que nunca se miran: las exclusiones fijas, los temporales de la propia app (también
-/// el de restaurar de la papelera, set K) y su carpeta interna.
+/// el de restaurar de la papelera, set K, y el apartado de una restauración, set L) y su
+/// carpeta interna.
 pub fn ignorada_siempre(ruta: &str) -> bool {
     ruta.split('/').any(|c| {
         nombres::excluido_fijo(c)
             || c.starts_with(".atm-despertar-")
             || c.starts_with(crate::papelera::PREFIJO_TEMPORAL)
             || c.contains(".atm-sust-")
+            || c.contains(".atm-apartado-")
             || c.eq_ignore_ascii_case(".atmosphere")
     })
 }

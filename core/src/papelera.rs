@@ -812,6 +812,8 @@ pub fn colocar(
             p.resultado.ruta
         )));
     }
+    // HU-1.43: colocado, con la intención todavía abierta.
+    crate::fallos::punto("papelera-colocada");
     let _ = cola.terminar_restauracion(p.intento, p.file_id);
     Ok(p.resultado)
 }
@@ -1031,6 +1033,8 @@ pub fn preparar(
             "no se ha podido escribir lo restaurado: {e}"
         )));
     }
+    // HU-1.43: el temporal escrito y la intención apuntada, sin nada en la lista.
+    crate::fallos::punto("papelera-temporal-escrito");
     // Cómo queda cada cosa en el disco (el renombrado no cambia identificador ni fecha).
     let mut en_disco: Vec<([u8; 16], EnDisco)> = Vec::with_capacity(escribir.len() + 1);
     let mirar = |rel: &str| {
@@ -1092,6 +1096,8 @@ pub fn preparar(
             return Err(ErrorRestaurar::Otro(e));
         }
     };
+    // HU-1.43: ya en la lista, todavía sin colocar en su sitio.
+    crate::fallos::punto("papelera-anotada");
     Ok(Preparada {
         intento,
         file_id: *file_id,

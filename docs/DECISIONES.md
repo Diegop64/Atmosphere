@@ -1434,6 +1434,42 @@ Además, decidido al hacerlo:
 - «Eliminar definitivamente» (fase 5) necesita quitar el enlace de `whole\` del multimedia en la papelera;
 - hace falta restaurar varios elementos de la papelera a la vez.
 
+### D-86 — Comprobar la carpeta y recuperarse de un cierre inesperado · Decidido (set L de la fase 1, 2026-12-22)
+
+**Problema.** HU-1.42 pide un botón que compare lo que la app cree con lo que hay de verdad, y que sirva de prueba para las demás historias de robustez. HU-1.43 pide que la app se recupere sola si se cierra de golpe a mitad de una operación: sin carpetas incoherentes, sin archivos a medias ni desaparecidos, sin la ruta vacía entre los dos renombrados de `D-69` y sin temporales sueltos (ARQ 6.1.1, 6.4; TT-0.03, TT-0.05; `H-15`). Había que decidir dónde va el botón, cuánto se lee, si se comprueba solo y qué se hace con lo que no coincide.
+
+**Opciones y elegido.** El usuario eligió (2026-12-22) las cuatro recomendadas:
+
+1. **El botón, en los dos sitios:** «Comprobar carpeta» en Ajustes de la carpeta › General (V-07), para una, y «Comprobar todas» en Ajustes y estado › Estado (V-13), en el hueco de «Integridad del historial», con una tabla como la del registro.
+2. **Se lee cada archivo entero.** La lista y el disco se comparan por la **huella** de cada archivo, no solo por tamaño y fecha. El historial se reconstruye entero: cada contenido guardado (por bloques o en `whole\`), una vez, con su huella (INV-09).
+3. **Solo con el botón.** No hay comprobación periódica (la de integridad es de la fase 5). A-39 sale cuando la última comprobación encontró versiones dañadas.
+4. **Lo que no coincide se dice y se ofrece «Arreglar»**, que lo trata como cambios hechos fuera de la app: lo que hay en el disco manda (lo que falta va a la papelera, lo nuevo entra, lo cambiado guarda una versión) y se vuelve a comprobar. Lo dañado del historial no se arregla ni se borra: se dice.
+
+Además, decidido al hacerlo:
+
+- **Qué se comprueba** (`core::coherencia`), en una transacción de solo lectura (una foto fija de la lista) mientras la app sigue en marcha:
+  - **La lista con el disco.** Cada entrada viva (sin lo de la papelera ni lo ignorado por una regla) tiene su archivo o carpeta, del mismo tipo, con la huella de su versión actual; todo lo del disco que no se ignora está en la lista; ninguna entrada viva sigue «No está en el disco». Lo de dentro de una carpeta que falta (o que ahora es un archivo) no se repite: basta con la carpeta.
+  - **El historial.** Un bloque dañado (no se lee, no casa con su huella, el registro del paquete es de otro bloque) señala **las versiones que lo usan y solo esas**.
+  - **La lista por dentro.** Cada entrada cuelga de una carpeta, su versión actual es suya, tiene una sola revisión vigente que dice lo mismo que ella (lo más alto de lo ignorado, retirado para los demás, regla 12 de 3.3), su estado en el disco, y nada va por delante de la revisión del espacio. Cada paquete mide al menos lo confirmado.
+  - No son fallos, pero se dicen: lo que otro programa tiene abierto o no deja de cambiar (no se puede leer igual), lo que aún no tiene historial preparado y las restauraciones que esperan.
+- **Lo que está pasando no es un fallo.** Antes de empezar, la app le pide a la vigilancia una lectura completa y espera a que lo mire todo (como mucho 2 minutos). Si algo no coincide, espera otra vez y **vuelve a mirar solo eso**, hasta 3 veces: lo que sigue es lo que se dice.
+- **Dónde se ve.** La comprobación va en su hilo, con su avance (esperando, disco, historial, lista) y «Cancelar»; también en Tareas. El resultado se guarda en `device.sqlite` (`coherencia:<carpeta>`), como el del registro, con hasta 2 000 diferencias y versiones dañadas con su detalle. Una versión dañada sale «Dañada» en su historial y no se abre, compara ni restaura.
+- **«Arreglar»** olvida lo que se sabía del disco de los archivos con otro contenido (su fecha pasa a -1, `Cola::olvidar_disco`), le pide a la vigilancia que mire esas rutas y vuelve a comprobar.
+- **Al arrancar** (HU-1.43), antes de que nadie lea la carpeta, el diario de intenciones termina o deshace lo cortado (ya estaba: restaurar, `D-69`, y la papelera, `D-85`). Después, en la primera lectura completa, se borran los temporales de la app que **sobran** (`core::temporales`): solo los que casan exactamente con sus nombres (`.<nombre>.atm-sust-<proceso>-<n>.tmp`, `.<nombre>.atm-apartado-<proceso>-<n>.tmp`, `.atm-restaurar-<proceso>-<n>`, `.atm-despertar-<proceso>`), de **otro** proceso y que **ninguna intención abierta** usa (una restauración que espera a que se suelte un archivo conserva el suyo). Se dicen en Tareas («Cambios con la app cerrada»). Los paquetes sin sellar salvo el último se sellan al abrir el almacén (ya estaba, TT-0.05). El apartado de una restauración tampoco lo mira nunca la vigilancia.
+- **Encontrado al probar: lo que vuelve al quitar una regla** entraba por lotes, cada uno en su transacción con la revisión siguiente, y la revisión se cerraba al final. Si el proceso moría entre medias, quedaban entradas con una revisión por delante de la del espacio y la siguiente operación habría usado la misma. Ahora la incorporación apunta una intención `incorporar` (la revisión y la carpeta) y, al abrir la cola, se cierra con lo que entró; lo que no llegó a entrar lo encuentra la lectura completa.
+- **Dónde muere la prueba** (`core::fallos`, solo en las pruebas): `bloques-escritos` y `bloques-confirmados` (cualquier lote del almacén), `paquete-nuevo`, `alta-lote`, `alta-antes-de-cerrar`, `reglas-confirmadas`, `incorporar-lote`, `restaurar-temporal`, `restaurar-apartado`, `restaurar-colocado`, `restaurar-confirmado`, `carpeta-creada`, `deshacer-carpeta`, `mover-uno`, `mover-todo`, `papelera-enlazados`, `papelera-enviados`, `papelera-temporal-escrito`, `papelera-anotada` y `papelera-colocada`.
+
+**Lo que cuesta.**
+
+- Comprobar lee la carpeta entera y el historial entero: unos minutos con carpetas de decenas de GB. Va en segundo plano y se puede cancelar.
+- Los temporales del arranque salen del recorrido de la lectura completa, que ya se hacía: no hay un recorrido más.
+
+**Revisar si**:
+
+- con carpetas muy grandes conviene una comprobación «rápida» (tamaño, fecha e identificador) además de la completa;
+- la fase 5 (integridad y copias) debe volver a usar esta comprobación, periódica y con aviso;
+- hace falta guardar en `space.sqlite` las versiones dañadas, para que no dependan de la última comprobación de este equipo.
+
 ---
 
 ## Índice de decisiones
@@ -1525,3 +1561,4 @@ Además, decidido al hacerlo:
 | D-83 | Registro de actividad: puntos de control, comprobación y poco espacio | Decidido (usuario, 2026-12-17) | 12 |
 | D-84 | Renombrar y mover: nombres que no valen, choques y «Deshacer» | Decidido (usuario, set J de la fase 1) | 12 |
 | D-85 | La papelera: papelera del sistema, multimedia recuperable y borrado en el Explorador | Decidido (usuario, set K de la fase 1) | 12 |
+| D-86 | Comprobar la carpeta y recuperarse de un cierre inesperado | Decidido (usuario, set L de la fase 1) | 12 |

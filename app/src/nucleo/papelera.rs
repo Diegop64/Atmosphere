@@ -362,6 +362,8 @@ impl Nucleo {
                     todos = false;
                 }
             }
+            // HU-1.43: los enlaces de lo que no tenía copia hechos, todavía en el disco.
+            atmosphere_core::fallos::punto("papelera-enlazados");
             let r = match sistema::enviar(&raiz, ruta) {
                 Ok(()) => Ok(()),
                 Err(ErrorOrganizar::Io(x)) => {
@@ -399,6 +401,8 @@ impl Nucleo {
             return Ok((Vec::new(), error));
         }
         let ids = hechos.iter().map(|(e, _)| *e).collect();
+        // HU-1.43: ya en la papelera del sistema, todavía vivos en la lista.
+        atmosphere_core::fallos::punto("papelera-enviados");
         cola.enviar_a_papelera(hechos, enlazados)?;
         Ok((ids, error))
     }

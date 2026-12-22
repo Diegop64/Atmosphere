@@ -21,9 +21,9 @@ use std::collections::BTreeMap;
 use nucleo::{
     ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes,
     CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FilaPapelera,
-    FiltroVista, GrandeVista, HistorialVista, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
-    NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar, PreviaVista, ReglasVista,
-    RestauracionVista, RestauradoVista, Resultado, UbicacionVista, Vista,
+    FiltroVista, GrandeVista, HistorialVista, InfoCoherencia, InfoEspacio, InfoIdentidad,
+    InfoVolumen, Inicio, NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar,
+    PreviaVista, ReglasVista, RestauracionVista, RestauradoVista, Resultado, UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -558,6 +558,34 @@ async fn comprobar_registro(app: AppHandle, espacio: String) -> Resultado<Vec<Co
     .await?
 }
 
+/// V-07 › General «Comprobar carpeta» y V-13 › Estado «Comprobar todas» (HU-1.42; `espacio`
+/// vacío: todas). Vuelve enseguida: el avance llega con `espacios`.
+#[tauri::command]
+async fn comprobar_coherencia(app: AppHandle, espacio: String) -> Resultado<()> {
+    en_segundo_plano(app, move |n| {
+        n.comprobar_coherencia((!espacio.is_empty()).then_some(espacio.as_str()))
+    })
+    .await?
+}
+
+/// «Cancelar» la comprobación de una carpeta.
+#[tauri::command]
+fn cancelar_coherencia(n: State<'_, Nucleo>, espacio: String) -> Resultado<()> {
+    n.cancelar_coherencia(&espacio)
+}
+
+/// La comprobación de una carpeta: si va, cómo va y la última (con su lista).
+#[tauri::command]
+async fn coherencia(app: AppHandle, espacio: String) -> Resultado<InfoCoherencia> {
+    en_segundo_plano(app, move |n| n.coherencia(&espacio)).await?
+}
+
+/// «Arreglar»: lo que hay en el disco manda; vuelve a comprobar.
+#[tauri::command]
+async fn arreglar_coherencia(app: AppHandle, espacio: String) -> Resultado<u64> {
+    en_segundo_plano(app, move |n| n.arreglar_coherencia(&espacio)).await?
+}
+
 /// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
 #[tauri::command]
 fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
@@ -692,6 +720,10 @@ pub fn run() {
             actividad,
             ubicar,
             comprobar_registro,
+            comprobar_coherencia,
+            cancelar_coherencia,
+            coherencia,
+            arreglar_coherencia,
             salir
         ])
         .run(tauri::generate_context!())

@@ -116,6 +116,9 @@ pub struct Recorrido {
     pub ignorados: u64,
     /// Carpetas que no se pudieron leer, con el error (se sigue con las demás).
     pub sin_leer: Vec<(String, String)>,
+    /// Temporales de la propia app que se encontraron (`atmosphere_core::temporales`): ni se
+    /// entregan ni se cuentan como excluidos.
+    pub temporales_app: Vec<String>,
     /// Si se paró porque quien recibe los lotes lo pidió.
     pub cancelado: bool,
 }
@@ -208,6 +211,16 @@ pub fn recorrer_con(
                         format!("{rel}/{}", e.nombre)
                     });
                 }
+                continue;
+            }
+            if atmosphere_core::temporales::de_la_app(&e.nombre).is_some() {
+                // Un temporal de la propia app (set L, HU-1.43): no se entrega ni se entra
+                // en él; se apunta para que el arranque lo limpie si sobra.
+                r.temporales_app.push(if rel.is_empty() {
+                    e.nombre.clone()
+                } else {
+                    format!("{rel}/{}", e.nombre)
+                });
                 continue;
             }
             if excluido_fijo(&e.nombre) {

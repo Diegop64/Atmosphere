@@ -3,16 +3,16 @@
 Generado el 2026-12-22 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 35 %
+## Avance global: 37 %
 
-`██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░` 84 de 239 puntos · 45 de 126 historias
+`███████████████░░░░░░░░░░░░░░░░░░░░░░░░░` 89 de 239 puntos · 47 de 126 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 55 | 32 | 58/100 | `████████████░░░░░░░░` 58 % |
+| 1 · Motor local (Windows) | 55 | 34 | 63/100 | `█████████████░░░░░░░` 63 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -33,7 +33,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | E1.6 Fotos y archivos pesados | 4 | 0 | `░░░░░░░░░░` 0 % |
 | E1.7 Viaje en el tiempo | 3 | 0 | `░░░░░░░░░░` 0 % |
 | E1.8 Actividad y protecciones | 6 | 3 | `█████░░░░░` 50 % |
-| E1.9 Robustez | 3 | 0 | `░░░░░░░░░░` 0 % |
+| E1.9 Robustez | 3 | 2 | `██████░░░░` 62 % |
 | E2.1 macOS | 2 | 0 | `░░░░░░░░░░` 0 % |
 | E2.2 Emparejar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
 | E2.3 Gestionar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
@@ -67,11 +67,12 @@ Ninguna.
 | [HU-1.38](historias/F1/HU-1.38.md) | Marcar archivos y carpetas como protegidos | S | E1.8 Actividad y protecciones |
 | [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | M | E1.8 Actividad y protecciones |
 | [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | M | E1.8 Actividad y protecciones |
-| [HU-1.42](historias/F1/HU-1.42.md) | Comprobar la coherencia de una carpeta compartida | M | E1.9 Robustez |
+| [HU-1.44](historias/F1/HU-1.44.md) | Aguantar una avalancha de cambios | L | E1.9 Robustez |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | M | E1.1 Esqueleto de la app |
 | [HU-1.50](historias/F1/HU-1.50.md) | Usar la app con el teclado | M | E1.1 Esqueleto de la app |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | S | E1.2 Crear y explorar una carpeta compartida |
+| [HU-5.02](historias/F5/HU-5.02.md) | Verificación periódica del historial | M | E5.1 Endurecimiento |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
 Una historia está lista cuando está pendiente y todas las historias de las que depende están hechas.
@@ -139,8 +140,8 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 39. [ ] [HU-1.39](historias/F1/HU-1.39.md) Freno de seguridad ante cambios masivos (M)
 40. [x] [HU-1.40](historias/F1/HU-1.40.md) Aviso de poco espacio libre (S)
 41. [ ] [HU-1.41](historias/F1/HU-1.41.md) Disco desconectado o carpeta movida (M)
-42. [ ] [HU-1.42](historias/F1/HU-1.42.md) Comprobar la coherencia de una carpeta compartida (M)
-43. [ ] [HU-1.43](historias/F1/HU-1.43.md) Recuperarse de un cierre inesperado (L)
+42. [x] [HU-1.42](historias/F1/HU-1.42.md) Comprobar la coherencia de una carpeta compartida (M)
+43. [x] [HU-1.43](historias/F1/HU-1.43.md) Recuperarse de un cierre inesperado (L)
 44. [ ] [HU-1.44](historias/F1/HU-1.44.md) Aguantar una avalancha de cambios (L)
 45. [ ] [HU-1.45](historias/F1/HU-1.45.md) Buscar por nombre (M)
 46. [ ] [HU-1.46](historias/F1/HU-1.46.md) Notificaciones, barra de estado e indicadores (M)
@@ -269,8 +270,8 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | 1 | M | Pendiente | HU-1.27, HU-1.36 |
 | [HU-1.40](historias/F1/HU-1.40.md) | Aviso de poco espacio libre | 1 | S | Hecha | HU-1.12 |
 | [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | 1 | M | Pendiente | HU-1.21 |
-| [HU-1.42](historias/F1/HU-1.42.md) | Comprobar la coherencia de una carpeta compartida | 1 | M | Pendiente | HU-1.17, HU-1.26 |
-| [HU-1.43](historias/F1/HU-1.43.md) | Recuperarse de un cierre inesperado | 1 | L | Pendiente | HU-1.42 |
+| [HU-1.42](historias/F1/HU-1.42.md) | Comprobar la coherencia de una carpeta compartida | 1 | M | Hecha | HU-1.17, HU-1.26 |
+| [HU-1.43](historias/F1/HU-1.43.md) | Recuperarse de un cierre inesperado | 1 | L | Hecha | HU-1.42 |
 | [HU-1.44](historias/F1/HU-1.44.md) | Aguantar una avalancha de cambios | 1 | L | Pendiente | HU-1.42, TT-0.11 |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | 1 | M | Pendiente | HU-1.05 |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | 1 | M | Pendiente | HU-1.10 |

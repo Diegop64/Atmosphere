@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.3 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, y K, `D-85`) |
+| **Estado** | v1.3 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, y L, `D-86`) |
 | **Dónde vive** | `app/ui/estilo.css` (las fichas, al principio); esta guía explica cómo se usan |
 | **Lo comprueba** | `app/tests/fase1_set_h2.rs` (fichas, modo oscuro, contraste, foco, sin estilos en línea) |
 | **Se apoya en** | [INTERFAZ.md](INTERFAZ.md) (qué hay en cada pantalla y sus textos) · ARQ 9.8 (política de contenido de la ventana) |
@@ -147,6 +147,7 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | Resultado de una comprobación | `act-resultado` (`.bien`, `.peligro`) | Lo que dice una acción que comprueba algo, encima de la lista |
 | Aviso en el panel | `panel-aviso` (`aviso-titulo`) | Qué pasó y qué se puede hacer, en el detalle de una entrada de aviso o de un elemento que necesita atención (V-02-E18: «Nombre no válido en otros equipos» con «Renombrar a "x"») |
 | Tabla de la papelera | `pap-tabla`, `pap-fila` (`nivel-N`, `.no-recuperable`), `pap-desplegar`; `pap-acciones` | Lo que se puede recuperar (V-04): las carpetas se despliegan con ▸/▾ (y `→`/`←`); lo que no se puede recuperar lleva el texto de «¿Se puede recuperar?» en el color de aviso, nunca solo el color |
+| Comprobar la carpeta | `tabla-simple coherencia` (dos columnas: Ruta o Archivo · Qué no coincide o Versión y motivo), `ruta-larga` (corta con «…» y la ruta entera en la descripción emergente); la `barra` de avance de la preparación | El resultado de «Comprobar carpeta» (V-07-E23, V-13-E06): «✓» o «(!)» delante, nunca solo el color; una versión dañada sale «Dañada» en el color de aviso y con la explicación en el panel |
 | Nombre en la fila | `campo-nombre`, `error-nombre` | Renombrar en la lista (`F2`): el campo ocupa el nombre y el error, con su propuesta, sale debajo (A-12) |
 | Notificación | `notificacion` | Lo que acaba de pasar, abajo a la derecha, con «Deshacer» si se puede (V-15-E05). Se va sola a los 8 s; la de algo que no se puede recuperar (A-15), a los 12 s y con «Ver en la actividad» |
 | Arrastrar | `cortada`, `destino` | Lo cortado (`Ctrl+X`) se ve apagado; el sitio donde se suelta, con borde de puntos del acento |
@@ -179,3 +180,4 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | 1.1 | 2026-12-17 | Set I: tabla de registro, barra de filtros con etiquetas, resultado de una comprobación y aviso en el panel (Actividad, `D-83`). |
 | 1.2 | 2026-12-18 | Set J: nombre en la fila, notificación con «Deshacer», arrastrar y el aviso de nombre no válido en el panel (`D-84`). |
 | 1.3 | 2026-12-19 | Set K: tabla de la papelera y notificación A-15 (`D-85`). |
+| 1.3 | 2026-12-22 | Set L: «Comprobar la carpeta» y la versión «Dañada» (`D-86`). Sin fichas nuevas. |

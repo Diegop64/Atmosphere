@@ -568,6 +568,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 .pap-lista .nivel-6 .pap-nombre { padding-left: 132px; }
 .panel-aviso { margin: var(--e3) 0; padding: var(--e2) var(--e3); border: 1px solid var(--aviso-borde); border-radius: var(--radio); background: var(--aviso-fondo); color: var(--texto); }
 .registro .ts-fila { grid-template-columns: minmax(140px, 1fr) 150px minmax(200px, 1.4fr); }
+/* Set L (HU-1.42): diferencias y versiones dañadas de «Comprobar carpeta». */
+.coherencia .ts-fila { grid-template-columns: minmax(200px, 1.4fr) minmax(200px, 1fr); }
+.ruta-larga { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; text-align: left; }
 .discos .poco { color: var(--peligro); font-weight: 600; }
 
 /* ── Asistentes (V-11, V-06) y diálogos ─────────────────────────────────── */

@@ -107,6 +107,8 @@ pub struct InfoEspacio {
     pub ventana_ahorro_min: u32,
     /// Puntos de control y última comprobación del registro (set I, HU-1.37).
     pub registro: super::puntos::InfoRegistro,
+    /// «Comprobar carpeta»: si va, cómo va y la última (set L, HU-1.42).
+    pub coherencia: super::coherencia::InfoCoherencia,
 }
 
 /// El avance de la preparación del historial (V-12-E03).
@@ -289,6 +291,8 @@ pub struct Abierto {
     pub(super) restauradas: AtomicU64,
     /// Puntos de control y comprobaciones del registro (set I).
     puntos: super::puntos::Estado,
+    /// «Comprobar carpeta» (set L, HU-1.42).
+    coherencia: super::coherencia::Estado,
 }
 
 impl Abierto {
@@ -312,6 +316,7 @@ impl Abierto {
             restaurando: AtomicBool::new(false),
             restauradas: AtomicU64::new(0),
             puntos: super::puntos::Estado::default(),
+            coherencia: super::coherencia::Estado::default(),
         }
     }
 
@@ -321,6 +326,10 @@ impl Abierto {
 
     pub(super) fn puntos(&self) -> &super::puntos::Estado {
         &self.puntos
+    }
+
+    pub(super) fn coherencia(&self) -> &super::coherencia::Estado {
+        &self.coherencia
     }
 
     /// La cola del espacio (se abre la primera vez).
@@ -922,6 +931,7 @@ impl Nucleo {
                 .and_then(|x| x.lock().ok().map(|x| x.vista())),
             ocupacion,
             registro: a.puntos.info(self.ultima_comprobacion(&a.space_id)),
+            coherencia: a.coherencia.info(self.ultima_coherencia(&a.space_id)),
         }
     }
 

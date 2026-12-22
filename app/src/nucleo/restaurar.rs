@@ -98,6 +98,8 @@ fn intentar(
         let destino = cola::ruta_en(raiz, &rel);
         let tmp = cola::preparar_temporal(interna, &destino, &huella, &v.guardado)
             .map_err(|e| format!("No se ha podido preparar la v{desde}: {e}"))?;
+        // HU-1.43: el temporal escrito y forzado a disco, antes de apuntar la intención.
+        atmosphere_core::fallos::punto("restaurar-temporal");
         match cola.restaurar(file_id, desde, raiz, &tmp)? {
             Restauracion::CambioEnDisco => {
                 // Primero, ese cambio como versión (DUD-38).

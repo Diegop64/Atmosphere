@@ -89,6 +89,9 @@ pub struct VersionVista {
     pub texto: bool,
     /// Huella abreviada (12 cifras).
     pub huella: Option<String>,
+    /// Si la última comprobación de la carpeta encontró que no se puede recuperar, por qué
+    /// (A-39, HU-1.42): no se puede abrir, comparar ni restaurar.
+    pub danada: Option<String>,
 }
 
 /// Un hecho del registro (V-03-E03).
@@ -320,6 +323,7 @@ impl Nucleo {
             .map_err(texto)?;
         let conserva = u64::try_from(conserva).unwrap_or(0);
         let mut versiones = l.versiones(&fid).map_err(texto)?;
+        let comprobacion = self.ultima_coherencia(&a.space_id());
         let nuevas = completar_cifras(&interna, &mut versiones, umbral);
         if !nuevas.is_empty() {
             // Es un dato derivado: si no se puede guardar, se vuelve a calcular otra vez.
@@ -399,6 +403,10 @@ impl Nucleo {
                     actual: v.actual,
                     texto: v.categoria == "texto" && v.tamano <= umbral,
                     huella: abreviada(v.huella),
+                    danada: comprobacion
+                        .as_ref()
+                        .and_then(|c| c.danada(v.version_id))
+                        .map(str::to_string),
                 })
                 .collect(),
             eventos,

@@ -443,6 +443,32 @@ impl Equipo {
         self.poner_ajuste(&clave_espacio("registro_comprobado", space_id), json)
     }
 
+    /// La última comprobación de coherencia de una carpeta (HU-1.42), como la guardó la app
+    /// (JSON).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn comprobacion_coherencia(
+        &self,
+        space_id: &[u8; 16],
+    ) -> Result<Option<String>, ErrorEquipo> {
+        self.ajuste(&clave_espacio("coherencia", space_id))
+    }
+
+    /// Guarda la última comprobación de coherencia de una carpeta.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn guardar_comprobacion_coherencia(
+        &self,
+        space_id: &[u8; 16],
+        json: &str,
+    ) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(&clave_espacio("coherencia", space_id), json)
+    }
+
     // ── Asistente ────────────────────────────────────────────────────────────
 
     /// Paso en el que está el asistente. Sin nada guardado, la bienvenida.

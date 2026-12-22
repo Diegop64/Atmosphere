@@ -370,7 +370,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-22: `.\pruebas -Completas 1` (`pruebas-2026-12-22_203723`), 342 de 342, con las 14 baterías de la fase 1 sin pasos saltados y las dos de administrador. Batería L (10 pasos en Windows, 1 329 s): un bloque dañado señala solo la v1; 10 000 operaciones aleatorias en 483 s y todo coincide; el proceso muere en cada punto y 25 veces a ciegas, y al abrir (unos 8 s) todo correcto y nada desaparecido. Encontrado con la batería: la incorporación cortada entre lotes, que ahora lleva la intención `incorporar`. Decisiones en `D-86`. Sin probar todavía en el Mac. La revisión en la app, sin confirmar por el usuario. |
 | **Historias** | [HU-1.42](../historias/F1/HU-1.42.md) Comprobar la coherencia de una carpeta compartida (M) · [HU-1.43](../historias/F1/HU-1.43.md) Recuperarse de un cierre inesperado (L) — 5 puntos |
 | **Necesita de vosotros** | Tiempo de máquina: la prueba de apagado y la de coherencia son largas |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1.1, 6.4 · `INTERFAZ.md`, solo las fichas V-13 |

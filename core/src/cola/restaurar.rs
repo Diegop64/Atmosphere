@@ -136,6 +136,23 @@ impl Datos {
     }
 }
 
+/// Los nombres del temporal y del apartado de cada restauración apuntada en el diario (para
+/// no borrarlos al limpiar los temporales del arranque, [`crate::temporales`]).
+pub(crate) fn nombres_en_intenciones(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<Vec<std::ffi::OsString>> {
+    let cargas: Vec<Vec<u8>> = conn
+        .prepare("SELECT payload FROM intents WHERE kind = ?1")?
+        .query_map([INTENCION_RESTAURAR], |f| f.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(cargas
+        .iter()
+        .filter_map(|c| Datos::leer(c))
+        .flat_map(|d| [d.temporal, d.apartado])
+        .filter_map(|p| p.file_name().map(std::ffi::OsStr::to_os_string))
+        .collect())
+}
+
 /// La ruta absoluta de `rel` (con `/`) dentro de `raiz`.
 pub fn ruta_en(raiz: &Path, rel: &str) -> PathBuf {
     crate::nombres::ruta_en_disco(raiz, rel)
@@ -481,6 +498,9 @@ impl Escritor {
         }
         crate::fallos::punto("restaurar-colocado");
         let hecha = self.confirmar_restauracion(file_id, id, &datos, &origen)?;
+        // HU-1.43: hecho y confirmado, con el apartado todavía en el disco (sin intención: lo
+        // borra la limpieza del arranque, `crate::temporales`).
+        crate::fallos::punto("restaurar-confirmado");
         if !datos.apartado.as_os_str().is_empty() {
             let _ = std::fs::remove_file(&datos.apartado);
         }

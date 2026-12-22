@@ -577,7 +577,22 @@ async function actualizarEspacios() {
   // Con el historial abierto, una versión nueva aparece arriba (V-03).
   if (cambio && ventana.vista === "historial" && his.espacio === exp.espacio) recargarHistorial();
   const vigilando = exp.espacios.some((e) => e.vigilancia?.activa || (e.restauraciones || []).length);
-  if (leyendo.length || antivirus) {
+  // «Comprobar carpeta» (HU-1.42): el avance cada segundo; al terminar, el resultado y A-39.
+  const comprobando = exp.espacios.some((e) => e.coherencia?.en_curso);
+  const hechas = exp.espacios.map((e) => e.coherencia?.hechas ?? 0).join("/");
+  const terminada = exp.marcaCoherencia !== undefined && hechas !== exp.marcaCoherencia;
+  exp.marcaCoherencia = hechas;
+  if (comprobando || terminada) {
+    if (ventana.vista === "carpeta" && ajc.pestana === "general") pintarAjustesCarpeta();
+    if (terminada) {
+      actualizarAvisos();
+      actualizarEstado();
+      if (ventana.vista === "ajustes" && ventana.seccion === "estado") abrirAjustes("estado");
+    }
+  }
+  if (comprobando) {
+    exp.sondeo = setTimeout(actualizarEspacios, 1000);
+  } else if (leyendo.length || antivirus) {
     exp.sondeo = setTimeout(async () => {
       await actualizarEspacios();
       if (ventana.vista === "explorador" && exp.espacio) {
@@ -1595,6 +1610,8 @@ async function recargarHistorial() {
     return;
   }
   if (!enHistorial()) return;
+  // Una versión dañada (HU-1.42, A-39) no se abre, compara ni restaura: como no conservada.
+  for (const v of d.versiones) if (v.danada) v.conservada = false;
   his.datos = d;
   const numeros = d.versiones.map((v) => v.numero);
   his.marcadas = his.marcadas.filter((n) => numeros.includes(n));
@@ -1699,7 +1716,7 @@ function filaVersion(v) {
     casilla.checked = marcada;
     casilla.disabled = !marcada && his.marcadas.length >= 2;
   }
-  const cambios = !v.conservada ? "No conservado"
+  const cambios = v.danada ? "Dañada" : !v.conservada ? "No conservado"
     : v.texto && v.mas !== null && v.mas !== undefined ? `+${v.mas} −${v.menos}` : "";
   const fila = el("div", {
     clase: `his-fila${v.numero === his.sel ? " seleccionada" : ""}${v.conservada ? "" : " no-conservada"}`,
@@ -1713,7 +1730,7 @@ function filaVersion(v) {
   el("span", { clase: "celda numero", texto: `v${v.numero}` }),
   el("span", { clase: "celda", texto: fecha(v.fecha_ms) }),
   el("span", { clase: "celda", texto: v.origen }),
-  el("span", { clase: `celda derecha${v.conservada ? " cifras" : ""}`, texto: cambios, title: v.conservada ? "" : "Contenido no conservado" }),
+  el("span", { clase: `celda derecha${v.conservada ? " cifras" : ""}${v.danada ? " marca-aviso" : ""}`, texto: cambios, title: v.danada ? `Historial dañado: ${v.danada}` : v.conservada ? "" : "Contenido no conservado" }),
   el("span", { clase: "celda derecha" }, tamano(v.tamano), v.actual ? el("span", { clase: "etiqueta actual", texto: "Actual" }) : null));
   fila.dataset.numero = String(v.numero);
   return fila;
@@ -1795,7 +1812,10 @@ function pintarPanelVersion() {
   ];
   if (v.texto && v.mas !== null && v.mas !== undefined) partes.push(linea("Cambios", `+${v.mas} −${v.menos} líneas`));
   partes.push(linea("Huella", v.huella || "—"));
-  if (!v.conservada) {
+  if (v.danada) {
+    partes.push(el("p", { clase: "marca-aviso", texto: `No se ha podido recuperar la v${v.numero}: el historial está dañado en esa parte. Las demás versiones no se ven afectadas.` }),
+      el("p", { clase: "tenue", texto: `Lo encontró «Comprobar carpeta»: ${v.danada}.` }));
+  } else if (!v.conservada) {
     partes.push(el("p", { clase: "marca-aviso", texto: "Contenido no conservado" }),
       el("p", { clase: "tenue", texto: v.perdida === "purgada"
         ? `De cada documento se conservan las ${his.datos.conserva} últimas versiones. Queda constancia de su tamaño, su fecha y su huella.`
@@ -2120,6 +2140,7 @@ function listaDeTareas() {
       v.push({ e, tipo: "Restaurar", grupo: "en_espera", restauracion: p });
     }
     if (e.registro?.comprobando) v.push({ e, tipo: "Comprobando el registro", grupo: "en_curso" });
+    if (e.coherencia?.en_curso) v.push({ e, tipo: "Comprobando la carpeta", grupo: "en_curso" });
     if (vg?.sin_espacio) v.push({ e, tipo: "Historial en pausa: poco espacio", grupo: "en_espera" });
     const av = e.antivirus;
     if (av && av.estado !== "no_aplica") {
@@ -2158,6 +2179,15 @@ function pintarTareas() {
         }, "secundario"));
     } else if (tipo === "Comprobando el registro") {
       partes.push(el("p", { texto: "Recorriendo toda la cadena del registro y sus puntos de control firmados." }));
+    } else if (tipo === "Comprobando la carpeta") {
+      const co = e.coherencia;
+      const pc = co.total ? Math.min(100, Math.floor((100 * co.leidos) / co.total)) : 0;
+      partes.push(el("p", { texto: FASES_COHERENCIA[co.fase] || "Comprobando…" }),
+        el("div", { clase: "barra", attrs: { role: "progressbar", "aria-valuenow": String(pc), "aria-valuemin": "0", "aria-valuemax": "100" } },
+          el("div", { clase: `barra-relleno p${Math.round(pc / 5) * 5}` })),
+        el("div", { clase: "tarea-acciones" },
+          boton("Ver", () => abrirAjustesCarpeta(e.id, "general")),
+          boton("Cancelar", async () => { await invocar("cancelar_coherencia", { espacio: e.id }); actualizarEspacios(); }, "secundario")));
     } else if (tipo === "Historial en pausa: poco espacio") {
       const vg = e.vigilancia;
       partes.push(el("p", { texto: `Quedan ${tamano(vg.libre ?? 0)} libres y Atmosphere reserva ${tamano(vg.reserva)}. Los cambios se registran sin copia de la versión anterior hasta que liberes espacio.` }));
@@ -2675,6 +2705,7 @@ function pintarAjustesCarpeta() {
     if (e.antivirus && e.antivirus.estado !== "no_aplica") {
       c.append(el("h2", { texto: "Antivirus de Windows (al crearla)" }), ...lineaAntivirus(e.antivirus));
     }
+    pintarCoherencia(c, e);
   } else if (ajc.pestana === "versiones") {
     pintarVersionesCarpeta(c);
   } else {
@@ -2682,6 +2713,121 @@ function pintarAjustesCarpeta() {
   }
   document.getElementById("central").replaceChildren(el("div", { clase: "ajustes-carpeta" },
     cabeceraVista(`Ajustes de «${e ? e.nombre : ""}»`, e ? e.ruta : null), barra, c));
+}
+
+// ── Comprobar carpeta (V-07 › General; set L, HU-1.42) ───────────────────────
+
+const FASES_COHERENCIA = {
+  esperando: "Esperando a que estén guardados los últimos cambios del disco…",
+  disco: "Comparando la lista con lo que hay en el disco (leyendo cada archivo)…",
+  historial: "Reconstruyendo cada versión del historial…",
+  lista: "Revisando la lista por dentro…",
+  repasando: "Volviendo a mirar lo que no coincidía…",
+};
+
+/** Una línea con el resultado de la última comprobación (también en V-13). */
+function resultadoCoherencia(u) {
+  if (!u) return el("span", { clase: "tenue", texto: "Sin comprobar todavía" });
+  if (u.cancelada) return el("span", { clase: "tenue", texto: "Cancelada antes de terminar" });
+  if (u.correcta) {
+    return el("span", {}, el("span", { clase: "marca-bien", texto: "✓ " }),
+      el("span", { texto: `Correcto: ${cuantos(u.archivos, "archivo", "archivos")} y ${cuantos(u.versiones, "versión", "versiones")} del historial` }));
+  }
+  const partes = [];
+  if (u.total_diferencias) partes.push(cuantos(u.total_diferencias, "diferencia con el disco", "diferencias con el disco"));
+  if (u.versiones_afectadas) partes.push(`${cuantos(u.versiones_afectadas, "versión dañada", "versiones dañadas")}`);
+  if (u.lista.length) partes.push(cuantos(u.lista.length, "problema en la lista", "problemas en la lista"));
+  return el("span", {}, el("span", { clase: "marca-aviso", texto: "(!) " }), el("span", { texto: partes.join(" · ") }));
+}
+
+function pintarCoherencia(c, e) {
+  const co = e.coherencia || {};
+  const u = co.ultima;
+  c.append(el("h2", { texto: "Comprobar la carpeta" }),
+    el("p", { clase: "tenue", texto: "Compara la lista de Atmosphere con lo que hay de verdad en el disco (leyendo cada archivo) y reconstruye cada versión del historial. Con carpetas grandes tarda unos minutos; puedes seguir usando la app." }));
+  if (co.en_curso) {
+    const pc = co.total ? Math.min(100, Math.floor((100 * co.leidos) / co.total)) : 0;
+    c.append(el("p", { texto: FASES_COHERENCIA[co.fase] || "Comprobando…", attrs: { "aria-live": "polite" } }),
+      el("div", { clase: "barra", attrs: { role: "progressbar", "aria-label": "Avance de la comprobación", "aria-valuenow": String(pc), "aria-valuemin": "0", "aria-valuemax": "100" } },
+        el("div", { clase: `barra-relleno p${Math.round(pc / 5) * 5}` })),
+      el("p", { clase: "tenue", texto: co.total ? `${pc} % · ${tamano(co.leidos)} de ${tamano(co.total)}` : "" }),
+      el("div", { clase: "acciones-panel" }, boton("Cancelar", async () => {
+        try { await invocar("cancelar_coherencia", { espacio: e.id }); } catch (err) { mostrarFallo(String(err)); }
+        actualizarEspacios();
+      }, "secundario")));
+    return;
+  }
+  c.append(linea("Última comprobación", u ? `${fecha(u.comprobada_ms)} · ${duracion(Math.max(1, Math.round(u.ms / 1000)))}` : "Nunca"),
+    linea("Resultado", resultadoCoherencia(u)));
+  if (co.error) c.append(el("p", { clase: "mensaje-error", texto: co.error }));
+  const mensaje = el("p", { attrs: { "aria-live": "polite" } });
+  const comprobar = boton("Comprobar carpeta", async () => {
+    comprobar.disabled = true;
+    try {
+      await invocar("comprobar_coherencia", { espacio: e.id });
+      await actualizarEspacios();
+    } catch (err) {
+      mensaje.className = "mensaje-error";
+      mensaje.textContent = String(err);
+      comprobar.disabled = false;
+    }
+  }, u && !u.correcta ? "secundario" : "");
+  const acciones = el("div", { clase: "acciones-panel" }, comprobar);
+  if (u && u.diferencias.length) {
+    acciones.prepend(boton("Arreglar", async () => {
+      try {
+        const n = await invocar("arreglar_coherencia", { espacio: e.id });
+        mensaje.className = "tenue";
+        mensaje.textContent = `Mirando de nuevo ${cuantos(n, "ruta", "rutas")}: lo que hay en el disco manda. Después se vuelve a comprobar.`;
+        await actualizarEspacios();
+      } catch (err) {
+        mensaje.className = "mensaje-error";
+        mensaje.textContent = String(err);
+      }
+    }));
+  }
+  c.append(acciones, mensaje);
+  if (!u || u.correcta) {
+    if (u && u.sin_leer.length) c.append(el("p", { clase: "tenue", texto: `${cuantos(u.sin_leer.length, "archivo no se ha podido leer", "archivos no se han podido leer")} porque otro programa lo estaba usando: ${u.sin_leer.slice(0, 3).map((x) => x[0]).join(", ")}${u.sin_leer.length > 3 ? "…" : ""}` }));
+    return;
+  }
+  const MAX = 50;
+  if (u.diferencias.length) {
+    c.append(el("h3", { texto: "La lista y el disco no coinciden" }),
+      el("p", { clase: "tenue", texto: "«Arreglar» lo trata como cambios hechos fuera de Atmosphere: lo que hay en el disco manda (lo que falta va a la papelera, lo nuevo entra, lo cambiado guarda una versión)." }));
+    const t = el("div", { clase: "tabla-simple coherencia", attrs: { role: "table", "aria-label": "Diferencias entre la lista y el disco" } },
+      el("div", { clase: "ts-fila cabecera", attrs: { role: "row" } },
+        el("span", { texto: "Ruta", attrs: { role: "columnheader" } }),
+        el("span", { texto: "Qué no coincide", attrs: { role: "columnheader" } })));
+    for (const d of u.diferencias.slice(0, MAX)) {
+      t.append(el("div", { clase: "ts-fila", attrs: { role: "row" } },
+        el("span", { clase: "ruta-larga", texto: d.ruta, title: d.ruta, attrs: { role: "cell" } }),
+        el("span", { texto: d.texto, attrs: { role: "cell" } })));
+    }
+    c.append(t);
+    if (u.total_diferencias > MAX) c.append(el("p", { clase: "tenue", texto: `Y ${cuantos(u.total_diferencias - MAX, "más", "más")}.` }));
+  }
+  if (u.danadas.length) {
+    c.append(el("h3", { texto: "Versiones dañadas" }),
+      el("p", { texto: `Afecta a ${cuantos(u.versiones_afectadas, "versión", "versiones")} de ${cuantos(u.archivos_afectados, "archivo", "archivos")}. Los archivos actuales no están afectados; esas versiones no se pueden abrir ni restaurar. Si tienes copia de seguridad de la carpeta .atmosphere de su disco, recupera de ella.` }));
+    const t = el("div", { clase: "tabla-simple coherencia", attrs: { role: "table", "aria-label": "Versiones dañadas" } },
+      el("div", { clase: "ts-fila cabecera", attrs: { role: "row" } },
+        el("span", { texto: "Archivo", attrs: { role: "columnheader" } }),
+        el("span", { texto: "Versión y motivo", attrs: { role: "columnheader" } })));
+    for (const d of u.danadas.slice(0, MAX)) {
+      t.append(el("div", { clase: "ts-fila", attrs: { role: "row" } },
+        el("span", { attrs: { role: "cell" } }, boton(d.ruta, () => abrirHistorial(e.id, d.id), "boton-texto ruta-larga")),
+        el("span", { texto: `v${d.numero} · ${d.motivo}`, attrs: { role: "cell" } })));
+    }
+    c.append(t);
+    if (u.versiones_afectadas > MAX) c.append(el("p", { clase: "tenue", texto: `Y ${cuantos(u.versiones_afectadas - MAX, "más", "más")}.` }));
+  }
+  if (u.lista.length) {
+    c.append(el("h3", { texto: "Problemas en la lista" }));
+    const ul = el("ul");
+    for (const x of u.lista) ul.append(el("li", { texto: x }));
+    c.append(ul);
+  }
 }
 
 // ── Versiones y protección (V-07-E11, E12; set H: HU-1.19, HU-1.20) ──────────
@@ -2843,10 +2989,13 @@ function textoArranque(a) {
   const lectura = a.ms_lectura === null || a.ms_lectura === undefined ? "la lectura completa sigue en curso"
     : `la lectura completa tardó ${(a.ms_lectura / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 })} s`
       + (a.solo_lectura && a.solo_lectura.length ? ` y encontró ${cuantos(a.solo_lectura.length, "cambio más", "cambios más")}` : a.via === "diario" ? " y no encontró nada más" : "");
+  // HU-1.43: los temporales que dejó la app al cerrarse de golpe.
+  const limpieza = a.temporales_borrados && a.temporales_borrados.length
+    ? ` Se ${a.temporales_borrados.length === 1 ? "ha borrado 1 temporal" : `han borrado ${a.temporales_borrados.length} temporales`} que la app dejó al cerrarse de golpe.` : "";
   if (a.via === "diario") {
-    return `Al abrir: ${cuantos(a.por_diario.length, "cambio hecho", "cambios hechos")} con la app cerrada, recogidos con el diario USN en ${a.ms_diario} ms; ${lectura}.`;
+    return `Al abrir: ${cuantos(a.por_diario.length, "cambio hecho", "cambios hechos")} con la app cerrada, recogidos con el diario USN en ${a.ms_diario} ms; ${lectura}.${limpieza}`;
   }
-  return `Al abrir: ${a.texto}; ${lectura}.`;
+  return `Al abrir: ${a.texto}; ${lectura}.${limpieza}`;
 }
 
 /** Las reglas que quedarían con la edición en curso, como `[patrón, política]`. */
@@ -3088,6 +3237,11 @@ function problemas(datos) {
     const u = e.registro?.ultima;
     if (u && !u.correcta) lista.push(`El registro de ${e.nombre} se ha modificado fuera de Atmosphere.`);
     else if (e.registro?.error) lista.push(`${e.nombre}: ${e.registro.error}`);
+    const co = e.coherencia?.ultima;
+    if (co && !co.correcta && !co.cancelada) {
+      if (co.versiones_afectadas) lista.push(`Parte del historial de ${e.nombre} está dañado (${cuantos(co.versiones_afectadas, "versión", "versiones")}).`);
+      if (co.total_diferencias || co.lista.length) lista.push(`La lista de ${e.nombre} no coincide con el disco.`);
+    }
   }
   return lista;
 }
@@ -3193,6 +3347,41 @@ function pintarEstado(c, datos) {
     }, "secundario");
     c.append(el("div", { clase: "acciones-panel" }, b), mensaje);
   }
+  // E06 (set L, HU-1.42): la comprobación de cada carpeta (lista, disco e historial).
+  c.append(el("h2", { texto: "Comprobación de las carpetas" }));
+  if (!exp.espacios.length) {
+    c.append(el("p", { clase: "tenue", texto: "Todavía no hay carpetas compartidas." }));
+  } else {
+    const t = el("div", { clase: "tabla-simple registro", attrs: { role: "table", "aria-label": "Comprobación de cada carpeta compartida" } },
+      el("div", { clase: "ts-fila cabecera", attrs: { role: "row" } },
+        el("span", { texto: "Carpeta", attrs: { role: "columnheader" } }),
+        el("span", { texto: "Comprobada", attrs: { role: "columnheader" } }),
+        el("span", { texto: "Resultado", attrs: { role: "columnheader" } })));
+    for (const e of exp.espacios) {
+      const co = e.coherencia || {};
+      const u = co.ultima;
+      t.append(el("div", { clase: "ts-fila", attrs: { role: "row" } },
+        el("span", { attrs: { role: "cell" } }, boton(e.nombre, () => abrirAjustesCarpeta(e.id, "general"), "boton-texto")),
+        el("span", { texto: co.en_curso ? "Comprobando…" : u ? fecha(u.comprobada_ms) : "—", attrs: { role: "cell" } }),
+        el("span", { attrs: { role: "cell" } }, co.en_curso ? el("span", { clase: "tenue", texto: FASES_COHERENCIA[co.fase] || "" }) : resultadoCoherencia(u))));
+    }
+    c.append(t);
+    const mensaje = el("p", { attrs: { "aria-live": "polite" } });
+    const b = boton("Comprobar todas", async () => {
+      b.disabled = true;
+      try {
+        await invocar("comprobar_coherencia", { espacio: "" });
+        await actualizarEspacios();
+        abrirAjustes("estado");
+      } catch (err) {
+        mensaje.className = "mensaje-error";
+        mensaje.textContent = String(err);
+        b.disabled = false;
+      }
+    }, "secundario");
+    b.disabled = exp.espacios.some((e) => e.coherencia?.en_curso);
+    c.append(el("div", { clase: "acciones-panel" }, b), mensaje);
+  }
   c.append(el("h2", { texto: "Copias de seguridad" }));
   c.append(el("p", {
     texto: "Atmosphere no protege de que se rompa el disco. Haz copias de tus carpetas compartidas y de la carpeta .atmosphere de su disco en otro disco.",
@@ -3279,6 +3468,7 @@ async function actualizarAvisos() {
   }
   if (a.ayuda_cifrado) partes.push(boton("Cómo activarlo", ayudaCifrado));
   if (a.ver_espacio) partes.push(boton("Ver qué ocupa espacio", () => abrirAjustes("estado")));
+  if (a.ver_lista) partes.push(boton("Ver la lista", () => abrirAjustesCarpeta(a.ver_lista, "general")));
   if (a.posponer) {
     partes.push(boton(a.texto_posponer || "Recordármelo más tarde", async () => {
       await invocar("posponer_aviso", { id: a.id });

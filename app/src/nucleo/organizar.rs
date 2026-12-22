@@ -188,6 +188,8 @@ impl Nucleo {
         );
         drop(l);
         disco::crear_carpeta(&raiz, &ruta).map_err(|e| en_palabras(&e))?;
+        // HU-1.43: la carpeta ya está en el disco y aún no en la lista.
+        atmosphere_core::fallos::punto("carpeta-creada");
         let d = super::vigilancia::en_disco(&raiz, &ruta)
             .ok_or_else(|| "La carpeta nueva no aparece en el disco.".to_string())?;
         cola.aplicar_disco(vec![CambioDisco::Nuevos(vec![ElementoDisco {
@@ -376,7 +378,11 @@ impl Nucleo {
                 return Err(en_palabras(&x));
             }
             hechos.push((*e, desde.clone(), hacia.clone()));
+            // HU-1.43: uno movido en el disco y los demás no; nada en la lista.
+            atmosphere_core::fallos::punto("mover-uno");
         }
+        // HU-1.43: todo movido en el disco, nada en la lista.
+        atmosphere_core::fallos::punto("mover-todo");
         let cambios = hechos
             .iter()
             .map(|(e, desde, hacia)| CambioDisco::Mover {
@@ -449,6 +455,8 @@ impl Nucleo {
                     }
                     otro => en_palabras(&otro),
                 })?;
+                // HU-1.43: quitada del disco y todavía en la lista.
+                atmosphere_core::fallos::punto("deshacer-carpeta");
                 cola.quitar_carpeta_nueva(file_id, &ruta)?;
                 Ok(Some(OrganizadoVista {
                     ids: Vec::new(),

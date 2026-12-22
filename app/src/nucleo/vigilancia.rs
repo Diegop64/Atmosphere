@@ -39,6 +39,7 @@ use atmosphere_core::cola::{Ajuste, Cola, ElementoDisco};
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::reconciliar::{self, EnDisco, Observado};
 use atmosphere_core::reglas::{self, Politica, Regla};
+use atmosphere_core::temporales::{self, Limpieza};
 use atmosphere_platform::{carpetas, usn};
 use serde::Serialize;
 
@@ -111,6 +112,13 @@ pub struct Estado {
     pub sin_recuperar: Mutex<Vec<AvisoSinRecuperar>>,
     /// Último error.
     pub error: Mutex<Option<String>>,
+    /// Pide una lectura completa cuanto antes (la comprobación de coherencia, HU-1.42).
+    pub leer_ya: AtomicBool,
+    /// Rutas que hay que mirar cuanto antes, sin esperar avisos («Arreglar», HU-1.42).
+    pub mirar_ya: Mutex<Vec<String>>,
+    /// Vueltas del bucle (para saber que lo de [`Estado::pendientes`] ya es de después de
+    /// una lectura).
+    pub vueltas: AtomicU64,
 }
 
 /// Cuántos avisos A-15 se guardan para la ventana.
@@ -147,6 +155,10 @@ pub struct InfoArranque {
     pub ms_lectura: Option<u64>,
     /// Rutas que encontró la lectura completa y no el diario (`None` mientras no termina).
     pub solo_lectura: Option<Vec<String>>,
+    /// Temporales que la app dejó al cerrarse de golpe y se borraron al arrancar (HU-1.43).
+    pub temporales_borrados: Vec<String>,
+    /// Los que no se pudieron borrar, con el motivo (se intenta en el próximo arranque).
+    pub temporales_fallidos: Vec<(String, String)>,
 }
 
 /// Para la ventana.
@@ -335,18 +347,37 @@ fn leer_nuevo(raiz: &Path, reglas: &[Regla], ruta: &str, d: &EnDisco) -> Vec<Ele
     v
 }
 
-/// Lectura completa: rutas que no cuadran con la lista.
-fn lectura_completa(raiz: &Path, interna: &Path) -> Result<Vec<String>, String> {
+/// Lectura completa: rutas que no cuadran con la lista. Con `limpiar` (la del arranque, set
+/// L, HU-1.43), borra antes los temporales que la app dejó si se cerró de golpe
+/// ([`atmosphere_core::temporales::limpiar`]) y devuelve lo borrado.
+fn lectura_completa(
+    raiz: &Path,
+    interna: &Path,
+    limpiar: bool,
+) -> Result<(Vec<String>, Option<Limpieza>), String> {
     let l = Lector::abrir(interna).map_err(|e| e.to_string())?;
     let reglas = l.reglas().map_err(|e| e.to_string())?;
     let ignorar = ignorar_con(&reglas);
     let mut todo = Vec::new();
-    carpetas::recorrer_con(raiz, "", 5_000, &ignorar, &mut |lote| {
+    let recorrido = carpetas::recorrer_con(raiz, "", 5_000, &ignorar, &mut |lote| {
         todo.extend(lote);
         true
     })
     .map_err(|e| format!("No se puede leer la carpeta: {e}"))?;
-    reconciliar::comparar_con_disco(l.conexion(), &todo).map_err(|e| e.to_string())
+    let limpieza = if limpiar {
+        Some(
+            temporales::limpiar(
+                l.conexion(),
+                raiz,
+                recorrido.temporales_app.iter().map(String::as_str),
+            )
+            .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+    let rutas = reconciliar::comparar_con_disco(l.conexion(), &todo).map_err(|e| e.to_string())?;
+    Ok((rutas, limpieza))
 }
 
 /// Dónde está ahora el diario USN del disco de la carpeta (identificador, USN siguiente).
@@ -562,6 +593,14 @@ fn bucle(
         if ultima_completa.elapsed() >= SIN_AVISOS {
             leer_todo = true;
         }
+        if est.leer_ya.swap(false, Ordering::SeqCst) {
+            leer_todo = true;
+        }
+        if let Ok(mut m) = est.mirar_ya.lock() {
+            for r in m.drain(..) {
+                ritmo.encontrada(&r, ahora);
+            }
+        }
         #[cfg(windows)]
         if ultima_completa.elapsed() >= LECTURA_PERIODICA {
             leer_todo = true;
@@ -589,9 +628,15 @@ fn bucle(
         if leer_todo {
             leer_todo = false;
             ultima_completa = Instant::now();
-            match lectura_completa(&raiz, &interna) {
-                Ok(rutas) => {
+            match lectura_completa(&raiz, &interna, lectura_arranque) {
+                Ok((rutas, limpieza)) => {
                     est.lecturas_completas.fetch_add(1, Ordering::SeqCst);
+                    if let Some(lp) = limpieza {
+                        est.con_arranque(|a| {
+                            a.temporales_borrados = lp.borrados;
+                            a.temporales_fallidos = lp.fallidos;
+                        });
+                    }
                     if lectura_arranque {
                         lectura_arranque = false;
                         let ms = u64::try_from(ultima_completa.elapsed().as_millis())
@@ -712,6 +757,7 @@ fn bucle(
         }
         est.pendientes
             .store(ritmo.pendientes() as u64, Ordering::SeqCst);
+        est.vueltas.fetch_add(1, Ordering::SeqCst);
         // La marca del diario: la tomada hace 30 s vale si ya no queda nada por mirar.
         if ultima_marca.elapsed() >= MARCAR
             && !leer_todo

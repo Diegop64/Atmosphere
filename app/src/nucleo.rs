@@ -21,6 +21,7 @@ use serde::Serialize;
 mod actividad;
 mod analisis;
 mod arranque;
+mod coherencia;
 mod espacios;
 mod grandes;
 mod historial;
@@ -35,6 +36,7 @@ pub use actividad::{ActividadVista, EntradaVista, FiltroVista, UbicacionVista};
 pub use analisis::{
     AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
 };
+pub use coherencia::{DanadaVista, DiferenciaVista, InfoCoherencia, ResultadoCoherencia};
 pub use espacios::{
     AvisoNombre, Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo,
     Vista, MAX_PAGINA, POR_LOTE,
@@ -190,6 +192,8 @@ pub struct Aviso {
     pub texto_posponer: &'static str,
     /// Si lleva «Ver qué ocupa espacio» (A-11).
     pub ver_espacio: bool,
+    /// Si lleva «Ver la lista» (A-39), y de qué carpeta.
+    pub ver_lista: Option<String>,
 }
 
 // ── El núcleo ───────────────────────────────────────────────────────────────────────────
@@ -209,6 +213,8 @@ pub struct Nucleo {
     cifrado_pospuesto: AtomicBool,
     /// A-11 con «Entendido»: no vuelve mientras dure esta vez la falta de espacio.
     espacio_pospuesto: AtomicBool,
+    /// A-39 con «Entendido»: no vuelve en esta sesión.
+    danado_pospuesto: AtomicBool,
     /// Turno para crear la identidad: dos llamadas a la vez no crean dos claves (HU-1.54).
     creando: Mutex<()>,
     /// Carpetas compartidas (set B).
@@ -253,6 +259,7 @@ impl Nucleo {
             error_inicio: Mutex::new(error),
             cifrado_pospuesto: AtomicBool::new(false),
             espacio_pospuesto: AtomicBool::new(false),
+            danado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
             deshacer: organizar::Deshacer::default(),
@@ -299,6 +306,7 @@ impl Nucleo {
             error_inicio: Mutex::new(Some(error)),
             cifrado_pospuesto: AtomicBool::new(false),
             espacio_pospuesto: AtomicBool::new(false),
+            danado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
             deshacer: organizar::Deshacer::default(),
@@ -502,6 +510,7 @@ impl Nucleo {
                 posponer: false,
                 texto_posponer: "",
                 ver_espacio: false,
+                ver_lista: None,
             });
         }
         if !self.cifrado_pospuesto.load(Ordering::Relaxed) {
@@ -535,6 +544,7 @@ impl Nucleo {
                     posponer: true,
                     texto_posponer: "Recordármelo más tarde",
                     ver_espacio: false,
+                    ver_lista: None,
                 });
             }
         }
@@ -561,6 +571,31 @@ impl Nucleo {
                     posponer: true,
                     texto_posponer: "Entendido",
                     ver_espacio: true,
+                    ver_lista: None,
+                };
+                let i = usize::from(lista.first().is_some_and(|a| a.id == "error"));
+                lista.insert(i, aviso);
+            }
+        }
+        // A-39 (HU-1.42): la última comprobación encontró versiones que no se pueden
+        // recuperar. Peligro, detrás de los errores.
+        if !self.danado_pospuesto.load(Ordering::Relaxed) {
+            for (nombre, id, interna, versiones, archivos) in self.historial_danado() {
+                let aviso = Aviso {
+                    id: "A-39",
+                    nivel: "peligro",
+                    titulo: format!("Parte del historial de {nombre} está dañado."),
+                    texto: format!(
+                        "Afecta a {versiones} {} de {archivos} {}. Los archivos actuales no \
+                         están afectados. Si tienes copia de seguridad, recupera de ella {interna}.",
+                        if versiones == 1 { "versión" } else { "versiones" },
+                        if archivos == 1 { "archivo" } else { "archivos" },
+                    ),
+                    ayuda_cifrado: false,
+                    posponer: true,
+                    texto_posponer: "Entendido",
+                    ver_espacio: false,
+                    ver_lista: Some(id),
                 };
                 let i = usize::from(lista.first().is_some_and(|a| a.id == "error"));
                 lista.insert(i, aviso);
@@ -601,6 +636,8 @@ impl Nucleo {
             "A-10" => self.cifrado_pospuesto.store(true, Ordering::Relaxed),
             // «Entendido» en A-11: hasta que vuelva a faltar espacio otra vez.
             "A-11" => self.espacio_pospuesto.store(true, Ordering::Relaxed),
+            // «Entendido» en A-39: en esta sesión (la lista sigue en Ajustes de la carpeta).
+            "A-39" => self.danado_pospuesto.store(true, Ordering::Relaxed),
             _ => {}
         }
     }

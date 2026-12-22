@@ -4,7 +4,7 @@ titulo: Recuperarse de un cierre inesperado
 fase: 1
 epica: E1.9 Robustez
 tamano: L
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.42]
 vistas: [V-13]
 avisos: []
@@ -32,3 +32,7 @@ avisos: []
 ## Notas de desarrollo
 
 - 2026-11-28, set I: D-69 y los hallazgos de arranque de TT-0.03 y TT-0.05.
+- 2026-12-22, set L (`D-86`): puntos de muerte (`core::fallos`) en cada paso de cada operación: lotes del almacén, paquete nuevo, alta, reglas, restaurar (los dos renombrados de `D-69`, antes y después), carpeta nueva y deshacerla, mover, enviar a la papelera y devolver de ella. Al arrancar, tras el diario de intenciones, la primera lectura completa borra los temporales de la app que sobran (`core::temporales`: de otro proceso y sin intención abierta) y lo dice en Tareas; el apartado de una restauración ya no lo mira la vigilancia.
+  - Encontrado con la batería: lo que vuelve al quitar una regla, cortado entre lotes, dejaba entradas con una revisión por delante de la del espacio. Ahora lleva la intención `incorporar` y se cierra al abrir (`D-86`).
+  - Código: `core::temporales`, `Escritor::recuperar_incorporar`, `platform::carpetas::Recorrido::temporales_app`, `app::nucleo::vigilancia` (`lectura_completa` con limpieza, `InfoArranque::temporales_borrados`).
+  - Pruebas: `core/tests/coherencia.rs` (`hu143_…`), `core::temporales` (nombres) y la batería `fase1_set_l` (pasos 6, 8 y 9: un hijo que muere en cada punto y 25 muertes a ciegas).

@@ -448,6 +448,12 @@ struct PaqueteAbierto {
 pub struct Lectura(Almacen);
 
 impl Lectura {
+    /// La conexión (de solo lectura) con `space.sqlite`: para leer la lista en la misma
+    /// transacción que los contenidos (la comprobación de coherencia, HU-1.42).
+    pub fn conexion(&self) -> &Connection {
+        &self.0.db
+    }
+
     /// Los parámetros del almacén (tamaños de bloque y nivel de zstd).
     pub fn parametros(&self) -> Parametros {
         self.0.parametros()
@@ -1355,6 +1361,8 @@ impl Lote<'_> {
         }
         if lleno {
             self.alm.crear_paquete()?;
+            // HU-1.43 (TT-0.05, hallazgo 2): el paquete lleno sin sellar y uno nuevo abierto.
+            crate::fallos::punto("paquete-nuevo");
         }
         self.bloques_pendientes.insert(*h);
         self.filas_bloques
@@ -1388,6 +1396,9 @@ impl Lote<'_> {
                 }
             }
         }
+        // HU-1.43: bloques escritos y forzados a disco, sin confirmar en el índice (al abrir,
+        // el paquete se recorta a lo confirmado).
+        crate::fallos::punto("bloques-escritos");
         let tx = self.alm.db.transaction()?;
         {
             let mut ins_b = tx.prepare_cached(
@@ -1414,6 +1425,7 @@ impl Lote<'_> {
         }
         mas(&tx)?;
         tx.commit()?;
+        crate::fallos::punto("bloques-confirmados");
         for t in &self.tocados {
             if let Some(pa) = self.alm.abierto.as_mut().filter(|p| p.id == t.id) {
                 pa.confirmado = t.fin;
