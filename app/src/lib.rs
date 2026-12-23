@@ -23,7 +23,8 @@ use nucleo::{
     CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FilaPapelera,
     FiltroVista, GrandeVista, HistorialVista, InfoCoherencia, InfoEspacio, InfoIdentidad,
     InfoVolumen, Inicio, NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar,
-    PreviaVista, ReglasVista, RestauracionVista, RestauradoVista, Resultado, UbicacionVista, Vista,
+    PlanVista, PreviaVista, ReglasVista, RestauracionVista, RestauradoVista, Resultado,
+    UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -183,6 +184,131 @@ async fn crear_carpeta_compartida(
         n.crear_carpeta_compartida_con(&nombre, &reglas.unwrap_or_default())
     })
     .await?
+}
+
+// ── Añadir archivos y carpetas (set M) ──────────────────────────────────────────────────
+
+/// V-01-E12 «Añadir ▾» (`Ctrl+U`): abre el selector de Windows **desde aquí** (varios
+/// archivos, o varias carpetas con `carpetas`) y prepara lo elegido. La ventana recibe lo que
+/// hay que preguntar, no las rutas (ARQ 9.8). `None` si se cierra sin elegir.
+#[tauri::command]
+async fn anadir_elegir(
+    app: AppHandle,
+    espacio: String,
+    carpeta: String,
+    carpetas: bool,
+) -> Resultado<Option<PlanVista>> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut selector = app.dialog().file().set_title(if carpetas {
+            "Elige las carpetas que quieres añadir"
+        } else {
+            "Elige los archivos que quieres añadir"
+        });
+        if let Some(v) = app.get_webview_window("main") {
+            selector = selector.set_parent(&v);
+        }
+        let elegidas = if carpetas {
+            selector.blocking_pick_folders()
+        } else {
+            selector.blocking_pick_files()
+        };
+        let Some(elegidas) = elegidas else {
+            return Ok(None);
+        };
+        let rutas = elegidas
+            .into_iter()
+            .map(|r| {
+                r.into_path()
+                    .map_err(|e| format!("No se puede añadir: {e}"))
+            })
+            .collect::<Resultado<Vec<_>>>()?;
+        app.state::<Nucleo>()
+            .preparar_anadir(&espacio, &carpeta, &rutas)
+            .map(Some)
+    })
+    .await
+    .map_err(|e| format!("La tarea se interrumpió: {e}"))?
+}
+
+/// V-01-E18: prepara lo que se acaba de soltar sobre `carpeta` (las rutas las tiene el
+/// núcleo, ver [`al_arrastrar`]).
+#[tauri::command]
+async fn anadir_soltado(app: AppHandle, espacio: String, carpeta: String) -> Resultado<PlanVista> {
+    en_segundo_plano(app, move |n| n.anadir_soltado(&espacio, &carpeta)).await?
+}
+
+/// A-12 al añadir: otros nombres para lo que se corrige.
+#[tauri::command]
+async fn anadir_nombres(
+    app: AppHandle,
+    plan: u64,
+    nombres: BTreeMap<String, String>,
+) -> Resultado<PlanVista> {
+    en_segundo_plano(app, move |n| n.cambiar_nombres_anadir(plan, &nombres)).await?
+}
+
+/// La miniatura de uno de los dos archivos de un choque (A-04, A-05).
+#[tauri::command]
+async fn anadir_miniatura(
+    app: AppHandle,
+    plan: u64,
+    choque: usize,
+    nuevo: bool,
+) -> Resultado<Option<String>> {
+    en_segundo_plano(app, move |n| n.miniatura_anadir(plan, choque, nuevo)).await?
+}
+
+/// Empieza a añadir, con la respuesta a cada choque.
+#[tauri::command]
+async fn anadir_confirmar(
+    app: AppHandle,
+    plan: u64,
+    respuestas: Vec<String>,
+    no_avisar: bool,
+) -> Resultado<()> {
+    en_segundo_plano(app, move |n| {
+        n.confirmar_anadir(plan, &respuestas, no_avisar)
+    })
+    .await?
+}
+
+/// «Cancelar» antes de empezar.
+#[tauri::command]
+fn anadir_olvidar(n: State<'_, Nucleo>) {
+    n.olvidar_anadir();
+}
+
+/// «Cancelar» mientras se copia.
+#[tauri::command]
+fn anadir_cancelar(n: State<'_, Nucleo>, espacio: String) -> Resultado<()> {
+    n.cancelar_anadir(&espacio)
+}
+
+/// Lo que se arrastra desde el Explorador sobre la ventana (V-01-E18). Las rutas se quedan en
+/// el núcleo; a la ventana solo se le dice dónde está el puntero y cuántos elementos son, con
+/// una llamada a su función `arrastreDeFuera`.
+fn al_arrastrar(ventana: &tauri::Window, evento: &tauri::DragDropEvent) {
+    use tauri::DragDropEvent as E;
+    let Some(web) = ventana.get_webview_window("main") else {
+        return;
+    };
+    let escala = ventana.scale_factor().unwrap_or(1.0);
+    let (que, x, y, cuantos) = match evento {
+        E::Enter { paths, position } => ("entra", position.x, position.y, paths.len()),
+        E::Over { position } => ("encima", position.x, position.y, 0),
+        E::Drop { paths, position } => {
+            ventana.state::<Nucleo>().soltar(paths.clone());
+            ("suelta", position.x, position.y, paths.len())
+        }
+        _ => ("sale", 0.0, 0.0, 0),
+    };
+    // Solo números y una palabra fija: nada que venga de fuera entra en el texto.
+    let _ = web.eval(format!(
+        "arrastreDeFuera(\"{que}\", {:.1}, {:.1}, {cuantos})",
+        x / escala,
+        y / escala
+    ));
 }
 
 // ── Análisis y reglas (set D) ───────────────────────────────────────────────────────────
@@ -666,10 +792,12 @@ pub fn run() {
             restaurar_ventana(app);
             Ok(())
         })
-        .on_window_event(|ventana, evento| {
-            if let tauri::WindowEvent::CloseRequested { .. } = evento {
+        .on_window_event(|ventana, evento| match evento {
+            tauri::WindowEvent::CloseRequested { .. } => {
                 guardar_ventana(ventana, &ventana.state::<Nucleo>());
             }
+            tauri::WindowEvent::DragDrop(e) => al_arrastrar(ventana, e),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             inicio,
@@ -685,6 +813,13 @@ pub fn run() {
             elegir_carpeta,
             cancelar_carpeta,
             crear_carpeta_compartida,
+            anadir_elegir,
+            anadir_soltado,
+            anadir_nombres,
+            anadir_miniatura,
+            anadir_confirmar,
+            anadir_olvidar,
+            anadir_cancelar,
             analizar_carpeta,
             abrir_seguridad_windows,
             analisis,

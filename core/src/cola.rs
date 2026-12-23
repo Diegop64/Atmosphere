@@ -33,11 +33,13 @@ use crate::registro;
 use crate::reglas::{self, Politica, Regla};
 
 mod ajustes;
+mod anadir;
 mod papelera;
 mod restaurar;
 pub mod sin_espacio;
 
 pub use ajustes::{Ajuste, UMBRAL_GRANDE_MAX, UMBRAL_GRANDE_MIN};
+pub use anadir::{Datos as DatosAnadir, Sustituido, INTENCION_ANADIR};
 pub use papelera::SinRecuperar;
 pub(crate) use restaurar::nombres_en_intenciones;
 pub use restaurar::{
@@ -241,6 +243,8 @@ impl Cola {
         escritor.recuperar_papelera()?;
         // Set L: lo que vuelve al quitar una regla, cortado a mitad (HU-1.43).
         escritor.recuperar_incorporar()?;
+        // Set M: las sustituciones al añadir, cortadas a mitad (HU-1.30).
+        escritor.recuperar_anadir()?;
         let (tx, rx) = mpsc::channel::<Peticion>();
         let hilo = std::thread::Builder::new()
             .name("atm-escritor".into())
@@ -609,6 +613,38 @@ impl Cola {
                 .map_err(|x| x.to_string())?;
             }
             t.commit().map_err(|x| x.to_string())
+        })
+    }
+
+    /// Aplica cambios que ha hecho el usuario desde la app (añadir, set M): como
+    /// [`Cola::aplicar_disco`], pero de origen `interfaz`.
+    ///
+    /// # Errors
+    ///
+    /// Los del almacén o si el escritor no responde.
+    pub fn aplicar_local(&self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, String> {
+        self.ejecutar(move |e| e.aplicar_local(cambios).map_err(|x| x.to_string()))
+    }
+
+    /// Sustituye un texto o documento por lo que hay en `temporal` (en su misma carpeta, ya
+    /// leído: `hecho`), como su versión siguiente (`D-87`). El temporal se usa o se borra.
+    ///
+    /// # Errors
+    ///
+    /// Si el archivo ya no está en la lista, no se puede conservar la versión que había, o los
+    /// del disco y el almacén. Lo que había queda como estaba.
+    pub fn sustituir_version(
+        &self,
+        file_id: [u8; 16],
+        raiz: &Path,
+        temporal: &Path,
+        hecho: Indexado,
+        fs_id: Option<u64>,
+    ) -> Result<Sustituido, String> {
+        let (raiz, temporal) = (raiz.to_path_buf(), temporal.to_path_buf());
+        self.ejecutar(move |e| {
+            e.sustituir_version(&file_id, &raiz, &temporal, hecho, fs_id)
+                .map_err(|x| x.to_string())
         })
     }
 
@@ -994,6 +1030,9 @@ struct Escritor {
     device_no: i64,
     /// `synchronous=NORMAL` para los cambios de origen disco ([`Cola::sincronia_disco_normal`]).
     sincronia_normal: bool,
+    /// `versions.origin` de lo que entra: `disco`, o `interfaz` mientras dura
+    /// [`Escritor::aplicar_local`] (set M).
+    origen_nuevo: &'static str,
 }
 
 /// Un error con su explicación, para devolverlo por el mismo camino que los de SQLite.
@@ -1042,6 +1081,7 @@ impl Escritor {
             equipo,
             device_no,
             sincronia_normal: false,
+            origen_nuevo: "disco",
         })
     }
 
@@ -1991,6 +2031,7 @@ impl Escritor {
                 || !borrados.is_empty());
 
         let raiz = self.raiz;
+        let origen = self.origen_nuevo;
         let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
         let op_id = uuid7();
         let ahora = ahora_ms();
@@ -2069,7 +2110,7 @@ impl Escritor {
                 t.execute(
                     "INSERT INTO versions (file_id, version_no, content_hash, size, mime, category,
                                            storage, seq, author_device_no, origin, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'disco', ?10)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11, ?10)",
                     params![
                         &n.file_id[..],
                         no + 1,
@@ -2080,7 +2121,8 @@ impl Escritor {
                         n.storage,
                         seq,
                         device_no,
-                        ahora
+                        ahora,
+                        origen
                     ],
                 )?;
                 let version_id = t.last_insert_rowid();
@@ -2181,6 +2223,9 @@ impl Escritor {
                     // V-05-E04 «Contenido no conservado: falta espacio»).
                     let ruta = if n.sin_espacio {
                         format!("{} ({})", n.ruta, crate::actividad::SIN_ESPACIO)
+                    } else if origen == "interfaz" {
+                        // Sustituido al añadir desde la app (`D-87`).
+                        format!("{} ({})", n.ruta, crate::actividad::DESDE_LA_APP)
                     } else {
                         n.ruta.clone()
                     };
@@ -2317,6 +2362,7 @@ impl Escritor {
         seq: i64,
     ) -> rusqlite::Result<()> {
         let ahora = ahora_ms();
+        let origen = self.origen_nuevo;
         let t = self.alm.conexion().transaction()?;
         {
             let mut entrada = t.prepare_cached(
@@ -2327,7 +2373,7 @@ impl Escritor {
             let mut version = t.prepare_cached(
                 "INSERT INTO versions (file_id, version_no, size, category, storage, seq,
                                        author_device_no, origin, created_at)
-                 VALUES (?1, 1, ?2, ?3, 'none', ?6, ?4, 'disco', ?5)",
+                 VALUES (?1, 1, ?2, ?3, 'none', ?6, ?4, ?7, ?5)",
             )?;
             let mut rev = t.prepare_cached(
                 "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
@@ -2383,7 +2429,8 @@ impl Escritor {
                         categoria_por_extension(nombre).columna(),
                         self.device_no,
                         ahora,
-                        seq
+                        seq,
+                        origen
                     ])?;
                     Some(t.last_insert_rowid())
                 };

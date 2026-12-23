@@ -4,7 +4,7 @@ titulo: Foto que ya está en la carpeta compartida con otro nombre
 fase: 1
 epica: E1.6 Fotos y archivos pesados
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.30]
 vistas: [V-01]
 avisos: [A-05]
@@ -31,3 +31,7 @@ avisos: [A-05]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-23, set M (`D-87`): A-05, solo para multimedia; busca por tamaño y después por huella, también entre los que se añaden a la vez. «Aplicar a los siguientes» vale para los del mismo tipo donde esa respuesta se puede dar.
+  - Código: `core::anadir::analizar`; `preguntarChoques` en `app/ui/main.js`.
+  - Pruebas: `core/tests/anadir.rs` (`hu130_y_hu131_…`) y la batería `fase1_set_m` (pasos 9 y 10).

@@ -881,3 +881,49 @@ button.flecha:hover { background: var(--sobre); color: var(--texto); }
   box-shadow: 0 8px 24px var(--sombra);
 }
 .notificacion-texto { flex: 1; }
+
+/* ── Añadir archivos (set M; V-01-E12, E18, A-04, A-05, A-12) ───────────── */
+
+.menu-accion > button { min-height: var(--control); padding: 0 var(--e3); border: 1px solid var(--borde-control); border-radius: var(--radio); background: var(--superficie); color: var(--texto); }
+.menu-accion > button:disabled { color: var(--apagado); border-color: var(--borde); }
+.menu-accion .menu-lista { left: 0; top: 100%; z-index: 10; }
+.arrastre {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: 480px;
+  padding: var(--e1) var(--e2);
+  border: 1px solid var(--acento);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.arrastrando-fila, .arrastrando-fila * { cursor: grabbing !important; }
+.explorador.soltar-aqui .tabla { outline: 2px dashed var(--acento); outline-offset: -4px; }
+.choque { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e4); margin: 0 0 var(--e3); }
+.lado-choque { min-width: 0; }
+#dialogo-contenido .lado-choque p { margin: 0 0 var(--e1); overflow-wrap: anywhere; }
+.lado-titulo { color: var(--tenue); }
+#dialogo-contenido .lado-choque .lado-nombre { font-weight: 600; }
+.miniatura {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 150px;
+  margin-bottom: var(--e2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie-2);
+  color: var(--tenue);
+  overflow: hidden;
+}
+.miniatura img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.nombres-nuevos { max-height: 280px; overflow-y: auto; margin-bottom: var(--e3); }
+.nombre-nuevo { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--e2); padding: var(--e1) 0; }
+.nombre-original { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

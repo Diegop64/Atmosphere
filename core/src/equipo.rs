@@ -469,6 +469,27 @@ impl Equipo {
         self.poner_ajuste(&clave_espacio("coherencia", space_id), json)
     }
 
+    /// Si al añadir algo grande a una carpeta se avisa antes (A-01, «No volver a avisar en
+    /// esta carpeta»). Por defecto, sí.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn avisar_al_anadir(&self, space_id: &[u8; 16]) -> Result<bool, ErrorEquipo> {
+        Ok(self
+            .ajuste(&clave_espacio("anadir_sin_aviso", space_id))?
+            .is_none())
+    }
+
+    /// «No volver a avisar en esta carpeta» (A-01).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn no_avisar_al_anadir(&self, space_id: &[u8; 16]) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(&clave_espacio("anadir_sin_aviso", space_id), "si")
+    }
+
     // ── Asistente ────────────────────────────────────────────────────────────
 
     /// Paso en el que está el asistente. Sin nada guardado, la bienvenida.

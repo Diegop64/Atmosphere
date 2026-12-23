@@ -340,60 +340,10 @@ impl Nucleo {
     fn mover_sin_recordar(
         &self,
         espacio_id: &str,
-        pares: &[([u8; 16], [u8; 16], String)],
+        pares: &[Destino],
     ) -> Resultado<Vec<([u8; 16], String, String)>> {
         let (l, cola, raiz) = self.lector_y_cola(espacio_id)?;
-        let mut plan = Vec::new();
-        let mut nuevos: Vec<(String, [u8; 16])> = Vec::new();
-        for (e, padre, nombre) in pares {
-            if let Err(n) = l.comprobar_destino(Some(e), padre, nombre).map_err(texto)? {
-                return Err(n.to_string());
-            }
-            // Dos de los que se mueven a la vez con el mismo nombre.
-            let k = atmosphere_core::nombres::clave(nombre);
-            if nuevos.iter().any(|(x, p)| *x == k && p == padre) {
-                return Err(NoSePuede::Existe(nombre.clone()).to_string());
-            }
-            nuevos.push((k, *padre));
-            let desde = l
-                .ruta_de(e)
-                .map_err(texto)?
-                .ok_or("Ese elemento ya no existe.")?;
-            let hacia = unir(
-                &l.ruta_de(padre)
-                    .map_err(texto)?
-                    .ok_or("La carpeta ya no existe.")?,
-                nombre,
-            );
-            plan.push((*e, desde, hacia));
-        }
-        drop(l);
-        let mut hechos: Vec<([u8; 16], String, String)> = Vec::new();
-        for (e, desde, hacia) in &plan {
-            if let Err(x) = disco::renombrar(&raiz, desde, hacia) {
-                // Todo o nada: lo ya movido vuelve.
-                for (_, d, h) in hechos.iter().rev() {
-                    let _ = disco::renombrar(&raiz, h, d);
-                }
-                return Err(en_palabras(&x));
-            }
-            hechos.push((*e, desde.clone(), hacia.clone()));
-            // HU-1.43: uno movido en el disco y los demás no; nada en la lista.
-            atmosphere_core::fallos::punto("mover-uno");
-        }
-        // HU-1.43: todo movido en el disco, nada en la lista.
-        atmosphere_core::fallos::punto("mover-todo");
-        let cambios = hechos
-            .iter()
-            .map(|(e, desde, hacia)| CambioDisco::Mover {
-                file_id: *e,
-                desde: desde.clone(),
-                hacia: hacia.clone(),
-                fs_id: super::vigilancia::en_disco(&raiz, hacia).and_then(|d| d.fs_id),
-            })
-            .collect();
-        cola.aplicar_disco(cambios)?;
-        Ok(hechos)
+        mover(l, &cola, &raiz, pares)
     }
 
     /// `Ctrl+Z`: deshace la última acción de organizar de esta sesión, como un cambio nuevo.
@@ -493,4 +443,68 @@ impl Nucleo {
             }
         }
     }
+}
+
+/// Qué se mueve (o renombra), a qué carpeta y con qué nombre.
+pub(super) type Destino = ([u8; 16], [u8; 16], String);
+
+/// Comprueba, mueve en el disco y anota, todo o nada. Devuelve cada elemento con su ruta de
+/// antes y la nueva. También lo usa «Renombrar la existente» al añadir (set M).
+pub(super) fn mover(
+    l: Lector,
+    cola: &Cola,
+    raiz: &std::path::Path,
+    pares: &[Destino],
+) -> Resultado<Vec<([u8; 16], String, String)>> {
+    let mut plan = Vec::new();
+    let mut nuevos: Vec<(String, [u8; 16])> = Vec::new();
+    for (e, padre, nombre) in pares {
+        if let Err(n) = l.comprobar_destino(Some(e), padre, nombre).map_err(texto)? {
+            return Err(n.to_string());
+        }
+        // Dos de los que se mueven a la vez con el mismo nombre.
+        let k = atmosphere_core::nombres::clave(nombre);
+        if nuevos.iter().any(|(x, p)| *x == k && p == padre) {
+            return Err(NoSePuede::Existe(nombre.clone()).to_string());
+        }
+        nuevos.push((k, *padre));
+        let desde = l
+            .ruta_de(e)
+            .map_err(texto)?
+            .ok_or("Ese elemento ya no existe.")?;
+        let hacia = unir(
+            &l.ruta_de(padre)
+                .map_err(texto)?
+                .ok_or("La carpeta ya no existe.")?,
+            nombre,
+        );
+        plan.push((*e, desde, hacia));
+    }
+    drop(l);
+    let mut hechos: Vec<([u8; 16], String, String)> = Vec::new();
+    for (e, desde, hacia) in &plan {
+        if let Err(x) = disco::renombrar(raiz, desde, hacia) {
+            // Todo o nada: lo ya movido vuelve.
+            for (_, d, h) in hechos.iter().rev() {
+                let _ = disco::renombrar(raiz, h, d);
+            }
+            return Err(en_palabras(&x));
+        }
+        hechos.push((*e, desde.clone(), hacia.clone()));
+        // HU-1.43: uno movido en el disco y los demás no; nada en la lista.
+        atmosphere_core::fallos::punto("mover-uno");
+    }
+    // HU-1.43: todo movido en el disco, nada en la lista.
+    atmosphere_core::fallos::punto("mover-todo");
+    let cambios = hechos
+        .iter()
+        .map(|(e, desde, hacia)| CambioDisco::Mover {
+            file_id: *e,
+            desde: desde.clone(),
+            hacia: hacia.clone(),
+            fs_id: super::vigilancia::en_disco(raiz, hacia).and_then(|d| d.fs_id),
+        })
+        .collect();
+    cola.aplicar_disco(cambios)?;
+    Ok(hechos)
 }

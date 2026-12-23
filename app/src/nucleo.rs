@@ -19,6 +19,7 @@ use atmosphere_platform::volumen::{self, Cifrado, EstadoVolumen};
 use serde::Serialize;
 
 mod actividad;
+mod anadir;
 mod analisis;
 mod arranque;
 mod coherencia;
@@ -33,6 +34,9 @@ mod ritmo;
 mod vigilancia;
 
 pub use actividad::{ActividadVista, EntradaVista, FiltroVista, UbicacionVista};
+pub use anadir::{
+    ChoqueVista, CorregidoVista, InfoAnadir, LadoChoque, OmitidoVista, PlanVista, ResultadoAnadir,
+};
 pub use analisis::{
     AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
 };
@@ -221,6 +225,8 @@ pub struct Nucleo {
     espacios: espacios::Espacios,
     /// La última acción de organizar de esta sesión, para «Deshacer» (set J).
     deshacer: organizar::Deshacer,
+    /// Lo que se va a añadir, a la espera de las respuestas (set M).
+    anadir: anadir::Espera,
 }
 
 impl Drop for Nucleo {
@@ -263,6 +269,7 @@ impl Nucleo {
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
             deshacer: organizar::Deshacer::default(),
+            anadir: anadir::Espera::default(),
         };
         n.comprobar_identidad_guardada();
         n.limpiar_abiertas();
@@ -310,6 +317,7 @@ impl Nucleo {
             creando: Mutex::new(()),
             espacios: espacios::Espacios::default(),
             deshacer: organizar::Deshacer::default(),
+            anadir: anadir::Espera::default(),
         }
     }
 

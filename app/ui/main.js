@@ -140,7 +140,8 @@ function definicionMenus() {
   return [
     ["Archivo", [
       ["Añadir carpeta compartida…", "Ctrl+Mayús+O", () => abrirCrear()],
-      ["Añadir archivos…", "Ctrl+U"],
+      ["Añadir archivos…", "Ctrl+U", puedeOrganizar() ? () => anadirElegir(false) : undefined],
+      ["Añadir carpetas…", "", puedeOrganizar() ? () => anadirElegir(true) : undefined],
       ["Nueva carpeta", "Ctrl+Mayús+N", puedeOrganizar() ? nuevaCarpeta : undefined],
       SEP,
       ["Abrir", "Intro"],
@@ -362,7 +363,7 @@ function atajos(ev) {
     const t = ev.key.toLowerCase();
     const organizar = ev.shiftKey
       ? { n: nuevaCarpeta, m: moverADialogo }
-      : { z: deshacer, x: cortar, v: pegar };
+      : { z: deshacer, x: cortar, v: pegar, u: () => anadirElegir(false) };
     if (organizar[t]) {
       ev.preventDefault();
       cerrarMenus();
@@ -376,7 +377,9 @@ function atajos(ev) {
     return;
   }
   if (ev.key === "Escape") {
-    if (menuAbierto) {
+    if (arr.desde) {
+      acabarArrastre();
+    } else if (menuAbierto) {
       const cabeza = menuAbierto.firstChild;
       cerrarMenus();
       cabeza.focus();
@@ -530,7 +533,7 @@ async function actualizarEspacios() {
       on: { click: () => abrirEspacio(e.id) },
     }, el("span", { clase: "nombre-espacio", texto: e.nombre }), el("span", { clase: `marca-espacio ${e.vigilancia?.sin_espacio ? "error" : e.estado}`, texto: estadoCorto(e) }));
     // Soltar algo de esta carpeta compartida sobre ella: a su raíz.
-    destinoDeArrastre(b, () => "", () => e.id === exp.espacio);
+    destinoDeArrastre(b, () => "", () => true, e.id);
     return b;
   }));
   document.getElementById("vacio-espacios").hidden = exp.espacios.length > 0;
@@ -538,13 +541,16 @@ async function actualizarEspacios() {
   const leyendo = exp.espacios.filter((e) => ["leyendo", "preparando", "en_pausa"].includes(e.estado));
   const antivirus = exp.espacios.some((e) => e.antivirus?.estado === "analizando");
   const t = leyendo[0];
-  document.getElementById("estado-tarea").textContent = !t ? ""
+  const anadiendo = exp.espacios.find((e) => e.anadir?.en_curso);
+  document.getElementById("estado-tarea").textContent = anadiendo ? `Añadiendo a «${anadiendo.nombre}»: ${porcentajeAnadir(anadiendo.anadir)} %`
+    : !t ? ""
     : t.estado === "leyendo" ? `Leyendo «${t.nombre}»… ${t.leidos.toLocaleString("es-ES")} elementos`
     : t.estado === "en_pausa" ? `Preparando «${t.nombre}»: en pausa`
     : `Preparando «${t.nombre}»: ${porcentaje(t.preparar)} %`;
   const activas = exp.espacios.filter((e) => ["leyendo", "preparando"].includes(e.estado)).length
     + exp.espacios.filter((e) => e.antivirus?.estado === "analizando").length
-    + exp.espacios.filter((e) => e.vigilancia?.pendientes > 0).length;
+    + exp.espacios.filter((e) => e.vigilancia?.pendientes > 0).length
+    + exp.espacios.filter((e) => e.anadir?.en_curso).length;
   for (const id of ["indicador-cuenta", "tareas-cuenta"]) {
     const c = document.getElementById(id);
     c.textContent = String(activas);
@@ -553,6 +559,7 @@ async function actualizarEspacios() {
   document.getElementById("indicador-tareas").setAttribute("aria-label", `Tareas y transferencias: ${cuantos(activas, "en curso", "en curso")}`);
   pintarOcupacion();
   revisarAvisosA15();
+  await revisarAnadidos();
   if (ventana.vista === "tareas") pintarTareas();
   // En Reglas, al terminar de leer la carpeta se desbloquean.
   if (ventana.vista === "carpeta" && ajc.datos?.bloqueadas && !ajc.edicion
@@ -590,7 +597,10 @@ async function actualizarEspacios() {
       if (ventana.vista === "ajustes" && ventana.seccion === "estado") abrirAjustes("estado");
     }
   }
-  if (comprobando) {
+  if (anadiendo) {
+    if (ventana.vista === "explorador" && exp.vista) pintarFranjaCarpeta();
+    exp.sondeo = setTimeout(actualizarEspacios, 400);
+  } else if (comprobando) {
     exp.sondeo = setTimeout(actualizarEspacios, 1000);
   } else if (leyendo.length || antivirus) {
     exp.sondeo = setTimeout(async () => {
@@ -792,6 +802,14 @@ function pintarFranjaCarpeta() {
   const f = document.getElementById("franja-carpeta");
   if (!f) return;
   const e = infoEspacio(exp.espacio);
+  if (e?.anadir?.en_curso) {
+    // HU-1.29: lo que se está copiando, con «Cancelar».
+    f.hidden = false;
+    f.className = "franja-carpeta";
+    f.replaceChildren(`Añadiendo «${e.anadir.nombre}»: ${avanceAnadir(e.anadir)} `,
+      boton("Cancelar", () => cancelarAnadir(e.id), "boton-texto"));
+    return;
+  }
   if (e?.vigilancia?.sin_espacio && e.estado === "listo") {
     // EE-06 (HU-1.40): no se cierra mientras dure.
     f.hidden = false;
@@ -885,6 +903,7 @@ function pintarLista() {
         boton("Ajustes de la carpeta", () => abrirAjustesCarpeta(e.id, "general"), "secundario")) : null,
       // V-01-E12: la barra de acciones sobre la lista.
       e ? el("div", { clase: "barra-acciones", attrs: { role: "toolbar", "aria-label": "Acciones de la carpeta" } },
+        botonAnadir(),
         boton("Nueva carpeta", nuevaCarpeta, "secundario", { title: "Nueva carpeta (Ctrl+Mayús+N)", disabled: !puedeOrganizar() }),
         boton("Renombrar", () => empezarRenombrar(), "secundario", { title: "Renombrar (F2)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } }),
         boton("Mover a…", moverADialogo, "secundario", { title: "Mover a otra carpeta (Ctrl+Mayús+M)", disabled: !seleccionOrganizable(), attrs: { "data-necesita": "seleccion" } }),
@@ -957,7 +976,7 @@ function filaDeLista(f, nivel) {
       ...(desplegable(f) ? { "aria-expanded": String(abierta) } : {}),
     },
     on: {
-      click: () => seleccionar(f.id),
+      click: () => { if (!arr.soltado) seleccionar(f.id); },
       dblclick: () => abrirFila(f),
     },
   },
@@ -1195,7 +1214,6 @@ function empezarRenombrar(id = exp.seleccion) {
   if (!nombreEl) return;
   org.renombrando = id;
   fila.classList.add("renombrando");
-  fila.draggable = false;
   const error = el("div", { clase: "error-nombre", attrs: { id: "error-nombre", role: "alert" } });
   error.hidden = true;
   const campo = el("input", {
@@ -1362,43 +1380,368 @@ async function moverADialogo() {
 }
 
 // Arrastrar y soltar dentro de la carpeta compartida: sobre una carpeta de la lista, un tramo
-// de la ruta o la carpeta compartida en la barra lateral.
-const TIPO_ARRASTRE = "application/x-atmosphere-ids";
+// de la ruta o la carpeta compartida en la barra lateral. Va con eventos del puntero, no con
+// el arrastre de HTML5: en Windows, recibir archivos del Explorador (V-01-E18) ocupa el
+// arrastre del sistema y el de HTML5 deja de funcionar dentro de la ventana (`D-87`).
+const arr = {
+  desde: null,    // { ids, nombre, x, y } con el botón pulsado
+  activo: false,  // ya se ha movido lo suficiente
+  sobre: null,    // el elemento marcado como destino
+  soltado: false, // acaba de terminar uno: el clic que viene después no cuenta
+};
+/** elemento → { destino(), admite(ids), espacio } */
+const destinos = new WeakMap();
 
 function prepararArrastre(fila, f) {
   if (f.aviso || f.ignorado) return;
-  fila.draggable = true;
-  fila.addEventListener("dragstart", (ev) => {
-    if (!puedeOrganizar() || org.renombrando) { ev.preventDefault(); return; }
-    seleccionar(f.id);
-    ev.dataTransfer.setData(TIPO_ARRASTRE, JSON.stringify({ espacio: exp.espacio, ids: [f.id] }));
-    ev.dataTransfer.effectAllowed = "move";
+  fila.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || !puedeOrganizar() || org.renombrando || ev.target.closest("button, input")) return;
+    arr.desde = { ids: [f.id], nombre: f.nombre, x: ev.clientX, y: ev.clientY };
   });
   if (desplegable(f)) destinoDeArrastre(fila, () => f.id, (ids) => !ids.includes(f.id));
 }
 
-function destinoDeArrastre(elemento, destino, admite = () => true) {
-  const lleva = (ev) => ev.dataTransfer && [...ev.dataTransfer.types].includes(TIPO_ARRASTRE);
-  elemento.addEventListener("dragover", (ev) => {
-    if (!lleva(ev)) return;
-    ev.preventDefault();
-    ev.dataTransfer.dropEffect = "move";
-    elemento.classList.add("destino");
-  });
-  elemento.addEventListener("dragleave", () => elemento.classList.remove("destino"));
-  elemento.addEventListener("drop", (ev) => {
-    elemento.classList.remove("destino");
-    if (!lleva(ev)) return;
-    ev.preventDefault();
-    let d;
-    try {
-      d = JSON.parse(ev.dataTransfer.getData(TIPO_ARRASTRE));
-    } catch {
-      return;
+function destinoDeArrastre(elemento, destino, admite = () => true, espacio = exp.espacio) {
+  destinos.set(elemento, { destino, admite, espacio });
+}
+
+/** El destino que hay en ese punto de la ventana, y su elemento. */
+function destinoEn(x, y) {
+  for (let e = document.elementFromPoint(x, y); e; e = e.parentElement) {
+    if (destinos.has(e)) return { elemento: e, ...destinos.get(e) };
+  }
+  return null;
+}
+
+function marcarDestino(elemento) {
+  if (arr.sobre === elemento) return;
+  arr.sobre?.classList.remove("destino");
+  arr.sobre = elemento;
+  elemento?.classList.add("destino");
+}
+
+/** Lo que se arrastra o dónde caería, abajo en el centro (sin estilos en línea: ARQ 9.8). */
+function etiquetaArrastre(texto) {
+  const g = document.getElementById("arrastre");
+  g.hidden = !texto;
+  if (!texto) return;
+  g.textContent = texto;
+}
+
+function acabarArrastre() {
+  arr.desde = null;
+  arr.activo = false;
+  marcarDestino(null);
+  etiquetaArrastre("");
+  document.body.classList.remove("arrastrando-fila");
+}
+
+function moverArrastre(ev) {
+  if (!arr.desde) return;
+  if (!arr.activo) {
+    if (Math.hypot(ev.clientX - arr.desde.x, ev.clientY - arr.desde.y) < 6) return;
+    arr.activo = true;
+    document.body.classList.add("arrastrando-fila");
+    seleccionar(arr.desde.ids[0]);
+  }
+  const d = destinoEn(ev.clientX, ev.clientY);
+  const vale = d && d.espacio === exp.espacio && d.admite(arr.desde.ids);
+  marcarDestino(vale ? d.elemento : null);
+  etiquetaArrastre(vale ? `Mover «${arr.desde.nombre}» aquí` : `«${arr.desde.nombre}»: llévalo a una carpeta`);
+}
+
+function soltarArrastre(ev) {
+  const { desde, activo } = arr;
+  const d = activo ? destinoEn(ev.clientX, ev.clientY) : null;
+  acabarArrastre();
+  if (!activo) return;
+  arr.soltado = true;
+  setTimeout(() => { arr.soltado = false; }, 0);
+  if (d && d.espacio === exp.espacio && d.admite(desde.ids)) moverA(desde.ids, d.destino());
+}
+
+// ── Añadir archivos y carpetas (set M; HU-1.29, HU-1.30, HU-1.31) ──────────
+
+const ana = {
+  tandas: new Map(), // espacio → tandas terminadas ya vistas
+  preparando: false,
+};
+
+/** Algo tapa el explorador: no se puede soltar nada. */
+function ventanaTapada() {
+  return ["asistente", "crear", "dialogo"].some((id) => !document.getElementById(id).hidden);
+}
+
+/** Lo que se arrastra desde el Explorador de Windows (V-01-E18). La llama el núcleo, que se
+ *  queda con las rutas: aquí solo llegan el sitio y cuántos elementos son. */
+function arrastreDeFuera(que, x, y, cuantosSon) {
+  if (que === "entra") ana.cuantos = cuantosSon;
+  const marca = document.querySelector(".explorador");
+  let destino = null;
+  if (que !== "sale" && !ventanaTapada() && !ana.preparando) {
+    const d = destinoEn(x, y);
+    if (d) {
+      const nombre = d.elemento.querySelector(".nombre-fila, .nombre-espacio")?.textContent || d.elemento.textContent;
+      destino = { elemento: d.elemento, espacio: d.espacio, carpeta: d.destino(), nombre };
+    } else if (puedeOrganizar() && exp.vista && marca?.contains(document.elementFromPoint(x, y))) {
+      destino = { elemento: null, espacio: exp.espacio, carpeta: exp.carpeta, nombre: exp.vista.camino.at(-1)?.nombre };
     }
-    if (d.espacio !== exp.espacio || !admite(d.ids)) return;
-    moverA(d.ids, destino());
+  }
+  const sigue = destino && que !== "suelta";
+  marcarDestino(sigue ? destino.elemento : null);
+  marca?.classList.toggle("soltar-aqui", !!sigue && !destino.elemento);
+  etiquetaArrastre(sigue ? `Suelta para añadir a «${destino.nombre}»` : "");
+  if (que === "suelta" && destino) {
+    prepararAnadir(() => invocar("anadir_soltado", { espacio: destino.espacio, carpeta: destino.carpeta }));
+  }
+}
+
+/** «Añadir ▾» (Ctrl+U): en la carpeta abierta. */
+function anadirElegir(carpetas) {
+  if (!puedeOrganizar()) return;
+  prepararAnadir(() => invocar("anadir_elegir", { espacio: exp.espacio, carpeta: exp.carpeta, carpetas }), false);
+}
+
+/** Pide el plan con `pedir` y sigue con las preguntas. */
+async function prepararAnadir(pedir, avisar = true) {
+  if (ana.preparando) return;
+  ana.preparando = true;
+  // Mirar muchos archivos puede tardar: se dice, y se puede dejar.
+  const espera = avisar ? setTimeout(() => {
+    const n = document.getElementById("notificacion");
+    clearTimeout(org.temporizador);
+    n.replaceChildren(el("span", { clase: "notificacion-texto", texto: "Mirando lo que vas a añadir…" }),
+      boton("Cancelar", () => invocar("anadir_olvidar"), "boton-texto"));
+    n.hidden = false;
+  }, 700) : null;
+  try {
+    const plan = await pedir();
+    clearTimeout(espera);
+    document.getElementById("notificacion").hidden = true;
+    if (plan) await preguntarAnadir(plan);
+  } catch (e) {
+    document.getElementById("notificacion").hidden = true;
+    if (String(e) !== "Cancelado.") mostrarFallo(String(e));
+  } finally {
+    clearTimeout(espera);
+    ana.preparando = false;
+  }
+}
+
+/** Un diálogo con varias respuestas: [[valor, texto, clase]]. Cerrar o Esc devuelve null. */
+function elegirEn(titulo, contenido, respuestas) {
+  return new Promise((resolver) => {
+    let hecho = false;
+    const fin = (v) => {
+      if (hecho) return;
+      hecho = true;
+      alCerrarDialogo = null;
+      cerrarDialogo();
+      resolver(v);
+    };
+    const botones = respuestas.map(([v, texto, clase]) => boton(texto, () => fin(v), clase || "secundario"));
+    dialogo(titulo, ...contenido, el("div", { clase: "asistente-botones" }, ...botones));
+    document.getElementById("dialogo-cerrar").hidden = true;
+    alCerrarDialogo = () => fin(null);
+    (botones.find((b) => b.classList.contains("primario")) || botones[0]).focus();
   });
+}
+
+/** Todo lo que hay que preguntar antes de copiar. Nada cambia hasta el final. */
+async function preguntarAnadir(plan) {
+  const dejar = () => invocar("anadir_olvidar");
+  if (plan.total_corregidos || plan.total_omitidos) {
+    plan = await preguntarNombres(plan);
+    if (!plan) return dejar();
+  }
+  if (plan.nada) {
+    if (plan.iguales) notificar(`${plan.iguales === 1 ? "Ya estaba aquí" : "Ya estaban aquí"}: no se ha añadido nada.`, false);
+    return dejar();
+  }
+  if (!plan.cabe) {
+    const queda = Math.max(0, plan.libre - plan.reserva);
+    await elegirEn("No cabe", [el("p", { texto: `Hacen falta ${tamano(plan.bytes)} y quedan ${tamano(queda)} libres sin contar el espacio reservado (${tamano(plan.reserva)}).` })],
+      [[null, "Cancelar", "primario"]]);
+    return dejar();
+  }
+  const respuestas = await preguntarChoques(plan);
+  if (!respuestas) return dejar();
+  let noAvisar = false;
+  if (plan.avisar) {
+    const no = el("input", { attrs: { type: "checkbox" } });
+    const que = plan.nombre ? `«${plan.nombre}»` : cuantos(plan.archivos, "archivo", "archivos");
+    const si = await elegirEn("Archivo grande", [
+      el("p", {}, "Vas a copiar ", el("strong", { texto: `${que} (${tamano(plan.bytes)})` }), `. Tardará unos ${duracion(Math.max(1, plan.segundos))} en este disco${plan.libre === null ? "" : `, donde hay ${tamano(plan.libre)} libres`}.`),
+      el("p", { texto: "Puedes seguir usando Atmosphere mientras tanto; lo verás en Tareas." }),
+      el("label", { clase: "casilla" }, no, " No volver a avisar en esta carpeta"),
+    ], [[null, "Cancelar"], [true, "Continuar", "primario"]]);
+    if (!si) return dejar();
+    noAvisar = no.checked;
+  }
+  await invocar("anadir_confirmar", { plan: plan.n, respuestas, noAvisar });
+  actualizarEspacios();
+}
+
+/** A-12 al añadir: los nombres que cambian (se pueden escribir otros) y lo que no se añade.
+ *  Devuelve el plan con el que seguir, o null. */
+async function preguntarNombres(plan) {
+  let error = "";
+  for (;;) {
+    const contenido = [];
+    const campos = [];
+    if (plan.total_corregidos) {
+      contenido.push(el("p", { texto: `${cuantos(plan.total_corregidos, "elemento tiene un nombre que no vale en otros equipos o que ya está en uso. Se añadirá con este:", "elementos tienen nombres que no valen en otros equipos o que ya están en uso. Se añadirán con estos:")}` }));
+      contenido.push(el("div", { clase: "nombres-nuevos" }, ...plan.corregidos.map((c) => {
+        const campo = el("input", { type: "text", clase: "campo-nombre", attrs: { "aria-label": `Nombre nuevo de «${c.original}»`, spellcheck: "false" } });
+        campo.value = c.nombre;
+        campos.push([c, campo]);
+        return el("div", { clase: "nombre-nuevo" }, el("span", { clase: "nombre-original", texto: c.original, title: c.original }), el("span", { texto: "→" }), campo);
+      })));
+      if (plan.total_corregidos > plan.corregidos.length) contenido.push(el("p", { clase: "tenue", texto: `y ${(plan.total_corregidos - plan.corregidos.length).toLocaleString("es-ES")} más` }));
+    }
+    if (plan.total_omitidos) {
+      contenido.push(el("p", { texto: `No se ${plan.total_omitidos === 1 ? "añadirá" : "añadirán"} ${cuantos(plan.total_omitidos, "elemento", "elementos")}:` }),
+        el("ul", { clase: "lista-grandes" }, ...plan.omitidos.slice(0, 5).map((o) => el("li", { texto: `${o.ruta}: ${o.motivo}` })),
+          ...(plan.total_omitidos > 5 ? [el("li", { clase: "tenue", texto: `y ${(plan.total_omitidos - 5).toLocaleString("es-ES")} más` })] : [])));
+    }
+    if (error) contenido.push(el("p", { clase: "mensaje-error", texto: error, attrs: { role: "alert" } }));
+    const queda = plan.archivos > 0 || !plan.nada;
+    const si = await elegirEn(plan.total_corregidos ? "Nombres que cambian" : "No todo se puede añadir", contenido,
+      queda ? [[null, "Cancelar"], [true, plan.total_corregidos ? "Añadir con estos nombres" : "Añadir lo demás", "primario"]] : [[null, "Cerrar", "primario"]]);
+    if (!si) return null;
+    const cambiados = campos.filter(([c, campo]) => campo.value !== c.nombre);
+    if (!cambiados.length) return plan;
+    try {
+      const nombres = Object.fromEntries(campos.map(([c, campo]) => [c.original, campo.value]));
+      const nuevo = await invocar("anadir_nombres", { plan: plan.n, nombres });
+      const pedido = nuevo.corregidos.every((c) => nombres[c.original] === undefined || nombres[c.original] === c.nombre);
+      plan = nuevo;
+      if (pedido) return plan;
+      error = "Alguno de esos nombres ya está en uso: se propone otro.";
+    } catch (e) {
+      error = String(e);
+    }
+  }
+}
+
+/** A-04 y A-05, una por una, con «aplicar a los siguientes». Devuelve las respuestas en
+ *  orden, o null si se cancela todo. */
+async function preguntarChoques(plan) {
+  const respuestas = new Array(plan.choques.length).fill(null);
+  for (let i = 0; i < plan.choques.length; i++) {
+    if (respuestas[i]) continue;
+    const c = plan.choques[i];
+    const siguientes = plan.choques.map((x, k) => k).filter((k) => k > i && !respuestas[k] && plan.choques[k].tipo === c.tipo);
+    const todas = el("input", { attrs: { type: "checkbox" } });
+    const r = await elegirEn(...textoChoque(plan, i, siguientes.length, todas));
+    if (!r) return null;
+    respuestas[i] = r;
+    if (todas.checked) {
+      // Solo donde esa respuesta se puede dar; lo demás se sigue preguntando.
+      for (const k of siguientes) if (plan.choques[k].opciones.includes(r)) respuestas[k] = r;
+    }
+  }
+  return respuestas;
+}
+
+/** [título, contenido, botones] de un choque. */
+function textoChoque(plan, i, siguientes, todas) {
+  const c = plan.choques[i];
+  const varios = plan.archivos > 1;
+  const lado = (titulo, x, nuevo) => {
+    const marco = el("div", { clase: "miniatura", attrs: { "aria-hidden": "true" } });
+    invocar("anadir_miniatura", { plan: plan.n, choque: i, nuevo }).then((datos) => {
+      if (!datos) return;
+      const img = el("img", { attrs: { alt: "" } });
+      img.addEventListener("load", () => marco.replaceChildren(img));
+      img.src = datos;
+    }).catch(() => {});
+    marco.append(el("span", { texto: (x.nombre.split(".").length > 1 ? x.nombre.split(".").pop() : "archivo").slice(0, 6) }));
+    return el("div", { clase: "lado-choque" }, el("p", { clase: "lado-titulo", texto: titulo }), marco,
+      el("p", { clase: "lado-nombre", texto: x.nombre, title: x.nombre }),
+      el("p", { clase: "tenue", texto: `${tamano(x.tamano)} · ${fecha(x.fecha_ms)}` }));
+  };
+  const contenido = [];
+  const botones = [[null, varios ? "Cancelar todo" : "Cancelar"]];
+  if (c.tipo === "nombre") {
+    contenido.push(el("p", {}, "Ya hay un archivo llamado ", el("strong", { texto: c.actual.nombre }), ` en ${c.actual.carpeta} y es distinto.`),
+      el("div", { clase: "choque" }, lado("El que ya está", c.actual, false), lado("El que añades", c.nuevo, true)));
+    const notas = [];
+    if (c.opciones.includes("sustituir")) notas.push(c.como_version ? "Sustituir: el que ya está queda como versión anterior en su historial." : "Sustituir: el que ya está irá a la papelera.");
+    notas.push(`Conservar ambos: el que añades se llamará «${c.propuesta}».`);
+    contenido.push(...notas.map((texto) => el("p", { clase: "tenue", texto })));
+    if (varios) botones.push(["omitir", "No añadir este"]);
+    if (c.opciones.includes("sustituir")) botones.push(["sustituir", "Sustituir"]);
+    botones.push(["conservar", "Conservar ambos", "primario"]);
+  } else {
+    contenido.push(el("p", {}, "El contenido de ", el("strong", { texto: c.nuevo.nombre }),
+      c.de_esta_tanda ? " es el mismo que el de otro que estás añadiendo: " : " ya está en esta carpeta compartida como ",
+      el("strong", { texto: `${c.actual.carpeta} › ${c.actual.nombre}` }), "."),
+      el("div", { clase: "choque" }, lado(c.de_esta_tanda ? "El otro" : "El que ya está", c.actual, false), lado("El que añades", c.nuevo, true)));
+    if (c.opciones.includes("renombrar")) contenido.push(el("p", { clase: "tenue", texto: `Renombrar el que está: «${c.actual.nombre}» pasará a llamarse «${c.nuevo.nombre}», sin moverse. No se copia nada.` }));
+    botones.push(["conservar", "Conservar ambos"]);
+    if (c.opciones.includes("renombrar")) botones.push(["renombrar", "Renombrar el que está"]);
+    botones.push(["omitir", "No añadirlo", "primario"]);
+  }
+  if (siguientes) contenido.push(el("label", { clase: "casilla" }, todas, siguientes === 1 ? " Aplicar también al siguiente" : ` Aplicar a los ${siguientes} siguientes`));
+  return [c.tipo === "nombre" ? "Ya hay un archivo con este nombre" : "Este archivo ya está aquí", contenido, botones];
+}
+
+function porcentajeAnadir(a) {
+  return a.total ? Math.min(100, Math.floor((100 * a.hechos) / a.total)) : 0;
+}
+
+/** El avance en una línea («3 de 20 archivos · 40 %»). */
+function avanceAnadir(a) {
+  return `${a.hechos_archivos.toLocaleString("es-ES")} de ${cuantos(a.total_archivos, "archivo", "archivos")} · ${tamano(a.hechos)} de ${tamano(a.total)} · ${porcentajeAnadir(a)} %`;
+}
+
+async function cancelarAnadir(espacio) {
+  try {
+    await invocar("anadir_cancelar", { espacio });
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  actualizarEspacios();
+}
+
+/** Al terminar una tanda: la notificación y, si algo no se pudo, la lista. */
+async function revisarAnadidos() {
+  for (const e of exp.espacios) {
+    const a = e.anadir;
+    if (!a) continue;
+    const vistas = ana.tandas.get(e.id) ?? 0;
+    ana.tandas.set(e.id, a.tandas);
+    if (a.tandas <= vistas || !a.ultima) continue;
+    const u = a.ultima;
+    notificar(u.aviso, false);
+    if (e.id === exp.espacio && ventana.vista === "explorador") {
+      await recargarLista(true);
+      if (u.id && filaPorId(u.id)) seleccionar(u.id);
+    }
+    if (u.fallidos.length > 1 && document.getElementById("dialogo").hidden) {
+      dialogo("No todo se ha podido añadir",
+        el("p", { texto: `${cuantos(u.fallidos.length, "elemento no se ha añadido", "elementos no se han añadido")}. Los originales siguen donde estaban.` }),
+        el("ul", { clase: "lista-grandes" }, ...u.fallidos.slice(0, 20).map((f) => el("li", { texto: `${f.ruta}: ${f.motivo}` })),
+          ...(u.fallidos.length > 20 ? [el("li", { clase: "tenue", texto: `y ${u.fallidos.length - 20} más` })] : [])));
+    }
+  }
+}
+
+/** El botón «Añadir ▾» de la barra de acciones (V-01-E12). */
+function botonAnadir() {
+  const opcion = (texto, atajo, accion) => el("button", { type: "button", attrs: { role: "menuitem" }, on: { click: () => { cerrarMenus(); accion(); } } },
+    el("span", { texto }), el("span", { clase: "atajo", texto: atajo }));
+  const lista = el("div", { clase: "menu-lista", attrs: { role: "menu" } },
+    opcion("Archivos…", "Ctrl+U", () => anadirElegir(false)), opcion("Carpetas…", "", () => anadirElegir(true)));
+  const cabeza = el("button", { type: "button", clase: "secundario", texto: "Añadir ▾", title: "Añadir archivos o carpetas (Ctrl+U)", disabled: !puedeOrganizar(), attrs: { "aria-haspopup": "true", "aria-expanded": "false" } });
+  const menu = el("div", { clase: "menu menu-accion" }, cabeza, lista);
+  cabeza.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (menu.classList.contains("abierto")) cerrarMenus();
+    else abrirMenu(menu, ev.detail === 0);
+  });
+  return menu;
 }
 
 /** V-02: detalles de lo seleccionado o, sin selección, resumen de la carpeta compartida. */
@@ -2139,6 +2482,8 @@ function listaDeTareas() {
     for (const p of e.restauraciones || []) {
       v.push({ e, tipo: "Restaurar", grupo: "en_espera", restauracion: p });
     }
+    if (e.anadir?.en_curso) v.push({ e, tipo: "Añadiendo archivos", grupo: "en_curso" });
+    else if (e.anadir?.ultima) v.push({ e, tipo: "Añadiendo archivos", grupo: e.anadir.ultima.fallidos.length ? "con_error" : "terminadas" });
     if (e.registro?.comprobando) v.push({ e, tipo: "Comprobando el registro", grupo: "en_curso" });
     if (e.coherencia?.en_curso) v.push({ e, tipo: "Comprobando la carpeta", grupo: "en_curso" });
     if (vg?.sin_espacio) v.push({ e, tipo: "Historial en pausa: poco espacio", grupo: "en_espera" });
@@ -2177,6 +2522,18 @@ function pintarTareas() {
           his.espacio = e.id;
           cancelarRestauracion(restauracion.id, restauracion.ruta);
         }, "secundario"));
+    } else if (tipo === "Añadiendo archivos") {
+      const a = e.anadir;
+      if (a.en_curso) {
+        const pc = porcentajeAnadir(a);
+        partes.push(el("div", { clase: "barra", attrs: { role: "progressbar", "aria-valuenow": String(pc), "aria-valuemin": "0", "aria-valuemax": "100" } },
+          el("div", { clase: `barra-relleno p${Math.round(pc / 5) * 5}` })),
+          el("p", { texto: `«${a.nombre}» · ${avanceAnadir(a)}` }),
+          el("div", { clase: "tarea-acciones" }, boton("Cancelar", () => cancelarAnadir(e.id), "secundario")));
+      } else {
+        partes.push(el("p", { texto: `${a.ultima.aviso} (${tamano(a.ultima.bytes)} en ${duracion(Math.max(1, Math.round(a.ultima.ms / 1000)))}).` }));
+        if (a.ultima.fallidos.length) partes.push(el("ul", { clase: "lista-grandes" }, ...a.ultima.fallidos.slice(0, 20).map((f) => el("li", { texto: `${f.ruta}: ${f.motivo}` }))));
+      }
     } else if (tipo === "Comprobando el registro") {
       partes.push(el("p", { texto: "Recorriendo toda la cadena del registro y sus puntos de control firmados." }));
     } else if (tipo === "Comprobando la carpeta") {
@@ -2255,6 +2612,7 @@ const TIPOS_ACTIVIDAD = [
   ["compartir", "Compartir la carpeta"],
   ["anadir", "Añadidos"],
   ["version", "Versiones nuevas"],
+  ["version_app", "Sustituidos al añadir"],
   ["version_sin_copia", "Versiones sin copia (falta espacio)"],
   ["sobrescrita", "Sustituidos sin poder recuperar"],
   ["purgada", "Versiones antiguas que dejan de conservarse"],
@@ -2282,6 +2640,7 @@ function accionEnPalabras(e) {
     case "compartir": return "Compartió la carpeta";
     case "anadir": return "Añadió";
     case "version": return "Nueva versión (fuera de Atmosphere)";
+    case "version_app": return "Sustituyó por una versión nueva (al añadir)";
     case "version_sin_copia": return "Nueva versión sin copia: falta espacio";
     case "sobrescrita": return `Sustituido sin poder recuperar la ${v}`;
     case "purgada": return `Dejó de conservar la ${v} (límite de versiones)`;
@@ -4369,6 +4728,9 @@ async function arrancar() {
   prepararSeparadores();
   document.addEventListener("keydown", atajos);
   document.addEventListener("click", () => cerrarMenus());
+  document.addEventListener("pointermove", moverArrastre);
+  document.addEventListener("pointerup", soltarArrastre);
+  document.addEventListener("pointercancel", acabarArrastre);
   document.getElementById("ir-ajustes").addEventListener("click", () => abrirAjustes("estado"));
   document.getElementById("pie-estado").addEventListener("click", () => abrirAjustes("estado"));
   document.getElementById("asistente-cerrar").addEventListener("click", salir);

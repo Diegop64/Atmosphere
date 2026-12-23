@@ -12,6 +12,7 @@
 //! **Restaurar** ([`atmosphere_core::papelera::restaurar`]): vuelve a su sitio con su
 //! historial; `Ctrl+Z` justo después de enviar algo a la papelera lo restaura.
 
+use atmosphere_core::cola::Cola;
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::papelera::{self, Disco, EnPapelera, ErrorRestaurar};
 use atmosphere_core::reconciliar::EnDisco;
@@ -104,7 +105,7 @@ pub fn papelera_del_sistema() -> &'static str {
     }
 }
 
-fn en_palabras(e: &ErrorOrganizar) -> String {
+pub(super) fn en_palabras(e: &ErrorOrganizar) -> String {
     match e {
         ErrorOrganizar::NoEsta => "Ya no está en el disco.".into(),
         ErrorOrganizar::Enlace => {
@@ -172,8 +173,8 @@ fn fila(espacio: &str, nombre_espacio: &str, p: &EnPapelera) -> FilaPapelera {
 }
 
 /// El disco para la restauración: cómo está una ruta y colocar sin sustituir.
-struct DiscoDeLaApp<'a> {
-    raiz: &'a std::path::Path,
+pub(super) struct DiscoDeLaApp<'a> {
+    pub(super) raiz: &'a std::path::Path,
 }
 
 impl Disco for DiscoDeLaApp<'_> {
@@ -315,96 +316,11 @@ impl Nucleo {
         elementos: &[String],
     ) -> Resultado<(Vec<[u8; 16]>, Option<String>)> {
         let (l, cola, raiz) = self.lector_y_cola(espacio)?;
-        let interna = cola.carpeta_interna().to_path_buf();
-        // Qué se envía: lo más alto (lo de dentro de una carpeta elegida va con ella).
-        let mut plan: Vec<([u8; 16], String)> = Vec::new();
-        for x in elementos {
-            let e = id(x)?;
-            let ruta = l
-                .ruta_de(&e)
-                .map_err(texto)?
-                .ok_or("Ese elemento ya no existe.")?;
-            if ruta.is_empty() {
-                return Err("La carpeta compartida no se envía a la papelera.".into());
-            }
-            plan.push((e, ruta));
-        }
-        plan.sort_by(|a, b| a.1.cmp(&b.1));
-        let mut solo_altos: Vec<([u8; 16], String)> = Vec::new();
-        for (e, r) in plan {
-            if !solo_altos
-                .iter()
-                .any(|(_, a)| r.starts_with(&format!("{a}/")) || *a == r)
-            {
-                solo_altos.push((e, r));
-            }
-        }
-        let mut hechos: Vec<([u8; 16], String)> = Vec::new();
-        let mut enlazados = Vec::new();
-        let mut error = None;
-        for (e, ruta) in &solo_altos {
-            // Los sin copia, con su enlace en `whole\` antes de que el archivo se vaya.
-            let sin = papelera::sin_copia(l.conexion(), e).map_err(texto)?;
-            let mut nuevos_enlaces = Vec::new();
-            let mut todos = true;
-            for s in &sin {
-                let abs = atmosphere_core::nombres::ruta_en_disco(&raiz, &s.ruta);
-                let ya = interna
-                    .join("whole")
-                    .join(atmosphere_core::almacen::hex(&s.huella))
-                    .exists();
-                if papelera::enlazar(&interna, &abs, s) {
-                    if !ya {
-                        nuevos_enlaces.push(s.huella);
-                    }
-                    enlazados.push(s.clone());
-                } else {
-                    todos = false;
-                }
-            }
-            // HU-1.43: los enlaces de lo que no tenía copia hechos, todavía en el disco.
-            atmosphere_core::fallos::punto("papelera-enlazados");
-            let r = match sistema::enviar(&raiz, ruta) {
-                Ok(()) => Ok(()),
-                Err(ErrorOrganizar::Io(x)) => {
-                    // El sistema no sabe enviarlo a su papelera (un nombre que el shell no
-                    // admite): si Atmosphere lo tiene todo, se quita del disco del todo.
-                    let enlazados_aqui: Vec<[u8; 16]> = sin.iter().map(|s| s.file_id).collect();
-                    let completo = todos && faltan(&l, e, &enlazados_aqui)? == 0;
-                    if completo {
-                        sistema::borrar_del_todo(&raiz, ruta)
-                    } else {
-                        Err(ErrorOrganizar::Io(x))
-                    }
-                }
-                Err(otro) => Err(otro),
-            };
-            match r {
-                Ok(()) => hechos.push((*e, ruta.clone())),
-                Err(x) => {
-                    // Los enlaces hechos para este, que no se ha ido, sobran.
-                    for h in nuevos_enlaces {
-                        let _ = std::fs::remove_file(
-                            interna
-                                .join("whole")
-                                .join(atmosphere_core::almacen::hex(&h)),
-                        );
-                    }
-                    enlazados.retain(|s| !sin.iter().any(|x| x.file_id == s.file_id));
-                    error = Some(format!("«{ruta}»: {}", en_palabras(&x)));
-                    break;
-                }
-            }
-        }
-        drop(l);
-        if hechos.is_empty() {
-            return Ok((Vec::new(), error));
-        }
-        let ids = hechos.iter().map(|(e, _)| *e).collect();
-        // HU-1.43: ya en la papelera del sistema, todavía vivos en la lista.
-        atmosphere_core::fallos::punto("papelera-enviados");
-        cola.enviar_a_papelera(hechos, enlazados)?;
-        Ok((ids, error))
+        let ids = elementos
+            .iter()
+            .map(|x| id(x))
+            .collect::<Resultado<Vec<_>>>()?;
+        enviar(l, &cola, &raiz, &ids)
     }
 
     /// «Restaurar» en la papelera (HU-1.26, HU-1.28).
@@ -457,6 +373,106 @@ impl Nucleo {
             ErrorRestaurar::Otro(t) => t,
         })
     }
+}
+
+/// Lo que hace «Enviar a la papelera» (ver el módulo): devuelve lo enviado y, si algo falló,
+/// por qué. También lo usa «Sustituir» al añadir (set M).
+pub(super) fn enviar(
+    l: Lector,
+    cola: &Cola,
+    raiz: &std::path::Path,
+    elementos: &[[u8; 16]],
+) -> Resultado<(Vec<[u8; 16]>, Option<String>)> {
+    let interna = cola.carpeta_interna().to_path_buf();
+    // Qué se envía: lo más alto (lo de dentro de una carpeta elegida va con ella).
+    let mut plan: Vec<([u8; 16], String)> = Vec::new();
+    for x in elementos {
+        let e = *x;
+        let ruta = l
+            .ruta_de(&e)
+            .map_err(texto)?
+            .ok_or("Ese elemento ya no existe.")?;
+        if ruta.is_empty() {
+            return Err("La carpeta compartida no se envía a la papelera.".into());
+        }
+        plan.push((e, ruta));
+    }
+    plan.sort_by(|a, b| a.1.cmp(&b.1));
+    let mut solo_altos: Vec<([u8; 16], String)> = Vec::new();
+    for (e, r) in plan {
+        if !solo_altos
+            .iter()
+            .any(|(_, a)| r.starts_with(&format!("{a}/")) || *a == r)
+        {
+            solo_altos.push((e, r));
+        }
+    }
+    let mut hechos: Vec<([u8; 16], String)> = Vec::new();
+    let mut enlazados = Vec::new();
+    let mut error = None;
+    for (e, ruta) in &solo_altos {
+        // Los sin copia, con su enlace en `whole\` antes de que el archivo se vaya.
+        let sin = papelera::sin_copia(l.conexion(), e).map_err(texto)?;
+        let mut nuevos_enlaces = Vec::new();
+        let mut todos = true;
+        for s in &sin {
+            let abs = atmosphere_core::nombres::ruta_en_disco(raiz, &s.ruta);
+            let ya = interna
+                .join("whole")
+                .join(atmosphere_core::almacen::hex(&s.huella))
+                .exists();
+            if papelera::enlazar(&interna, &abs, s) {
+                if !ya {
+                    nuevos_enlaces.push(s.huella);
+                }
+                enlazados.push(s.clone());
+            } else {
+                todos = false;
+            }
+        }
+        // HU-1.43: los enlaces de lo que no tenía copia hechos, todavía en el disco.
+        atmosphere_core::fallos::punto("papelera-enlazados");
+        let r = match sistema::enviar(raiz, ruta) {
+            Ok(()) => Ok(()),
+            Err(ErrorOrganizar::Io(x)) => {
+                // El sistema no sabe enviarlo a su papelera (un nombre que el shell no
+                // admite): si Atmosphere lo tiene todo, se quita del disco del todo.
+                let enlazados_aqui: Vec<[u8; 16]> = sin.iter().map(|s| s.file_id).collect();
+                let completo = todos && faltan(&l, e, &enlazados_aqui)? == 0;
+                if completo {
+                    sistema::borrar_del_todo(raiz, ruta)
+                } else {
+                    Err(ErrorOrganizar::Io(x))
+                }
+            }
+            Err(otro) => Err(otro),
+        };
+        match r {
+            Ok(()) => hechos.push((*e, ruta.clone())),
+            Err(x) => {
+                // Los enlaces hechos para este, que no se ha ido, sobran.
+                for h in nuevos_enlaces {
+                    let _ = std::fs::remove_file(
+                        interna
+                            .join("whole")
+                            .join(atmosphere_core::almacen::hex(&h)),
+                    );
+                }
+                enlazados.retain(|s| !sin.iter().any(|x| x.file_id == s.file_id));
+                error = Some(format!("«{ruta}»: {}", en_palabras(&x)));
+                break;
+            }
+        }
+    }
+    drop(l);
+    if hechos.is_empty() {
+        return Ok((Vec::new(), error));
+    }
+    let ids = hechos.iter().map(|(e, _)| *e).collect();
+    // HU-1.43: ya en la papelera del sistema, todavía vivos en la lista.
+    atmosphere_core::fallos::punto("papelera-enviados");
+    cola.enviar_a_papelera(hechos, enlazados)?;
+    Ok((ids, error))
 }
 
 /// Cuántos archivos de `e` (él o lo de dentro) no tienen el contenido guardado, sin contar

@@ -4,7 +4,7 @@ titulo: Foto con el mismo nombre y distinto contenido
 fase: 1
 epica: E1.6 Fotos y archivos pesados
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.29, HU-1.26]
 vistas: [V-01]
 avisos: [A-04]
@@ -31,3 +31,7 @@ avisos: [A-04]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-23, set M (`D-87`): A-04 con las dos miniaturas. Sustituir una foto manda la que había a la papelera (la del sistema y la de Atmosphere); un texto o documento se sustituye con una versión nueva, guardando antes un cambio que la app aún no hubiera visto.
+  - Código: `Cola::sustituir_version`, `core::cola::anadir` (intención `anadir`, `recuperar_anadir`), `app::nucleo::anadir::Tanda`.
+  - Pruebas: `core/tests/anadir.rs` (`hu130_…`, `d87_…`) y la batería `fase1_set_m` (pasos 7, 8 y 13: el proceso muere en cada paso).

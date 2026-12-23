@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 37 %** · `███████████░░░░░░░░░░░░░░░░░░░` · 89 de 239 puntos · 47 de 126 historias · actualizado el 2026-12-22
+**Avance global: 39 %** · `████████████░░░░░░░░░░░░░░░░░░` · 94 de 239 puntos · 50 de 126 historias · actualizado el 2026-12-23
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>63 %"]:::curso
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>68 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -38,7 +38,7 @@ flowchart LR
         S1J["✅ J · Renombrar y mover"]:::hecho
         S1K["✅ K · Papelera"]:::hecho
         S1L["✅ L · Coherencia y cierres inesperados"]:::hecho
-        S1M["⏳ M · Añadir archivos y fotos"]:::pend
+        S1M["✅ M · Añadir archivos y fotos"]:::hecho
         S1N["⏳ N · Viaje en el tiempo"]:::pend
         S1O["⏳ O · Lo que no se conserva, protegidos y dejar de compartir"]:::pend
         S1P["⏳ P · Freno y disco desconectado"]:::pend
@@ -57,7 +57,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | 🔄 en curso | `█████████░░░░░░` 63 % | 34 / 55 |
+| **1** · Motor local (Windows) | 🔄 en curso | `██████████░░░░░` 68 % | 37 / 55 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -83,7 +83,7 @@ flowchart LR
 | **J** · Renombrar y mover | ✅ hecho |  | — |
 | **K** · Papelera | ✅ hecho |  | — |
 | **L** · Coherencia y cierres inesperados | ✅ hecho |  | — |
-| **M** · Añadir archivos y fotos | ⏳ pendiente |  | Fotos de prueba |
+| **M** · Añadir archivos y fotos | ✅ hecho |  | — |
 | **N** · Viaje en el tiempo | ⏳ pendiente |  | Nada |
 | **O** · Lo que no se conserva, protegidos y dejar de compartir | ⏳ pendiente |  | Nada |
 | **P** · Freno y disco desconectado | ⏳ pendiente |  | Un disco externo para desconectar |

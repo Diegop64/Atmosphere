@@ -179,7 +179,7 @@ fn archivos_de(t: &Connection, id: &[u8; 16], ruta: &str) -> rusqlite::Result<Ve
 }
 
 /// Pasa a `storage = 'whole'` una versión sin copia cuyo contenido ya está en `whole\`.
-fn adoptar(
+pub(super) fn adoptar(
     t: &Connection,
     version_id: i64,
     huella: &[u8],

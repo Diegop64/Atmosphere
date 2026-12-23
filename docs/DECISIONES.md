@@ -1472,6 +1472,42 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-87 — Añadir archivos y carpetas desde la app · Decidido (set M de la fase 1, 2026-12-23)
+
+**Problema.** ARQ 6.9 y `D-13` dicen qué hacer cuando se añade una **foto** cuyo nombre o contenido ya está. Faltaba decidir qué pasa con un texto o un documento con el nombre de otro, si se añaden también carpetas enteras (la ficha V-01 las tiene, HU-1.29 solo habla de archivos) y si la pregunta enseña las fotos.
+
+**Opciones y elegido.** El usuario eligió (2026-12-23) las tres recomendadas:
+
+1. **Un texto o documento se sustituye con una versión nueva.** La pregunta es la misma (A-04), pero «Sustituir» conserva el archivo y su historial: lo que había queda como versión anterior. La alternativa, mandarlo a la papelera como una foto, partía el historial en dos.
+2. **Se añaden carpetas enteras.** Si la carpeta ya existe, lo de dentro se junta con lo que hay, y se pregunta por cada archivo que choque.
+3. **La pregunta lleva miniaturas** de los dos archivos, si son imágenes.
+
+Además, decidido al hacerlo:
+
+- **Añadir es copiar.** El original no se toca. Cada archivo se escribe en un temporal de su carpeta de destino, con su huella, su fecha y, en Windows, su marca «descargado de Internet» (sin ella, un programa descargado dejaría de avisar al abrirlo). Se coloca sin sustituir nada.
+- **Se pregunta todo antes de copiar nada**: los nombres que cambian (A-12), los choques (A-04, A-05) y el tamaño (A-01, con más de 1 GB o más de 10 s). «Cancelar» en cualquiera de ellos no cambia nada. Con varios archivos se puede además no añadir uno y seguir.
+- **Si entre la pregunta y la copia cambia algo**, se hace lo seguro (ARQ 6.9): si apareció otro con ese nombre, se conservan los dos y se dice; si cambió el original, no se añade.
+- **Una carpeta nueva se monta entera en una temporal oculta** (`.atm-restaurar-…`) y se coloca con un solo renombrado: aparece completa o no aparece, y es una sola entrada en la actividad.
+- **A-05 solo para multimedia.** Con textos y documentos saltaría con cada archivo vacío o cada licencia. Lo que está en la papelera no cuenta. Solo se leen enteros los archivos del mismo tamaño que otro.
+- **Un multimedia, o algo con la regla «Sin historial», se sustituye por la papelera** (ARQ 6.9). Un texto por encima del umbral, que no tiene copia previa, se guarda entero en `whole\` antes de sustituirlo (ARQ 6.12).
+- **Lo que se añade es de origen `interfaz`**, y la sustitución de un texto se anota «ruta (desde Atmosphere)».
+- **Sustituir lleva su intención** (`anadir`) en el diario. Al abrir la cola se termina o se deshace: el sitio nunca se queda vacío ni falta lo que había sin que esté lo nuevo.
+- **Las rutas no pasan por la ventana** (ARQ 9.8): el selector se abre desde Rust, y lo que se arrastra desde el Explorador lo recibe el núcleo, que a la ventana solo le dice dónde está el puntero y cuántos elementos son. Las miniaturas llegan como `data:` (la política de contenido admite `data:` solo en imágenes); el tipo se mira en el contenido, y SVG no se admite.
+- **Mover dentro de la carpeta (HU-1.23) pasa a eventos del puntero.** Con la app recibiendo archivos del Explorador, WebView2 no entrega el arrastre de HTML5 que usaba el set J: en Windows, arrastrar una fila a una carpeta no funcionaba. El uso es el mismo.
+
+**Lo que cuesta.**
+
+- Mientras se añade una carpeta nueva, no se ve en la lista hasta que está entera; el avance va en la franja y en Tareas.
+- Añadir no entra en «Deshacer»: lo añadido se quita enviándolo a la papelera.
+- Con dos archivos del mismo tamaño hay que leer los dos para saber si son iguales.
+
+**Revisar si**:
+
+- hace falta enseñar miniaturas de HEIC, RAW o vídeo (hoy sale su extensión, con el tamaño y la fecha);
+- en la fase 4, al subir desde otro equipo, un texto debe seguir la regla de copia en conflicto (PROTOCOLO) o esta.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1562,3 +1598,4 @@ Además, decidido al hacerlo:
 | D-84 | Renombrar y mover: nombres que no valen, choques y «Deshacer» | Decidido (usuario, set J de la fase 1) | 12 |
 | D-85 | La papelera: papelera del sistema, multimedia recuperable y borrado en el Explorador | Decidido (usuario, set K de la fase 1) | 12 |
 | D-86 | Comprobar la carpeta y recuperarse de un cierre inesperado | Decidido (usuario, set L de la fase 1) | 12 |
+| D-87 | Añadir archivos y carpetas desde la app | Decidido (usuario, set M de la fase 1) | 12 |

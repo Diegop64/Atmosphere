@@ -109,6 +109,8 @@ pub struct InfoEspacio {
     pub registro: super::puntos::InfoRegistro,
     /// «Comprobar carpeta»: si va, cómo va y la última (set L, HU-1.42).
     pub coherencia: super::coherencia::InfoCoherencia,
+    /// Lo que se está añadiendo desde la app, o lo último que se añadió (set M, HU-1.29).
+    pub anadir: super::anadir::InfoAnadir,
 }
 
 /// El avance de la preparación del historial (V-12-E03).
@@ -293,6 +295,8 @@ pub struct Abierto {
     puntos: super::puntos::Estado,
     /// «Comprobar carpeta» (set L, HU-1.42).
     coherencia: super::coherencia::Estado,
+    /// Lo que se está añadiendo (set M).
+    anadir: super::anadir::Estado,
 }
 
 impl Abierto {
@@ -317,6 +321,7 @@ impl Abierto {
             restauradas: AtomicU64::new(0),
             puntos: super::puntos::Estado::default(),
             coherencia: super::coherencia::Estado::default(),
+            anadir: super::anadir::Estado::default(),
         }
     }
 
@@ -330,6 +335,10 @@ impl Abierto {
 
     pub(super) fn coherencia(&self) -> &super::coherencia::Estado {
         &self.coherencia
+    }
+
+    pub(super) fn anadir(&self) -> &super::anadir::Estado {
+        &self.anadir
     }
 
     /// La cola del espacio (se abre la primera vez).
@@ -932,6 +941,7 @@ impl Nucleo {
             ocupacion,
             registro: a.puntos.info(self.ultima_comprobacion(&a.space_id)),
             coherencia: a.coherencia.info(self.ultima_coherencia(&a.space_id)),
+            anadir: a.anadir.info(),
         }
     }
 
@@ -1407,7 +1417,7 @@ impl Nucleo {
 
 /// Pide la preparación del historial de lo que acaba de entrar: si ya hay una en marcha, que
 /// dé otra vuelta; si no, se lanza en otro hilo (que devuelve).
-fn pedir_preparacion(
+pub(super) fn pedir_preparacion(
     a: &Arc<Abierto>,
     cola: &Arc<Cola>,
     cerrando: &Arc<AtomicBool>,

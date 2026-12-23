@@ -309,7 +309,12 @@ fn ignorar_con(reglas: &[Regla]) -> impl Fn(&str, bool) -> bool + '_ {
 }
 
 /// Lo nuevo: la entrada y, si es una carpeta, lo que tiene dentro (con las reglas).
-fn leer_nuevo(raiz: &Path, reglas: &[Regla], ruta: &str, d: &EnDisco) -> Vec<ElementoDisco> {
+pub(super) fn leer_nuevo(
+    raiz: &Path,
+    reglas: &[Regla],
+    ruta: &str,
+    d: &EnDisco,
+) -> Vec<ElementoDisco> {
     let nombre = ruta.rsplit('/').next().unwrap_or(ruta);
     if atmosphere_core::nombres::excluido_fijo(nombre) {
         return Vec::new();

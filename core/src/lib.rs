@@ -11,6 +11,7 @@
 
 pub mod actividad;
 pub mod almacen;
+pub mod anadir;
 pub mod categoria;
 pub mod cbor;
 pub mod coherencia;

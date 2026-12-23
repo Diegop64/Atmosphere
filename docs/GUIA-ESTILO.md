@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.3 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, y L, `D-86`) |
+| **Estado** | v1.3 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, y M, `D-87`) |
 | **Dónde vive** | `app/ui/estilo.css` (las fichas, al principio); esta guía explica cómo se usan |
 | **Lo comprueba** | `app/tests/fase1_set_h2.rs` (fichas, modo oscuro, contraste, foco, sin estilos en línea) |
 | **Se apoya en** | [INTERFAZ.md](INTERFAZ.md) (qué hay en cada pantalla y sus textos) · ARQ 9.8 (política de contenido de la ventana) |
@@ -180,4 +180,5 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | 1.1 | 2026-12-17 | Set I: tabla de registro, barra de filtros con etiquetas, resultado de una comprobación y aviso en el panel (Actividad, `D-83`). |
 | 1.2 | 2026-12-18 | Set J: nombre en la fila, notificación con «Deshacer», arrastrar y el aviso de nombre no válido en el panel (`D-84`). |
 | 1.3 | 2026-12-19 | Set K: tabla de la papelera y notificación A-15 (`D-85`). |
+| 1.3 | 2026-12-23 | Set M: «Añadir ▾» en la barra de acciones, la zona de soltar, la etiqueta fija de abajo que dice qué se arrastra y dónde caería, los dos archivos de un choque con su miniatura (150 px) y la tabla de nombres que cambian (`D-87`). Sin fichas nuevas. |
 | 1.3 | 2026-12-22 | Set L: «Comprobar la carpeta» y la versión «Dañada» (`D-86`). Sin fichas nuevas. |

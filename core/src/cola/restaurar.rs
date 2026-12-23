@@ -43,7 +43,7 @@ use crate::registro;
 pub const INTENCION_RESTAURAR: &str = "restaurar";
 
 /// Con más de esto no se calcula la huella del apartado: basta con tamaño y fecha.
-const HUELLA_HASTA: u64 = 64 * 1024 * 1024;
+pub(super) const HUELLA_HASTA: u64 = 64 * 1024 * 1024;
 
 /// Lo que pasó al pedir una restauración.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +162,7 @@ static TEMPORALES: AtomicU64 = AtomicU64::new(0);
 
 /// Nombre de un temporal junto a `destino`: `.<nombre>.atm-<que>-<proceso>-<n>.tmp`. Acaba en
 /// `.tmp`, así que el reconciliador no lo ve (exclusiones fijas).
-fn junto_a(destino: &Path, que: &str, n: u64) -> io::Result<PathBuf> {
+pub(super) fn junto_a(destino: &Path, que: &str, n: u64) -> io::Result<PathBuf> {
     let nombre = destino
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ruta sin nombre"))?
@@ -205,11 +205,11 @@ pub fn preparar_temporal(
 /// Si el error de un renombrado es que otro programa tiene el archivo abierto (en Windows:
 /// uso compartido o bloqueo, 32 y 33; archivo mapeado, 1224; y acceso denegado, 5, que con
 /// un archivo que se puede renombrar en otro momento es lo mismo, TT-0.03).
-fn en_uso(e: &io::Error) -> bool {
+pub(super) fn en_uso(e: &io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 1224))
 }
 
-fn mtime_ns(m: &std::fs::Metadata) -> i64 {
+pub(super) fn mtime_ns(m: &std::fs::Metadata) -> i64 {
     m.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -228,7 +228,7 @@ fn fs_id(_m: &std::fs::Metadata) -> Option<u64> {
     None
 }
 
-fn huella_de(ruta: &Path) -> io::Result<[u8; 32]> {
+pub(super) fn huella_de(ruta: &Path) -> io::Result<[u8; 32]> {
     let mut f = std::fs::File::open(ruta)?;
     let mut h = blake3::Hasher::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -268,7 +268,7 @@ struct Origen {
 impl Escritor {
     /// Ruta relativa de una entrada (con `/`; la raíz es `""`). `None` si no existe o está
     /// borrada.
-    fn ruta_de(&mut self, file_id: &[u8; 16]) -> rusqlite::Result<Option<String>> {
+    pub(super) fn ruta_de(&mut self, file_id: &[u8; 16]) -> rusqlite::Result<Option<String>> {
         let mut partes = Vec::new();
         let mut actual = *file_id;
         let conn = self.alm.conexion();
@@ -725,7 +725,7 @@ impl Escritor {
 }
 
 /// «nombre (antes de restaurar).ext», o con un número si ya existe.
-fn visible_junto_a(ruta: &Path) -> PathBuf {
+pub(super) fn visible_junto_a(ruta: &Path) -> PathBuf {
     let nombre = ruta
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

@@ -4,7 +4,7 @@ titulo: Añadir archivos a la carpeta compartida desde la app
 fase: 1
 epica: E1.6 Fotos y archivos pesados
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.06]
 vistas: [V-01]
 avisos: [A-01, A-12]
@@ -30,3 +30,7 @@ avisos: [A-01, A-12]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-23, set M (`D-87`): «Añadir ▾» (archivos o carpetas, `Ctrl+U`) y soltar desde el Explorador, sobre la carpeta abierta o sobre una de la lista. Se copia a un temporal comprobando la huella y se coloca sin sustituir; una carpeta nueva se monta entera y aparece de una vez. A-01 con más de 1 GB o más de 10 s; A-12 con los nombres que cambian, que se pueden escribir. «Cancelar» a mitad deja lo ya terminado y nada a medias.
+  - Código: `core::anadir` (`recoger`, `analizar`, `resolver`, `copiar`), `app::nucleo::anadir` (hilo `atm-anadir`), comandos `anadir_…` y `al_arrastrar` en `app/src/lib.rs`, y «Añadir archivos y carpetas» en `app/ui/main.js`.
+  - Pruebas: `core/tests/anadir.rs` (`hu129_…`) y la batería `fase1_set_m` (pasos 3 a 6, 11 y 13).

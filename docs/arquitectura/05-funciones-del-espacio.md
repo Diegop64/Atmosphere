@@ -27,6 +27,7 @@ Reglas:
 - **"Sustituir" no destruye**: el archivo anterior queda en la papelera y se puede restaurar (`D-07`). Destruirlo de verdad es purgar, que sigue siendo una acción aparte.
 - **La pregunta se hace en el dispositivo que sube, en el momento de subir.** La respuesta viaja dentro de la propuesta (campo `on_collision`), así que el anfitrión nunca tiene que preguntar a nadie y la subida funciona aunque esté apagado.
 - **Si al entregarse la propuesta el anfitrión ya no está como lo vio el usuario** (la ruta ahora tiene otro contenido, o apareció una colisión que no existía), se aplica la opción segura: conservar ambas, y se avisa.
+- **Textos y documentos** (`D-87`): al añadir desde la app uno con el nombre de otro distinto se hace la misma pregunta, pero «Sustituir» crea su versión siguiente, con su historial. Que el contenido ya esté con otro nombre no se pregunta.
 - **Subidas de muchos archivos**: la pregunta ofrece "aplicar a todos los de esta subida".
 - **Cambios hechos en el disco del anfitrión**: no hay a quién preguntar. Un asset sobrescrito se registra como sustituido sin recuperación (6.5); una copia con el mismo contenido y otro nombre se registra como duplicado y aparece en la actividad para revisarla.
 

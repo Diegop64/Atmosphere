@@ -11,6 +11,7 @@
 //! | `compartir` | `crear` de la raíz (el alta) | |
 //! | `anadir` | `crear` de otra cosa (apareció en el disco, o volvió al dejar de ignorarse) | |
 //! | `version` | `nueva_version` | |
+//! | `version_app` | `nueva_version` «(desde Atmosphere)»: sustituido al añadir (`D-87`) | |
 //! | `version_sin_copia` | `nueva_version` «(sin copia: falta espacio)» (HU-1.40) | Sí |
 //! | `sobrescrita` | `purgar` «(vN, sobrescrita)» (HU-1.20) | Sí |
 //! | `purgada` | `purgar` «(vN)»: pasó del límite de versiones (`D-59`) | |
@@ -39,6 +40,10 @@ pub const FLECHA: &str = " → ";
 /// Marca de una versión guardada sin copia porque falta espacio en el disco (HU-1.40).
 pub const SIN_ESPACIO: &str = "sin copia: falta espacio";
 
+/// Marca de una versión que vino de añadir desde la app un archivo con el mismo nombre
+/// (`D-87`).
+pub const DESDE_LA_APP: &str = "desde Atmosphere";
+
 /// Marca de lo borrado fuera de Atmosphere (en el Explorador o el Finder; HU-1.27).
 pub const FUERA: &str = "fuera de Atmosphere";
 
@@ -57,6 +62,7 @@ pub const TIPOS: &[&str] = &[
     "compartir",
     "anadir",
     "version",
+    "version_app",
     "version_sin_copia",
     "sobrescrita",
     "purgada",
@@ -134,8 +140,10 @@ fn condicion(tipo: &str) -> Option<&'static str> {
         "compartir" => "(l.action = 'crear' AND l.file_id = :raiz)",
         "anadir" => "(l.action = 'crear' AND (l.file_id IS NULL OR l.file_id <> :raiz))",
         "version" => {
-            "(l.action = 'nueva_version' AND coalesce(l.target, '') NOT LIKE :sin_espacio)"
+            "(l.action = 'nueva_version' AND coalesce(l.target, '') NOT LIKE :sin_espacio
+              AND coalesce(l.target, '') NOT LIKE '% (desde Atmosphere)')"
         }
+        "version_app" => "(l.action = 'nueva_version' AND l.target LIKE '% (desde Atmosphere)')",
         "version_sin_copia" => "(l.action = 'nueva_version' AND l.target LIKE :sin_espacio)",
         "sobrescrita" => "(l.action = 'purgar' AND l.target LIKE :sobrescrita)",
         "purgada" => "(l.action = 'purgar' AND coalesce(l.target, '') NOT LIKE :sobrescrita)",
@@ -184,6 +192,7 @@ pub fn separar(accion: &str, target: &str) -> (String, Option<String>) {
         if let Some(i) = target.rfind(" (") {
             let marca = &target[i + 2..target.len() - 1];
             let es_de_la_app = marca == SIN_ESPACIO
+                || (marca == DESDE_LA_APP && accion == "nueva_version")
                 || marca == FUERA
                 || marca == FUERA_SIN_COPIA
                 || marca == DESHECHA
@@ -209,6 +218,7 @@ pub fn tipo(accion: &str, es_raiz: bool, marca: Option<&str>) -> String {
         "crear" if es_raiz => "compartir",
         "crear" => "anadir",
         "nueva_version" if marca == Some(SIN_ESPACIO) => "version_sin_copia",
+        "nueva_version" if marca == Some(DESDE_LA_APP) => "version_app",
         "nueva_version" => "version",
         "purgar" if marca.is_some_and(|m| m.ends_with(&format!(", {SOBRESCRITA}"))) => {
             "sobrescrita"

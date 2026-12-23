@@ -131,6 +131,12 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
    - **«Arreglar»** pone `disk_state.mtime_ns = -1` (y `status = 'ok'`) en los archivos con otro contenido: la siguiente mirada del reconciliador los lee aunque tamaño y fecha coincidan. Lo demás lo hace el reconciliador como un cambio hecho fuera (reglas 13, 18 y 19). Sin revisión propia.
    - **Lo que vuelve al quitar una regla** (la incorporación) apunta antes una intención `incorporar` (`step` = la revisión con la que entra, `payload` = la ruta de su carpeta). Cada lote entra en su transacción con esa revisión; al final, una transacción la cierra (`applied_ops`, `children_seq`, `crear` en `log`, `space.seq`) y quita la intención. Si se corta, al abrir la cola se cierra con lo que entró (si entró algo).
    - **Al arrancar**, después del diario de intenciones (`intents`), se borran del disco los temporales de la app que no son de este proceso ni de una intención abierta (`core::temporales`). No cambia ninguna fila.
+21. **Añadir desde la app** (set M de la fase 1, `D-87`; HU-1.29 a HU-1.31).
+   - **Lo nuevo** entra como un cambio de disco ya conocido, con `versions.origin = 'interfaz'`: una revisión por grupo y una entrada `crear` por archivo suelto o por carpeta nueva (lo de dentro va con ella).
+   - **Sustituir un texto o documento**: una versión de origen `interfaz` del mismo `file_id`, con una entrada `nueva_version` «ruta (desde Atmosphere)». Si la que había tenía `storage = 'none'` (por encima del umbral), pasa antes a `whole`.
+   - **Sustituir un multimedia**: el que había va a la papelera (regla 19) y el nuevo tiene otro `file_id`.
+   - **`intents.kind = 'anadir'`**, solo al sustituir: la ruta, el temporal, el apartado y la huella de lo nuevo. Al abrir la cola se termina o se deshace, antes de leer la carpeta.
+   - En `device.sqlite`, `settings` guarda `anadir_sin_aviso:<carpeta>` si se marcó «No volver a avisar en esta carpeta» (A-01).
 
 ### 3.4 Esquema
 
@@ -1020,4 +1026,5 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 1.9 | 2026-12-17 | Set I de la fase 1: regla 17 de 3.3 (puntos de control con la huella del catálogo a cero, testigo y última comprobación en `device.sqlite`, versiones sin copia por falta de espacio y su recuperación, `D-83`) y sus filas en la sección 7. Sin cambios en el esquema. |
 | 2.0 | 2026-12-18 | Set J de la fase 1: migración 7 de `space.sqlite` (sección 3.10): la clave de nombre de P-14 de verdad y `entries.name_problem` (`D-84`). INV-11 entre lo compartible (3.2). Regla 18 de 3.3 (renombrar y mover, motivos y choques, «No está en el disco» conserva sus datos, deshacer una carpeta nueva) y su fila en la sección 7. |
 | 2.1 | 2026-12-19 | Set K de la fase 1: regla 19 de 3.3 (la papelera: lo vivo, enviar, sin copia previa, restaurar y lo que vuelve con su identificador, `D-85`), la regla 13 ya no deja «No está en el disco» y sus filas en la sección 7. Sin cambios en el esquema. |
+| 2.2 | 2026-12-23 | Set M de la fase 1: regla 21 de 3.3 (añadir desde la app, intención `anadir`, `D-87`). Sin cambios en el esquema. |
 | 2.2 | 2026-12-22 | Set L de la fase 1: regla 20 de 3.3 (comprobar la carpeta, «Arreglar» y los temporales del arranque, `D-86`). Sin cambios en el esquema. |

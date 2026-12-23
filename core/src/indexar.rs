@@ -381,7 +381,7 @@ pub fn indexar(
 }
 
 /// Parámetros del almacén y umbral de archivo grande del espacio.
-pub(crate) fn parametros(conn: &Connection) -> rusqlite::Result<(Parametros, u64)> {
+pub fn parametros(conn: &Connection) -> rusqlite::Result<(Parametros, u64)> {
     conn.query_row(
         "SELECT chunk_min, chunk_avg, chunk_max, pack_size, zstd_level, large_file_threshold
            FROM space",

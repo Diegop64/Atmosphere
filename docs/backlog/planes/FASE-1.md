@@ -371,7 +371,7 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 | | |
 |---|---|
 | **Estado** | hecho |
-| **Cerrado** | 2026-12-22: `.\pruebas -Completas 1` (`pruebas-2026-12-22_203723`), 342 de 342, con las 14 baterías de la fase 1 sin pasos saltados y las dos de administrador. Batería L (10 pasos en Windows, 1 329 s): un bloque dañado señala solo la v1; 10 000 operaciones aleatorias en 483 s y todo coincide; el proceso muere en cada punto y 25 veces a ciegas, y al abrir (unos 8 s) todo correcto y nada desaparecido. Encontrado con la batería: la incorporación cortada entre lotes, que ahora lleva la intención `incorporar`. Decisiones en `D-86`. Sin probar todavía en el Mac. La revisión en la app, sin confirmar por el usuario. |
+| **Cerrado** | 2026-12-22: `.\pruebas -Completas 1` (`pruebas-2026-12-22_203723`), 342 de 342, con las 14 baterías de la fase 1 sin pasos saltados y las dos de administrador. Batería L (10 pasos en Windows, 1 329 s): un bloque dañado señala solo la v1; 10 000 operaciones aleatorias en 483 s y todo coincide; el proceso muere en cada punto y 25 veces a ciegas, y al abrir (unos 8 s) todo correcto y nada desaparecido. Encontrado con la batería: la incorporación cortada entre lotes, que ahora lleva la intención `incorporar`. Decisiones en `D-86`. En el Mac, todas las pruebas en verde (2026-12-23, según el usuario). La revisión en la app, sin confirmar por el usuario. |
 | **Historias** | [HU-1.42](../historias/F1/HU-1.42.md) Comprobar la coherencia de una carpeta compartida (M) · [HU-1.43](../historias/F1/HU-1.43.md) Recuperarse de un cierre inesperado (L) — 5 puntos |
 | **Necesita de vosotros** | Tiempo de máquina: la prueba de apagado y la de coherencia son largas |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.1.1, 6.4 · `INTERFAZ.md`, solo las fichas V-13 |
@@ -393,7 +393,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-24: `.\pruebas -Completas 1m,1h` (`pruebas-2026-12-23_233137`), 339 de 339, con la batería M (14 pasos en Windows, ninguno saltado, 355 s): copias idénticas y con su fecha, una carpeta de 302 archivos en 0,74 s y una sola entrada, 1,1 GB cancelado a mitad sin dejar nada, los choques con cada respuesta y el proceso muerto en 15 puntos. Las demás baterías de la fase 1 y las de administrador, en verde en la pasada anterior (`pruebas-2026-12-23_100316`, 352 de 354: falló la M, por la propia prueba, y la H, con unos 20 min sin actividad en el equipo; repetidas aquí). Después de esa pasada solo cambiaron la prueba de la M y `app::nucleo::anadir` (reintentos por el antivirus). Arreglo del set J: arrastrar dentro de la lista, rehecho con eventos del puntero. Decisiones en `D-87`. Sin probar todavía en el Mac. La revisión en la app (arrastrar, selector, miniaturas), sin confirmar por el usuario. |
 | **Historias** | [HU-1.29](../historias/F1/HU-1.29.md) Añadir archivos a la carpeta compartida desde la app (S) · [HU-1.30](../historias/F1/HU-1.30.md) Foto con el mismo nombre y distinto contenido (M) · [HU-1.31](../historias/F1/HU-1.31.md) Foto que ya está en la carpeta compartida con otro nombre (M) — 5 puntos |
 | **Necesita de vosotros** | Fotos de prueba |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.9, 6.12 · `INTERFAZ.md`, solo las fichas V-01 |
