@@ -61,6 +61,8 @@ pub struct EntradaVista {
     pub equipo: String,
     /// Aviso (V-05-E04).
     pub aviso: bool,
+    /// En un «posible duplicado», el archivo igual que ya estaba (HU-1.32).
+    pub duplicado_de: Option<super::CopiaVista>,
 }
 
 /// Una página.
@@ -154,6 +156,9 @@ impl Nucleo {
                         None => "—".into(),
                     },
                     aviso: e.aviso,
+                    duplicado_de: e
+                        .duplicado_de
+                        .map(|(i, ruta)| super::CopiaVista { id: hex(&i), ruta }),
                 });
             }
         }

@@ -20,11 +20,12 @@ use std::collections::BTreeMap;
 
 use nucleo::{
     ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes,
-    CambioVista, Candidatura, ComparacionVista, ComprobacionVista, DetalleVista, FilaPapelera,
-    FiltroVista, GrandeVista, HistorialVista, InfoCoherencia, InfoEspacio, InfoIdentidad,
-    InfoVolumen, Inicio, NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar,
-    PlanVista, PreviaVista, ReglasVista, RestauracionVista, RestauradoVista, Resultado,
-    UbicacionVista, Vista,
+    CambioVista, Candidatura, CarpetaPasadoVista, ComoEstabaVista, ComparacionVista,
+    ComprobacionVista, Cuando, DetalleVista, DiferenciasVista, FilaPapelera, FiltroVista,
+    GrandeVista, HistorialVista, InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
+    LineaDelTiempoVista, NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar,
+    PasadoVista, PlanVista, PreviaVista, ProtegidoVista, ReglasVista, RestauracionVista,
+    RestauradoVista, Resultado, UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -266,9 +267,10 @@ async fn anadir_confirmar(
     plan: u64,
     respuestas: Vec<String>,
     no_avisar: bool,
+    protegidos: Option<bool>,
 ) -> Resultado<()> {
     en_segundo_plano(app, move |n| {
-        n.confirmar_anadir(plan, &respuestas, no_avisar)
+        n.confirmar_anadir_con(plan, &respuestas, no_avisar, protegidos.unwrap_or(false))
     })
     .await?
 }
@@ -439,13 +441,18 @@ async fn comparar(
 /// ventana no recibe la ruta (ARQ 9.8).
 #[tauri::command]
 async fn abrir_version(app: AppHandle, espacio: String, id: String, version: i64) -> Resultado<()> {
-    use atmosphere_platform::sistema::{programa_de_windows, EXPLORADOR};
     let copia =
         en_segundo_plano(app, move |n| n.copia_de_version(&espacio, &id, version)).await??;
+    abrir_copia(&copia)
+}
+
+/// Abre una copia de solo lectura con su programa (el Explorador de la carpeta de Windows).
+fn abrir_copia(copia: &std::path::Path) -> Resultado<()> {
+    use atmosphere_platform::sistema::{programa_de_windows, EXPLORADOR};
     let explorador = programa_de_windows(EXPLORADOR)
         .ok_or_else(|| "No se encuentra el Explorador de Windows.".to_string())?;
     std::process::Command::new(explorador)
-        .arg(&copia)
+        .arg(copia)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("No se pudo abrir la copia: {e}"))
@@ -461,29 +468,39 @@ async fn guardar_version(
     id: String,
     version: i64,
 ) -> Resultado<bool> {
-    use tauri_plugin_dialog::DialogExt;
     tauri::async_runtime::spawn_blocking(move || {
         let n = app.state::<Nucleo>();
         let nombre = n.nombre_para_guardar(&espacio, &id, version)?;
-        let mut dialogo = app
-            .dialog()
-            .file()
-            .set_title("Guardar una copia de esta versión")
-            .set_file_name(&nombre);
-        if let Some(v) = app.get_webview_window("main") {
-            dialogo = dialogo.set_parent(&v);
-        }
-        let Some(destino) = dialogo.blocking_save_file() else {
+        let Some(destino) = elegir_destino(&app, "Guardar una copia de esta versión", &nombre)?
+        else {
             return Ok(false);
         };
-        let destino = destino
-            .into_path()
-            .map_err(|e| format!("No se puede guardar ahí: {e}"))?;
         n.guardar_version(&espacio, &id, version, &destino)?;
         Ok(true)
     })
     .await
     .map_err(|e| format!("La tarea se interrumpió: {e}"))?
+}
+
+/// El diálogo de guardar de Windows. `None` si se cierra sin elegir. Bloquea: fuera del hilo de
+/// la ventana.
+fn elegir_destino(
+    app: &AppHandle,
+    titulo: &str,
+    nombre: &str,
+) -> Resultado<Option<std::path::PathBuf>> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialogo = app.dialog().file().set_title(titulo).set_file_name(nombre);
+    if let Some(v) = app.get_webview_window("main") {
+        dialogo = dialogo.set_parent(&v);
+    }
+    dialogo
+        .blocking_save_file()
+        .map(|d| {
+            d.into_path()
+                .map_err(|e| format!("No se puede guardar ahí: {e}"))
+        })
+        .transpose()
 }
 
 // ── Organizar (set J) ───────────────────────────────────────────────────────────────────
@@ -532,8 +549,164 @@ async fn mover(
     espacio: String,
     ids: Vec<String>,
     destino: String,
+    protegidos: Option<bool>,
 ) -> Resultado<OrganizadoVista> {
-    en_segundo_plano(app, move |n| n.mover(&espacio, &ids, &destino)).await?
+    en_segundo_plano(app, move |n| {
+        n.mover_con(&espacio, &ids, &destino, protegidos.unwrap_or(false))
+    })
+    .await?
+}
+
+// ── Protegidos (set O, HU-1.38) ─────────────────────────────────────────────────────────
+
+/// Antes de mover: lo protegido a lo que afecta (vacío: no hay que confirmar).
+#[tauri::command]
+async fn para_mover(
+    app: AppHandle,
+    espacio: String,
+    ids: Vec<String>,
+    destino: String,
+) -> Resultado<Vec<String>> {
+    en_segundo_plano(app, move |n| n.para_mover(&espacio, &ids, &destino)).await?
+}
+
+/// V-02-E07: protege o quita la protección.
+#[tauri::command]
+async fn proteger(
+    app: AppHandle,
+    espacio: String,
+    ids: Vec<String>,
+    si: bool,
+) -> Resultado<OrganizadoVista> {
+    en_segundo_plano(app, move |n| n.proteger(&espacio, &ids, si)).await?
+}
+
+/// V-07-E14: lo protegido de una carpeta compartida.
+#[tauri::command]
+async fn protegidos(app: AppHandle, espacio: String) -> Resultado<Vec<ProtegidoVista>> {
+    en_segundo_plano(app, move |n| n.protegidos(&espacio)).await?
+}
+
+// ── Ver como estaba (sets N y O; V-14) ──────────────────────────────────────────────────
+
+/// V-14-E02: la línea de tiempo.
+#[tauri::command]
+async fn linea_del_tiempo(app: AppHandle, espacio: String) -> Resultado<LineaDelTiempoVista> {
+    en_segundo_plano(app, move |n| n.linea_del_tiempo(&espacio)).await?
+}
+
+/// V-14.a: una carpeta tal como estaba (HU-1.33).
+#[tauri::command]
+async fn ver_como_estaba(
+    app: AppHandle,
+    espacio: String,
+    carpeta: String,
+    cuando: Cuando,
+    desde: u64,
+    cuantos: u64,
+) -> Resultado<PasadoVista> {
+    en_segundo_plano(app, move |n| {
+        n.ver_como_estaba(&espacio, &carpeta, cuando, desde, cuantos)
+    })
+    .await?
+}
+
+/// V-14.b: dos momentos comparados (HU-1.34).
+#[tauri::command]
+async fn comparar_momentos(
+    app: AppHandle,
+    espacio: String,
+    a: Cuando,
+    b: Cuando,
+    tipo: String,
+    desde: u64,
+    cuantos: u64,
+) -> Resultado<DiferenciasVista> {
+    en_segundo_plano(app, move |n| {
+        n.comparar_momentos(&espacio, a, b, &tipo, desde, cuantos)
+    })
+    .await?
+}
+
+/// V-14-E05 «Abrir»: una copia de solo lectura del contenido de entonces.
+#[tauri::command]
+async fn abrir_como_estaba(app: AppHandle, espacio: String, id: String, seq: i64) -> Resultado<()> {
+    let copia = en_segundo_plano(app, move |n| n.copia_como_estaba(&espacio, &id, seq)).await??;
+    abrir_copia(&copia)
+}
+
+/// V-14-E05 «Guardar una copia…», con el diálogo de Windows abierto **desde aquí**. `false` si
+/// se cierra sin elegir.
+#[tauri::command]
+async fn guardar_como_estaba(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    seq: i64,
+) -> Resultado<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = app.state::<Nucleo>();
+        let nombre = n.nombre_como_estaba(&espacio, &id, seq)?;
+        let Some(destino) = elegir_destino(&app, "Guardar una copia de como estaba", &nombre)?
+        else {
+            return Ok(false);
+        };
+        n.guardar_como_estaba(&espacio, &id, seq, &destino)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("La tarea se interrumpió: {e}"))?
+}
+
+/// V-14-E05 «Restaurar como estaba» un archivo (A-07).
+#[tauri::command]
+async fn restaurar_como_estaba(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    seq: i64,
+) -> Resultado<ComoEstabaVista> {
+    en_segundo_plano(app, move |n| n.restaurar_como_estaba(&espacio, &id, seq)).await?
+}
+
+/// Lo que se restauraría de una carpeta del pasado (A-14, HU-1.35).
+#[tauri::command]
+async fn carpeta_como_estaba(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    seq: i64,
+) -> Resultado<CarpetaPasadoVista> {
+    en_segundo_plano(app, move |n| n.carpeta_como_estaba(&espacio, &id, seq)).await?
+}
+
+/// Restaura una carpeta del pasado como carpeta aparte.
+#[tauri::command]
+async fn restaurar_carpeta_como_estaba(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    seq: i64,
+    nombre: String,
+) -> Resultado<()> {
+    en_segundo_plano(app, move |n| {
+        n.restaurar_carpeta_como_estaba(&espacio, &id, seq, &nombre)
+    })
+    .await?
+}
+
+// ── Dejar de compartir (set O, HU-1.11) ─────────────────────────────────────────────────
+
+/// A-19 «Quitar»: deja de compartir una carpeta, sin tocar sus archivos ni su historial.
+#[tauri::command]
+async fn quitar_carpeta_compartida(app: AppHandle, espacio: String) -> Resultado<String> {
+    en_segundo_plano(app, move |n| n.dejar_de_compartir(&espacio)).await?
+}
+
+/// Reanuda la carpeta elegida con el historial que tenía.
+#[tauri::command]
+async fn reanudar_carpeta_compartida(app: AppHandle, nombre: String) -> Resultado<InfoEspacio> {
+    en_segundo_plano(app, move |n| n.reanudar_carpeta_compartida(&nombre)).await?
 }
 
 /// `Ctrl+Z`: deshace la última acción de organizar de esta sesión.
@@ -556,8 +729,12 @@ async fn enviar_a_papelera(
     app: AppHandle,
     espacio: String,
     ids: Vec<String>,
+    protegidos: Option<bool>,
 ) -> Resultado<OrganizadoVista> {
-    en_segundo_plano(app, move |n| n.enviar_a_papelera(&espacio, &ids)).await?
+    en_segundo_plano(app, move |n| {
+        n.enviar_a_papelera_con(&espacio, &ids, protegidos.unwrap_or(false))
+    })
+    .await?
 }
 
 /// V-04: la papelera (`espacio` vacío: de todas las carpetas).
@@ -842,6 +1019,19 @@ pub fn run() {
             nueva_carpeta,
             renombrar,
             mover,
+            para_mover,
+            proteger,
+            protegidos,
+            linea_del_tiempo,
+            ver_como_estaba,
+            comparar_momentos,
+            abrir_como_estaba,
+            guardar_como_estaba,
+            restaurar_como_estaba,
+            carpeta_como_estaba,
+            restaurar_carpeta_como_estaba,
+            quitar_carpeta_compartida,
+            reanudar_carpeta_compartida,
             deshacer,
             para_enviar,
             enviar_a_papelera,

@@ -244,6 +244,8 @@ fn evento(accion: &str, detalle: Option<&str>, conserva: u64) -> Option<String> 
         }
         "borrar" if detalle.ends_with(&format!(" ({DESHECHA})")) => return None,
         "borrar" => "Enviado a la papelera".into(),
+        "proteger" => "Protegido".into(),
+        "desproteger" => "Se le quitó la protección".into(),
         otro => otro.into(),
     })
 }

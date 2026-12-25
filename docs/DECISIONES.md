@@ -1508,6 +1508,60 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-88 — Ver como estaba y comparar dos momentos · Decidido (sets N y O de la fase 1, 2026-12-24)
+
+**Problema.** ARQ 6.8 y la ficha V-14 dicen qué se ve de un momento pasado. Quedaba una contradicción: `D-55` deja para la fase 5 devolver una carpeta entera a una fecha, y HU-1.35 pide ya que «Restaurar una carpeta del pasado» omita lo que no se conserva y lo liste al terminar. Faltaba también decidir qué cuenta como diferencia entre dos momentos.
+
+**Opciones.** Para restaurar una carpeta:
+
+- **A.** Cambiar la de hoy en su sitio: versiones nuevas de lo distinto y sacar lo que falta de la papelera. Es la mitad de `D-55`, sin su resumen previo ni «Deshacer».
+- **B.** Dejarla **aparte**, al lado de la de hoy y con la fecha en el nombre. No toca nada, y si no hacía falta se envía a la papelera.
+
+**Elegido: B.** El usuario pidió hacer los dos sets de una vez y se tomó la opción segura (2026-12-24). `D-55` sigue en la fase 5.
+
+Además, decidido al hacerlo:
+
+- **Una hora es el último cambio hasta el final de ese minuto.** El campo de la ventana llega al minuto, y lo que se hizo en él cuenta.
+- **«Restaurar como estaba» un archivo** cambia su contenido, no su nombre ni su carpeta de hoy. Si está en la papelera, sale con el contenido de entonces en **un solo cambio**, aunque lo que tenía al borrarlo no se conservara.
+- **Antes de restaurar sobre algo sin copia** (un texto grande, un multimedia), lo que hay ahora se guarda en `whole\`, como al sustituir desde la app (ARQ 6.12). Hasta ahora «Restaurar esta versión» lo perdía: es un arreglo del set G.
+- **La comparación es la diferencia neta.** Lo creado y borrado entre medias no sale; lo que cambió y volvió a estar igual, tampoco. Una carpeta que entró o salió entera es **una fila** con cuántos elementos lleva dentro, como en la actividad.
+- **Lo que entra o sale por una regla** se dice así («Pasó a ignorarse»), no como creado o borrado.
+- **De dónde sale el contenido de entonces:** de su versión guardada; si no, del archivo de hoy si es la misma versión; si no, de otro archivo idéntico (DUD-19), que se dice cuál es. Lo que se saca del disco se comprueba con su huella.
+- **Una carpeta de hoy que entonces no existía** enseña la de encima más cercana, y lo dice.
+- **La carpeta que se restaura aparte** entra como carpeta nueva: sus archivos empiezan historial. El de siempre sigue en los originales.
+
+**Lo que cuesta.**
+
+- La carpeta restaurada ocupa su tamaño otra vez.
+- Comparar el principio con hoy en una carpeta con 100 000 entradas y 500 000 cambios tarda unos 4 s (los últimos 5 000 cambios, 0,14 s). Listar 1 000 elementos en cualquier momento, menos de 50 ms.
+
+**Revisar si**: al llegar la fase 5, devolver una carpeta a una fecha en su sitio hace innecesaria la copia aparte.
+
+---
+
+### D-89 — Protegidos, duplicados y dejar de compartir · Decidido (set O de la fase 1, 2026-12-24)
+
+**Problema.** Dos documentos se contradecían: INTERFAZ decía que enviar a la papelera algo protegido desde este equipo «se aplica igual», porque la protección (`D-08`, ARQ 6.7) solo frena a otros equipos; HU-1.38 exige una confirmación adicional. Faltaba también concretar qué operaciones la piden, cuándo una copia hecha fuera es un duplicado y qué pasa al volver a compartir una carpeta (`PA-09`).
+
+**Elegido.** Manda la historia, que es lo más seguro (2026-12-24, el usuario pidió hacerlo de una vez):
+
+1. **Lo protegido pide una confirmación aparte** en este equipo para enviarlo a la papelera, sustituirlo al añadir o moverlo. La exige el núcleo, no solo la ventana. En el diálogo, lo que se pulsa con `Intro` es «Cancelar».
+2. **Mover** la pide si lo que se mueve lleva la marca, tiene algo marcado dentro (ARQ 6.10) o sale de la carpeta que lo protege. Moverlo dentro de ella, no. Renombrar, tampoco: se deshace y no cambia el contenido.
+3. **La protección se hereda al mirar cada operación** (DUD-10): no se copia. Al salir de la carpeta protegida, se pierde.
+4. **Proteger es un cambio** con su nº (los otros equipos tendrán que verlo), pero no abre fila en la historia de entradas: nada cambia de sitio, de nombre ni de contenido.
+5. **Posible duplicado:** un multimedia nuevo en el disco con el mismo contenido que otro que ya estaba. Se calcula al leer la actividad, porque cuando se anota la entrada todavía no se ha leído el archivo; el registro no se toca. Solo multimedia, sin contar lo de la papelera ni lo añadido desde la app, que ya preguntó (`D-87`).
+6. **Dejar de compartir** para la vigilancia, lo anota, firma el último punto de control y marca la carpeta como `archivado` en las dos bases. No toca la carpeta ni su historial.
+7. **Reanudar** se ofrece al elegir otra vez la carpeta, por su ruta o por su identificador en NTFS (se reconoce aunque cambie de nombre dentro de su disco). Vuelve con su historial, sus reglas, sus ajustes y sus protegidos, y la lectura completa recoge lo que cambió. «Empezar de cero» sigue disponible y no borra lo anterior.
+
+**Lo que cuesta.**
+
+- Lo que haga otro programa en el disco no se puede impedir: queda en la actividad.
+- Lo que cambie mientras no se comparte no tiene versiones intermedias: al reanudar entra lo último. Un multimedia o un documento sobrescrito en ese tiempo puede perder lo anterior.
+
+**Revisar si**: en la fase 4, las aprobaciones de otros equipos deben usar la misma regla para «mover».
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1599,3 +1653,5 @@ Además, decidido al hacerlo:
 | D-85 | La papelera: papelera del sistema, multimedia recuperable y borrado en el Explorador | Decidido (usuario, set K de la fase 1) | 12 |
 | D-86 | Comprobar la carpeta y recuperarse de un cierre inesperado | Decidido (usuario, set L de la fase 1) | 12 |
 | D-87 | Añadir archivos y carpetas desde la app | Decidido (usuario, set M de la fase 1) | 12 |
+| D-88 | Ver como estaba y comparar dos momentos | Decidido (sets N y O de la fase 1) | 12 |
+| D-89 | Protegidos, duplicados y dejar de compartir | Decidido (set O de la fase 1) | 12 |

@@ -409,13 +409,9 @@ impl Nucleo {
             if a.interna().is_none() {
                 return Err("La carpeta compartida no está disponible.".into());
             }
-            let h = a.lanzar_coherencia(
-                self.guardar_coherencia(),
-                self.espacios.cerrando.clone(),
-                None,
-            );
+            let h = a.lanzar_coherencia(self.guardar_coherencia(), a.parar().clone(), None);
             match h {
-                Ok(h) => self.espacios.apuntar_hilo(h),
+                Ok(h) => a.apuntar_hilo(h),
                 Err(e) if espacio_id.is_some() => return Err(e),
                 Err(_) => {}
             }
@@ -488,12 +484,8 @@ impl Nucleo {
                 m.extend(rutas);
             }
         });
-        let h = a.lanzar_coherencia(
-            self.guardar_coherencia(),
-            self.espacios.cerrando.clone(),
-            Some(antes),
-        )?;
-        self.espacios.apuntar_hilo(h);
+        let h = a.lanzar_coherencia(self.guardar_coherencia(), a.parar().clone(), Some(antes))?;
+        a.apuntar_hilo(h);
         Ok(n)
     }
 

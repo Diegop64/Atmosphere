@@ -275,6 +275,19 @@ pub fn libre(nombre: &str, ocupado: impl Fn(&str) -> bool) -> String {
         Some((b, e)) if !b.is_empty() => (b, format!(".{e}")),
         _ => (nombre, String::new()),
     };
+    numerado(base, &ext, ocupado)
+}
+
+/// Como [`libre`], para una carpeta: un punto en su nombre no es una extensión («v1.2 (2)»).
+pub fn libre_carpeta(nombre: &str, ocupado: impl Fn(&str) -> bool) -> String {
+    if ocupado(&clave(nombre)) {
+        numerado(nombre, "", ocupado)
+    } else {
+        nombre.to_string()
+    }
+}
+
+fn numerado(base: &str, ext: &str, ocupado: impl Fn(&str) -> bool) -> String {
     (2..)
         .map(|n| format!("{base} ({n}){ext}"))
         .find(|c| !ocupado(&clave(c)))
@@ -452,6 +465,15 @@ pub fn categoria_por_extension(nombre: &str) -> Categoria {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_punto_de_una_carpeta_no_es_extension() {
+        let hay = ["fotos (10.30)", "fotos (10.30) (2)", "a.txt"].map(clave);
+        let ocupado = |k: &str| hay.iter().any(|h| h == k);
+        assert_eq!(libre_carpeta("fotos (10.30)", ocupado), "fotos (10.30) (3)");
+        assert_eq!(libre_carpeta("otra.v2", ocupado), "otra.v2");
+        assert_eq!(libre("a.txt", ocupado), "a (2).txt");
+    }
 
     #[test]
     fn la_clave_es_la_de_p14_con_unicode_15_1() {

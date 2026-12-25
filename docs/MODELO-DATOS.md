@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v2.2 (`space.sqlite` en el esquema 7, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Estado** | v2.3 (`space.sqlite` en el esquema 7, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
 | **Fecha** | 2026-12-19 |
 | **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql). Migración 5: [space-5.sql](esquema/migraciones/space-5.sql). Migración 6: [space-6.sql](esquema/migraciones/space-6.sql). Migración 7: [space-7.sql](esquema/migraciones/space-7.sql) |
 | **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra), `core/tests/esquema_space_v5.rs`, la 5, `core/tests/esquema_space_v6.rs`, la 6, y `core/tests/esquema_space_v7.rs`, la 7 (claves de P-14, motivos y choques). Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
@@ -137,6 +137,16 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
    - **Sustituir un multimedia**: el que había va a la papelera (regla 19) y el nuevo tiene otro `file_id`.
    - **`intents.kind = 'anadir'`**, solo al sustituir: la ruta, el temporal, el apartado y la huella de lo nuevo. Al abrir la cola se termina o se deshace, antes de leer la carpeta.
    - En `device.sqlite`, `settings` guarda `anadir_sin_aviso:<carpeta>` si se marcó «No volver a avisar en esta carpeta» (A-01).
+22. **Ver como estaba** (set N de la fase 1, `D-88`; HU-1.33 a HU-1.35).
+   - **Un momento** es un valor de `space.seq`. Su fecha es la de su entrada en `log`; una hora se convierte en el último cambio hasta ella buscando por mitades en `log_seq`.
+   - **Lo que se ve en N** es lo que llega a la raíz por filas de `entry_revs` vigentes en N sin pasar por ninguna `deleted`: borrar una carpeta solo marca la carpeta (regla 3).
+   - **Hoy** es la misma consulta con el último `seq`.
+   - **Restaurar como estaba** algo de la papelera crea, en la misma revisión que lo saca, una versión de origen `restauracion` con `restored_from_version_id`. En el registro, las dos entradas `restaurar` de siempre.
+   - **Restaurar sobre una versión actual con `storage = 'none'`** enlaza antes su contenido en `whole\` y la pasa a `whole`.
+23. **Protegidos y dejar de compartir** (set O de la fase 1, `D-89`; HU-1.38, HU-1.11).
+   - **`entries.protected`** es la marca propia; la heredada se calcula subiendo por `parent_id`. Ponerla o quitarla es una revisión: `changed_seq` y una entrada `proteger` o `desproteger`, sin fila en `entry_revs`.
+   - **Dejar de compartir** pone `space.state = 'archivado'` y `hosted_spaces.state = 'archivado'`, con una entrada `cerrar_espacio` sin `seq`; reanudar, `activo` y `abrir_espacio`. Si la app muere entre las dos bases manda `device.sqlite`: al abrir una carpeta registrada como activa, `space.state` se vuelve a poner en `activo`.
+   - **Un posible duplicado** no se guarda: sale de comparar la v1 de un multimedia (`origin = 'disco'`) con las versiones vigentes en esa revisión.
 
 ### 3.4 Esquema
 
@@ -1027,4 +1037,5 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 2.0 | 2026-12-18 | Set J de la fase 1: migración 7 de `space.sqlite` (sección 3.10): la clave de nombre de P-14 de verdad y `entries.name_problem` (`D-84`). INV-11 entre lo compartible (3.2). Regla 18 de 3.3 (renombrar y mover, motivos y choques, «No está en el disco» conserva sus datos, deshacer una carpeta nueva) y su fila en la sección 7. |
 | 2.1 | 2026-12-19 | Set K de la fase 1: regla 19 de 3.3 (la papelera: lo vivo, enviar, sin copia previa, restaurar y lo que vuelve con su identificador, `D-85`), la regla 13 ya no deja «No está en el disco» y sus filas en la sección 7. Sin cambios en el esquema. |
 | 2.2 | 2026-12-23 | Set M de la fase 1: regla 21 de 3.3 (añadir desde la app, intención `anadir`, `D-87`). Sin cambios en el esquema. |
+| 2.3 | 2026-12-24 | Sets N y O de la fase 1: reglas 22 y 23 de 3.3 (ver como estaba, `D-88`; protegidos, duplicados y dejar de compartir, `D-89`). Sin cambios en el esquema. |
 | 2.2 | 2026-12-22 | Set L de la fase 1: regla 20 de 3.3 (comprobar la carpeta, «Arreglar» y los temporales del arranque, `D-86`). Sin cambios en el esquema. |

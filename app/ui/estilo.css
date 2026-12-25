@@ -142,7 +142,7 @@ h1, h2, h3 { line-height: 1.3; }
 .primario:disabled, .secundario:disabled { opacity: .45; }
 .boton-texto { background: none; border: 0; color: var(--acento); padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 .boton-texto:disabled { color: var(--apagado); text-decoration: none; }
-input[type="text"], input[type="search"], input[type="number"], input[type="date"], select {
+input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="datetime-local"], select {
   min-height: var(--control);
   padding: 0 var(--e2);
   border: 1px solid var(--borde-control);
@@ -163,7 +163,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 .cerrar:hover { background: var(--sobre); color: var(--texto); }
 
 /* Etiqueta en mayúsculas (cabeceras de tabla, grupos de la barra lateral, secciones del panel) */
-.lateral h2, .fila.cabecera .celda, .his-fila.cabecera .celda, .ts-fila.cabecera, .fila-regla.cabecera,
+.lateral h2, .fila.cabecera .celda, .his-fila.cabecera .celda, .pas-fila.cabecera .celda, .mom-fila.cabecera .celda, .ts-fila.cabecera, .fila-regla.cabecera,
 .fila-datos.cabecera, .panel-vacio h3 {
   font-size: var(--t-etiqueta);
   font-weight: 600;
@@ -542,6 +542,42 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 .act-lista .act-fila.aviso { background: var(--aviso-fondo); }
 .act-lista .act-fila.seleccionada { background: var(--acento-suave); }
 .act-lista .act-fila.seleccionada::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--acento); }
+/* ── Ver como estaba y comparar dos momentos (V-14, sets N y O) ─────────── */
+.pasado { display: flex; flex-direction: column; min-height: 100%; }
+/* El modo se nota por la forma, no solo por el color: borde entero y raya a la izquierda. */
+.pas-franja { margin: var(--e3) var(--e5) 0; padding: var(--e2) var(--e3); border: 1px solid var(--acento); border-left-width: 4px; border-radius: var(--radio); background: var(--acento-suave); color: var(--texto); }
+.pas-selector { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2) var(--e3); padding: var(--e3) var(--e5); border-bottom: 1px solid var(--borde-suave); }
+.pas-momento { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e2); }
+.pas-momento .numero { width: 7em; }
+.pas-linea { display: flex; align-items: flex-end; gap: var(--e2); flex: 1 1 100%; }
+.pas-tramos { flex: 1; min-width: 0; }
+.pas-marcas { display: flex; align-items: flex-end; height: 20px; padding: 0 7px; }
+.pas-marcas > span { flex: 1; min-width: 0; margin-right: 1px; background: var(--acento); }
+.pas-marcas > .marca-0 { height: 1px; background: var(--borde); }
+.pas-marcas > .marca-1 { height: 5px; }
+.pas-marcas > .marca-2 { height: 10px; }
+.pas-marcas > .marca-3 { height: 15px; }
+.pas-marcas > .marca-4 { height: 20px; }
+.pas-tramos input[type="range"] { display: block; width: 100%; margin: 0; accent-color: var(--acento); }
+.pas-tabla, .mom-tabla { flex: 1; min-height: 0; font-variant-numeric: tabular-nums; }
+.pas-fila, .mom-fila { position: relative; display: grid; gap: var(--e3); align-items: center; min-height: var(--fila); padding: 0 var(--e5); border-bottom: 1px solid var(--borde-suave); user-select: none; }
+.pas-fila { grid-template-columns: minmax(180px, 1.2fr) 80px minmax(200px, 1.4fr) 90px; }
+.mom-fila { grid-template-columns: 190px minmax(140px, 1fr) minmax(140px, 1fr) 150px; }
+.pas-fila.cabecera, .mom-fila.cabecera { border-bottom: 1px solid var(--borde); position: sticky; top: 0; background: var(--superficie); }
+.pas-fila .celda, .mom-fila .celda { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pas-fila .derecha { text-align: right; }
+.pas-fila.es-carpeta .nombre-fila { font-weight: 600; }
+.pas-fila.estado-igual .pas-comparado { color: var(--tenue); }
+.pas-fila.estado-no_conservado .pas-comparado { color: var(--aviso); }
+.pas-lista .pas-fila:hover, .mom-lista .mom-fila:hover { background: var(--sobre); }
+.pas-lista .pas-fila.seleccionada, .mom-lista .mom-fila.seleccionada { background: var(--acento-suave); }
+.pas-lista .pas-fila.seleccionada::before, .mom-lista .mom-fila.seleccionada::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--acento); }
+.mom-resumen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); padding: var(--e3) var(--e5); }
+/* Protegidos (V-07-E14, EA-06, set O) */
+.protegidos .ts-fila { grid-template-columns: minmax(200px, 1.4fr) 120px minmax(170px, auto); }
+.ts-acciones { display: flex; gap: var(--e3); justify-content: flex-end; }
+.etiqueta.protegido { flex: none; margin-left: var(--e2); }
+
 /* ── Papelera (V-04, set K) ─────────────────────────────────────────────── */
 .papelera { display: flex; flex-direction: column; min-height: 100%; }
 .pap-resumen { margin: var(--e2) var(--e5); }

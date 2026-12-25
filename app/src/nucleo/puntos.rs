@@ -53,6 +53,8 @@ pub struct Estado {
     pub comprobando_desde: AtomicU64,
     /// Último error al crear un punto.
     pub error: Mutex<Option<String>>,
+    /// Uno a la vez: el hilo, o la última firma al dejar de compartirla (HU-1.11).
+    turno: Mutex<()>,
 }
 
 /// Resultado de una comprobación del registro, como se guarda y se muestra.
@@ -177,6 +179,19 @@ pub(super) fn empezar(
     Ok(Hilo { fin, hilo })
 }
 
+/// Firma lo que quede sin cubrir de esas carpetas (la que se deja de compartir, HU-1.11).
+pub(super) fn ultima_pasada(lista: &Lista, identidad: &Identidad, carpeta: &std::path::Path) {
+    let equipo = Equipo::abrir(carpeta).ok();
+    pasada(
+        lista,
+        identidad,
+        equipo.as_ref(),
+        &mut HashMap::new(),
+        &mut HashMap::new(),
+        true,
+    );
+}
+
 fn pasada(
     lista: &Lista,
     identidad: &Identidad,
@@ -190,10 +205,18 @@ fn pasada(
     };
     let abiertas: Vec<Arc<Abierto>> = lista.lock().map(|l| l.clone()).unwrap_or_default();
     let ahora = Instant::now();
+    // De las que se dejaron de compartir no se queda nada abierto (HU-1.11).
+    lectores.retain(|id, _| abiertas.iter().any(|a| a.space_id() == *id));
     for a in abiertas {
         let Some(interna) = a.interna() else {
             continue;
         };
+        let Ok(_turno) = a.puntos().turno.lock() else {
+            continue;
+        };
+        if a.parada() && !cierre {
+            continue;
+        }
         if esperar.get(&a.space_id()).is_some_and(|t| ahora < *t) {
             continue;
         }

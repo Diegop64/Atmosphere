@@ -4,7 +4,7 @@ titulo: Contenido no conservado en el pasado
 fase: 1
 epica: E1.7 Viaje en el tiempo
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.33, HU-1.32]
 vistas: [V-14]
 avisos: [A-14]
@@ -30,3 +30,7 @@ avisos: [A-14]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-24, set O (`D-88`): la carpeta del pasado se restaura aparte, con la fecha en el nombre y sin tocar la de hoy; `D-55` sigue en la fase 5.
+  - Código: `core::pasado::Contenido`, `app::nucleo::pasado` (`restaurar_carpeta_como_estaba`), `app::nucleo::anadir` (`carpeta_del_pasado`).
+  - Pruebas: `core/tests/pasado.rs` y la batería `fase1_set_o` (pasos 4, 5 y 12).

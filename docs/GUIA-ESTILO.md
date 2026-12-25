@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.3 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, y M, `D-87`) |
+| **Estado** | v1.4 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, M, `D-87`, y N y O, `D-88` y `D-89`) |
 | **Dónde vive** | `app/ui/estilo.css` (las fichas, al principio); esta guía explica cómo se usan |
 | **Lo comprueba** | `app/tests/fase1_set_h2.rs` (fichas, modo oscuro, contraste, foco, sin estilos en línea) |
 | **Se apoya en** | [INTERFAZ.md](INTERFAZ.md) (qué hay en cada pantalla y sus textos) · ARQ 9.8 (política de contenido de la ventana) |
@@ -147,6 +147,9 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | Resultado de una comprobación | `act-resultado` (`.bien`, `.peligro`) | Lo que dice una acción que comprueba algo, encima de la lista |
 | Aviso en el panel | `panel-aviso` (`aviso-titulo`) | Qué pasó y qué se puede hacer, en el detalle de una entrada de aviso o de un elemento que necesita atención (V-02-E18: «Nombre no válido en otros equipos» con «Renombrar a "x"») |
 | Tabla de la papelera | `pap-tabla`, `pap-fila` (`nivel-N`, `.no-recuperable`), `pap-desplegar`; `pap-acciones` | Lo que se puede recuperar (V-04): las carpetas se despliegan con ▸/▾ (y `→`/`←`); lo que no se puede recuperar lleva el texto de «¿Se puede recuperar?» en el color de aviso, nunca solo el color |
+| Ver como estaba | `pas-franja` (borde entero y raya de 4 px a la izquierda: el modo se nota por la forma), `pas-selector` con `pas-momento`, línea de tiempo `pas-linea` (marcas `marca-0` a `marca-4` por altura y un mando), `pas-tabla`, `pas-fila` (`.estado-…`) | La carpeta en un momento pasado (V-14.a). «Contenido no conservado» lleva «(!)» delante, nunca solo el color |
+| Comparar dos momentos | `mom-resumen` (con `filtro`), `mom-tabla`, `mom-fila` | Las diferencias de V-14.b; cada número del resumen filtra |
+| Protegido | `etiqueta protegido` junto al nombre; `tabla-simple protegidos` en los ajustes | EA-06 y V-07-E14 |
 | Comprobar la carpeta | `tabla-simple coherencia` (dos columnas: Ruta o Archivo · Qué no coincide o Versión y motivo), `ruta-larga` (corta con «…» y la ruta entera en la descripción emergente); la `barra` de avance de la preparación | El resultado de «Comprobar carpeta» (V-07-E23, V-13-E06): «✓» o «(!)» delante, nunca solo el color; una versión dañada sale «Dañada» en el color de aviso y con la explicación en el panel |
 | Nombre en la fila | `campo-nombre`, `error-nombre` | Renombrar en la lista (`F2`): el campo ocupa el nombre y el error, con su propuesta, sale debajo (A-12) |
 | Notificación | `notificacion` | Lo que acaba de pasar, abajo a la derecha, con «Deshacer» si se puede (V-15-E05). Se va sola a los 8 s; la de algo que no se puede recuperar (A-15), a los 12 s y con «Ver en la actividad» |
@@ -182,3 +185,4 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | 1.3 | 2026-12-19 | Set K: tabla de la papelera y notificación A-15 (`D-85`). |
 | 1.3 | 2026-12-23 | Set M: «Añadir ▾» en la barra de acciones, la zona de soltar, la etiqueta fija de abajo que dice qué se arrastra y dónde caería, los dos archivos de un choque con su miniatura (150 px) y la tabla de nombres que cambian (`D-87`). Sin fichas nuevas. |
 | 1.3 | 2026-12-22 | Set L: «Comprobar la carpeta» y la versión «Dañada» (`D-86`). Sin fichas nuevas. |
+| 1.4 | 2026-12-24 | Sets N y O: ver como estaba, comparar dos momentos (`D-88`), la etiqueta «Protegido» y su tabla (`D-89`). El panel sale también en esas dos vistas. Sin fichas nuevas. |

@@ -1,18 +1,18 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-12-23 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-25 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 39 %
+## Avance global: 43 %
 
-`████████████████░░░░░░░░░░░░░░░░░░░░░░░░` 94 de 239 puntos · 50 de 126 historias
+`█████████████████░░░░░░░░░░░░░░░░░░░░░░░` 103 de 239 puntos · 56 de 126 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 55 | 37 | 68/100 | `██████████████░░░░░░` 68 % |
+| 1 · Motor local (Windows) | 55 | 43 | 77/100 | `███████████████░░░░░` 77 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -26,13 +26,13 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
 | E1.1 Esqueleto de la app | 11 | 5 | `█████░░░░░` 48 % |
-| E1.2 Crear y explorar una carpeta compartida | 10 | 7 | `████████░░` 78 % |
+| E1.2 Crear y explorar una carpeta compartida | 10 | 8 | `████████░░` 83 % |
 | E1.3 Versiones | 10 | 10 | `██████████` 100 % |
 | E1.4 Organizar | 5 | 4 | `████████░░` 75 % |
 | E1.5 Borrar y recuperar | 3 | 3 | `██████████` 100 % |
-| E1.6 Fotos y archivos pesados | 4 | 3 | `████████░░` 83 % |
-| E1.7 Viaje en el tiempo | 3 | 0 | `░░░░░░░░░░` 0 % |
-| E1.8 Actividad y protecciones | 6 | 3 | `█████░░░░░` 50 % |
+| E1.6 Fotos y archivos pesados | 4 | 4 | `██████████` 100 % |
+| E1.7 Viaje en el tiempo | 3 | 3 | `██████████` 100 % |
+| E1.8 Actividad y protecciones | 6 | 4 | `██████░░░░` 60 % |
 | E1.9 Robustez | 3 | 2 | `██████░░░░` 62 % |
 | E2.1 macOS | 2 | 0 | `░░░░░░░░░░` 0 % |
 | E2.2 Emparejar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
@@ -61,10 +61,6 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | S | E1.2 Crear y explorar una carpeta compartida |
-| [HU-1.32](historias/F1/HU-1.32.md) | Foto sobrescrita desde el Explorador | S | E1.6 Fotos y archivos pesados |
-| [HU-1.33](historias/F1/HU-1.33.md) | Ver la carpeta compartida como estaba en el pasado | L | E1.7 Viaje en el tiempo |
-| [HU-1.38](historias/F1/HU-1.38.md) | Marcar archivos y carpetas como protegidos | S | E1.8 Actividad y protecciones |
 | [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | M | E1.8 Actividad y protecciones |
 | [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | M | E1.8 Actividad y protecciones |
 | [HU-1.44](historias/F1/HU-1.44.md) | Aguantar una avalancha de cambios | L | E1.9 Robustez |
@@ -112,7 +108,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 11. [x] [HU-1.12](historias/F1/HU-1.12.md) Guardar una versión al modificar un archivo desde otro programa (L)
 12. [x] [HU-1.13](historias/F1/HU-1.13.md) No crear versiones sin cambios (S)
 13. [x] [HU-1.14](historias/F1/HU-1.14.md) Ver el historial de un archivo (M)
-14. [ ] [HU-1.11](historias/F1/HU-1.11.md) Dejar de compartir una carpeta y reanudar (S)
+14. [x] [HU-1.11](historias/F1/HU-1.11.md) Dejar de compartir una carpeta y reanudar (S)
 15. [x] [HU-1.15](historias/F1/HU-1.15.md) Ver las diferencias entre dos versiones de texto (M)
 16. [x] [HU-1.16](historias/F1/HU-1.16.md) Historial de documentos y otros binarios (S)
 17. [x] [HU-1.17](historias/F1/HU-1.17.md) Restaurar una versión anterior (M)
@@ -130,13 +126,13 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 29. [x] [HU-1.29](historias/F1/HU-1.29.md) Añadir archivos a la carpeta compartida desde la app (S)
 30. [x] [HU-1.30](historias/F1/HU-1.30.md) Foto con el mismo nombre y distinto contenido (M)
 31. [x] [HU-1.31](historias/F1/HU-1.31.md) Foto que ya está en la carpeta compartida con otro nombre (M)
-32. [ ] [HU-1.32](historias/F1/HU-1.32.md) Foto sobrescrita desde el Explorador (S)
-33. [ ] [HU-1.33](historias/F1/HU-1.33.md) Ver la carpeta compartida como estaba en el pasado (L)
-34. [ ] [HU-1.34](historias/F1/HU-1.34.md) Comparar dos momentos de la carpeta compartida (M)
-35. [ ] [HU-1.35](historias/F1/HU-1.35.md) Contenido no conservado en el pasado (S)
+32. [x] [HU-1.32](historias/F1/HU-1.32.md) Foto sobrescrita desde el Explorador (S)
+33. [x] [HU-1.33](historias/F1/HU-1.33.md) Ver la carpeta compartida como estaba en el pasado (L)
+34. [x] [HU-1.34](historias/F1/HU-1.34.md) Comparar dos momentos de la carpeta compartida (M)
+35. [x] [HU-1.35](historias/F1/HU-1.35.md) Contenido no conservado en el pasado (S)
 36. [x] [HU-1.36](historias/F1/HU-1.36.md) Registro de actividad (M)
 37. [x] [HU-1.37](historias/F1/HU-1.37.md) Verificar que el registro no se ha manipulado (M)
-38. [ ] [HU-1.38](historias/F1/HU-1.38.md) Marcar archivos y carpetas como protegidos (S)
+38. [x] [HU-1.38](historias/F1/HU-1.38.md) Marcar archivos y carpetas como protegidos (S)
 39. [ ] [HU-1.39](historias/F1/HU-1.39.md) Freno de seguridad ante cambios masivos (M)
 40. [x] [HU-1.40](historias/F1/HU-1.40.md) Aviso de poco espacio libre (S)
 41. [ ] [HU-1.41](historias/F1/HU-1.41.md) Disco desconectado o carpeta movida (M)
@@ -239,7 +235,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.08](historias/F1/HU-1.08.md) | Análisis al compartir: antivirus del sistema | 1 | S | Hecha | HU-1.07, TT-0.09 |
 | [HU-1.09](historias/F1/HU-1.09.md) | Reglas de la carpeta compartida y plantilla para carpetas de código | 1 | M | Hecha | HU-1.06 |
 | [HU-1.10](historias/F1/HU-1.10.md) | Panel de detalles | 1 | M | Hecha | HU-1.06 |
-| [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | 1 | S | Pendiente | HU-1.14 |
+| [HU-1.11](historias/F1/HU-1.11.md) | Dejar de compartir una carpeta y reanudar | 1 | S | Hecha | HU-1.14 |
 | [HU-1.12](historias/F1/HU-1.12.md) | Guardar una versión al modificar un archivo desde otro programa | 1 | L | Hecha | HU-1.06, TT-0.03, TT-0.04 |
 | [HU-1.13](historias/F1/HU-1.13.md) | No crear versiones sin cambios | 1 | S | Hecha | HU-1.12 |
 | [HU-1.14](historias/F1/HU-1.14.md) | Ver el historial de un archivo | 1 | M | Hecha | HU-1.12 |
@@ -260,13 +256,13 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.29](historias/F1/HU-1.29.md) | Añadir archivos a la carpeta compartida desde la app | 1 | S | Hecha | HU-1.06 |
 | [HU-1.30](historias/F1/HU-1.30.md) | Foto con el mismo nombre y distinto contenido | 1 | M | Hecha | HU-1.29, HU-1.26 |
 | [HU-1.31](historias/F1/HU-1.31.md) | Foto que ya está en la carpeta compartida con otro nombre | 1 | M | Hecha | HU-1.30 |
-| [HU-1.32](historias/F1/HU-1.32.md) | Foto sobrescrita desde el Explorador | 1 | S | Pendiente | HU-1.30 |
-| [HU-1.33](historias/F1/HU-1.33.md) | Ver la carpeta compartida como estaba en el pasado | 1 | L | Pendiente | HU-1.22, HU-1.26 |
-| [HU-1.34](historias/F1/HU-1.34.md) | Comparar dos momentos de la carpeta compartida | 1 | M | Pendiente | HU-1.33, HU-1.15 |
-| [HU-1.35](historias/F1/HU-1.35.md) | Contenido no conservado en el pasado | 1 | S | Pendiente | HU-1.33, HU-1.32 |
+| [HU-1.32](historias/F1/HU-1.32.md) | Foto sobrescrita desde el Explorador | 1 | S | Hecha | HU-1.30 |
+| [HU-1.33](historias/F1/HU-1.33.md) | Ver la carpeta compartida como estaba en el pasado | 1 | L | Hecha | HU-1.22, HU-1.26 |
+| [HU-1.34](historias/F1/HU-1.34.md) | Comparar dos momentos de la carpeta compartida | 1 | M | Hecha | HU-1.33, HU-1.15 |
+| [HU-1.35](historias/F1/HU-1.35.md) | Contenido no conservado en el pasado | 1 | S | Hecha | HU-1.33, HU-1.32 |
 | [HU-1.36](historias/F1/HU-1.36.md) | Registro de actividad | 1 | M | Hecha | HU-1.12 |
 | [HU-1.37](historias/F1/HU-1.37.md) | Verificar que el registro no se ha manipulado | 1 | M | Hecha | HU-1.36 |
-| [HU-1.38](historias/F1/HU-1.38.md) | Marcar archivos y carpetas como protegidos | 1 | S | Pendiente | HU-1.26 |
+| [HU-1.38](historias/F1/HU-1.38.md) | Marcar archivos y carpetas como protegidos | 1 | S | Hecha | HU-1.26 |
 | [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | 1 | M | Pendiente | HU-1.27, HU-1.36 |
 | [HU-1.40](historias/F1/HU-1.40.md) | Aviso de poco espacio libre | 1 | S | Hecha | HU-1.12 |
 | [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | 1 | M | Pendiente | HU-1.21 |

@@ -23,6 +23,7 @@ use atmosphere_core::comprobar::{self, Candidata, Contexto};
 use atmosphere_core::equipo::EspacioRegistrado;
 use atmosphere_core::espacio::{self, Lector, NuevoEspacio, Orden};
 use atmosphere_core::indexar;
+use atmosphere_core::proteccion::{self, Proteccion};
 use atmosphere_core::reglas;
 use atmosphere_platform::carpetas::{self, Recorrido, Volumen};
 use serde::Serialize;
@@ -54,6 +55,9 @@ pub struct Candidatura {
     pub motivos: Vec<String>,
     /// Si se puede compartir.
     pub se_puede: bool,
+    /// Ya se compartió antes y se dejó de compartir: se puede reanudar con su historial
+    /// (HU-1.11).
+    pub reanudar: Option<super::ReanudarVista>,
 }
 
 /// Una carpeta compartida, para la barra lateral (V-01-E02).
@@ -188,6 +192,10 @@ pub struct DetalleVista {
     pub carpetas: Option<u64>,
     /// V-02-E18 (HU-1.24): su nombre no vale en otros equipos: por qué y qué se propone.
     pub nombre_no_valido: Option<AvisoNombre>,
+    /// V-02-E07 (HU-1.38): tiene la marca «Protegido».
+    pub protegido: bool,
+    /// Lo protege una carpeta de encima: su nombre.
+    pub protegido_por: Option<String>,
 }
 
 /// Un nombre que no vale en otros equipos (V-02-E18).
@@ -222,6 +230,8 @@ pub struct Fila {
     pub regla: Option<String>,
     /// Su nombre no vale en otros equipos (EA-07, HU-1.24): solo es de este equipo.
     pub nombre_no_valido: bool,
+    /// Protegido, por él o por una carpeta de encima (EA-06, HU-1.38).
+    pub protegido: bool,
 }
 
 /// Un tramo de la ruta (V-01-E09).
@@ -297,6 +307,10 @@ pub struct Abierto {
     coherencia: super::coherencia::Estado,
     /// Lo que se está añadiendo (set M).
     anadir: super::anadir::Estado,
+    /// Sus hilos tienen que parar: se cierra la app o se deja de compartir (HU-1.11).
+    parar: Arc<AtomicBool>,
+    /// Los hilos que trabajan en ella, para esperarlos.
+    hilos: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Abierto {
@@ -322,6 +336,40 @@ impl Abierto {
             puntos: super::puntos::Estado::default(),
             coherencia: super::coherencia::Estado::default(),
             anadir: super::anadir::Estado::default(),
+            parar: Arc::new(AtomicBool::new(false)),
+            hilos: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// La señal de parar de sus hilos.
+    pub(super) fn parar(&self) -> &Arc<AtomicBool> {
+        &self.parar
+    }
+
+    /// Apunta un hilo que trabaja en ella, para esperarlo al cerrar o al dejar de compartirla.
+    pub(super) fn apuntar_hilo(&self, h: JoinHandle<()>) {
+        if let Ok(mut l) = self.hilos.lock() {
+            l.retain(|x| !x.is_finished());
+            l.push(h);
+        }
+    }
+
+    /// Para sus hilos y los espera. Lo ya guardado queda; lo demás sigue al volver a abrirla.
+    pub(super) fn detener(&self) {
+        self.parar.store(true, Ordering::SeqCst);
+        // Un hilo puede apuntar otro mientras se espera: hasta que no quede ninguno.
+        loop {
+            let hilos = self
+                .hilos
+                .lock()
+                .map(|mut h| std::mem::take(&mut *h))
+                .unwrap_or_default();
+            if hilos.is_empty() {
+                return;
+            }
+            for h in hilos {
+                let _ = h.join();
+            }
         }
     }
 
@@ -351,9 +399,31 @@ impl Abierto {
         if let Some(x) = c.as_ref() {
             return Ok(x.clone());
         }
+        if self.parada() {
+            return Err("La carpeta ya no se comparte.".into());
+        }
         let nueva = Arc::new(Cola::abrir(interna, equipo).map_err(texto)?);
         *c = Some(nueva.clone());
         Ok(nueva)
+    }
+
+    /// La cola aunque ya se haya parado todo (para lo último, al dejar de compartirla).
+    pub(super) fn cola_abierta(&self, equipo: [u8; 32]) -> Resultado<Arc<Cola>> {
+        if let Some(c) = self.cola.lock().map_err(texto)?.as_ref() {
+            return Ok(c.clone());
+        }
+        let interna = self
+            .interna
+            .as_deref()
+            .ok_or_else(|| "La carpeta compartida no está disponible.".to_string())?;
+        let nueva = Arc::new(Cola::abrir(interna, equipo).map_err(texto)?);
+        *self.cola.lock().map_err(texto)? = Some(nueva.clone());
+        Ok(nueva)
+    }
+
+    /// Saca la cola para cerrarla.
+    pub(super) fn quitar_cola(&self) -> Option<Arc<Cola>> {
+        self.cola.lock().ok().and_then(|mut c| c.take())
     }
 
     pub(super) fn interna(&self) -> Option<&Path> {
@@ -412,6 +482,7 @@ impl Espacios {
         }
         if let Ok(l) = self.lista.lock() {
             for a in l.iter() {
+                a.parar.store(true, Ordering::SeqCst);
                 if let Some(av) = &a.antivirus {
                     if let Ok(av) = av.lock() {
                         av.parar();
@@ -426,6 +497,10 @@ impl Espacios {
             .unwrap_or_default();
         for h in hilos {
             let _ = h.join();
+        }
+        let abiertas = self.lista.lock().map(|l| l.clone()).unwrap_or_default();
+        for a in &abiertas {
+            a.detener();
         }
         // Con todo parado, el último punto de control de cada carpeta (PROTOCOLO 5.3).
         let puntos = self.puntos.lock().ok().and_then(|mut p| p.take());
@@ -521,45 +596,71 @@ impl Nucleo {
         };
         let equipo = self.id_del_equipo().ok();
         for r in registrados {
-            let (interna, no_disponible) = match ubicar(&r) {
-                Ok(i) => (Some(i), None),
-                Err(e) => (None, Some(e)),
-            };
-            let a = Arc::new(Abierto::nuevo(
-                r.space_id,
-                r.nombre.clone(),
-                r.raiz.clone(),
-                interna,
-                no_disponible,
-            ));
-            let lector = a.interna.as_deref().and_then(|i| Lector::abrir(i).ok());
-            let alta = lector
-                .as_ref()
-                .and_then(|l| l.resumen().ok())
-                .is_some_and(|res| !res.alta_terminada);
-            let preparar = lector
-                .as_ref()
-                .and_then(|l| l.por_indexar().ok())
-                .is_some_and(|(n, _)| n > 0);
-            drop(lector);
-            if let Ok(mut l) = self.espacios.lista.lock() {
-                l.push(a.clone());
+            // Lo que se dejó de compartir sigue en su sitio, sin abrir (HU-1.11).
+            if r.estado == "archivado" {
+                continue;
             }
-            if let Some(eq) = equipo {
-                // Antes de nada, la vigilancia armada (TT-0.04); con el alta sin terminar, que
-                // espere a que acabe; si no, lectura completa para ver lo que cambió con la app
-                // cerrada.
-                if alta {
-                    a.progreso.leyendo.store(true, Ordering::SeqCst);
-                }
-                self.vigilar(&a, eq, !alta);
-                if alta || preparar {
-                    self.lanzar(&a, eq, alta);
-                }
-                // Restauraciones que quedaron esperando (set G): siguen solas.
-                self.reintentar_restauraciones(&a, eq);
-            }
+            self.abrir_registrada(r, equipo);
         }
+    }
+
+    /// Abre una carpeta compartida registrada: la añade a la lista, arma su vigilancia y sigue
+    /// con lo que quedó a medias. La primera lectura es completa, para ver lo que cambió sin que
+    /// la app mirara.
+    pub(super) fn abrir_registrada(
+        &self,
+        r: EspacioRegistrado,
+        equipo: Option<[u8; 32]>,
+    ) -> Arc<Abierto> {
+        let (interna, no_disponible) = match ubicar(&r) {
+            Ok(i) => (Some(i), None),
+            Err(e) => (None, Some(e)),
+        };
+        let a = Arc::new(Abierto::nuevo(
+            r.space_id,
+            r.nombre.clone(),
+            r.raiz.clone(),
+            interna,
+            no_disponible,
+        ));
+        let lector = a.interna.as_deref().and_then(|i| Lector::abrir(i).ok());
+        let alta = lector
+            .as_ref()
+            .and_then(|l| l.resumen().ok())
+            .is_some_and(|res| !res.alta_terminada);
+        let preparar = lector
+            .as_ref()
+            .and_then(|l| l.por_indexar().ok())
+            .is_some_and(|(n, _)| n > 0);
+        let archivada = lector
+            .as_ref()
+            .and_then(|l| l.archivada().ok())
+            .unwrap_or(false);
+        drop(lector);
+        if let Ok(mut l) = self.espacios.lista.lock() {
+            l.push(a.clone());
+        }
+        if let Some(eq) = equipo {
+            // Antes de nada, la vigilancia armada (TT-0.04); con el alta sin terminar, que
+            // espere a que acabe; si no, lectura completa para ver lo que cambió con la app
+            // cerrada.
+            if alta {
+                a.progreso.leyendo.store(true, Ordering::SeqCst);
+            }
+            // La app murió mientras dejaba de compartirla: para este equipo sigue compartida.
+            if archivada {
+                if let Ok(c) = a.cola(eq) {
+                    let _ = c.archivar(false);
+                }
+            }
+            self.vigilar(&a, eq, !alta);
+            if alta || preparar {
+                self.lanzar(&a, eq, alta);
+            }
+            // Restauraciones que quedaron esperando (set G): siguen solas.
+            self.reintentar_restauraciones(&a, eq);
+        }
+        a
     }
 
     /// V-06-E02: comprueba una carpeta y, si se puede compartir, la deja elegida. Lo usa el
@@ -571,6 +672,7 @@ impl Nucleo {
                 .con_equipo(|e| e.espacios().map_err(texto))
                 .unwrap_or_default()
                 .into_iter()
+                .filter(|r| r.estado != "archivado")
                 .map(|r| (r.nombre, r.raiz))
                 .collect(),
             prohibidas: carpetas::carpetas_del_sistema(),
@@ -599,6 +701,10 @@ impl Nucleo {
             libre: c.espacio.map(|(l, _)| l),
             motivos,
             se_puede,
+            reanudar: match (&vol, se_puede) {
+                (Some(v), true) => self.se_puede_reanudar(&c.ruta, v),
+                _ => None,
+            },
         };
         *self.espacios.candidata.lock().map_err(texto)? = match (se_puede, vol) {
             (true, Some(v)) => Some((c.ruta, v)),
@@ -734,11 +840,11 @@ impl Nucleo {
                 return;
             }
         };
-        let cerrando = self.espacios.cerrando.clone();
+        let cerrando = a.parar.clone();
         let (a2, cola2, cerrando2) = (a.clone(), cola.clone(), cerrando.clone());
         let preparar = Box::new(move || pedir_preparacion(&a2, &cola2, &cerrando2));
         match super::vigilancia::vigilar(a.clone(), cola, cerrando, leer_al_empezar, preparar) {
-            Ok(h) => self.espacios.apuntar_hilo(h),
+            Ok(h) => a.apuntar_hilo(h),
             Err(e) => a
                 .vigilancia
                 .apuntar_error(format!("No se puede vigilar la carpeta: {e}")),
@@ -784,7 +890,7 @@ impl Nucleo {
             *e = None;
         }
         let h = a.clone();
-        let cerrando = self.espacios.cerrando.clone();
+        let cerrando = a.parar.clone();
         let hilo = std::thread::Builder::new()
             .name("atm-alta".into())
             .spawn(move || {
@@ -836,11 +942,7 @@ impl Nucleo {
                 preparar(&a, &cola, &cerrando);
             });
         match hilo {
-            Ok(h) => {
-                if let Ok(mut l) = self.espacios.hilos.lock() {
-                    l.push(h);
-                }
-            }
+            Ok(h) => a.apuntar_hilo(h),
             Err(e) => {
                 if let Ok(mut x) = a.progreso.error.lock() {
                     *x = Some(format!("No se ha podido empezar a leer la carpeta: {e}"));
@@ -850,7 +952,7 @@ impl Nucleo {
         }
     }
 
-    fn info(&self, a: &Abierto) -> InfoEspacio {
+    pub(super) fn info(&self, a: &Abierto) -> InfoEspacio {
         let p = &a.progreso;
         // Los estados, antes que las cifras: si la lectura termina mientras se cuentan, que
         // no salga «terminada» con cifras de a medias.
@@ -1000,6 +1102,7 @@ impl Nucleo {
                 _ => "Documento",
             }
         };
+        let marca = proteccion::de(l.conexion(), &fid).map_err(texto)?;
         let estado = d.estado.as_deref();
         let proteccion = if d.carpeta {
             None
@@ -1046,6 +1149,11 @@ impl Nucleo {
                 l.problema_de_nombre(&fid)
                     .map_err(texto)?
                     .map(|(motivo, propuesta)| AvisoNombre { motivo, propuesta })
+            },
+            protegido: marca == Proteccion::Propia,
+            protegido_por: match marca {
+                Proteccion::Heredada(_, n) => Some(n),
+                _ => None,
             },
         })
     }
@@ -1152,6 +1260,7 @@ impl Nucleo {
         let base: Vec<&str> = tramos.iter().skip(1).map(|(_, n)| n.as_str()).collect();
         let base = base.join("/");
         let reglas = l.reglas().map_err(texto)?;
+        let dentro_de_protegida = proteccion::de(l.conexion(), &fid).map_err(texto)?.si();
         let camino = tramos
             .iter()
             .cloned()
@@ -1204,6 +1313,7 @@ impl Nucleo {
                         ignorado: e.excluida,
                         regla: regla.map(|r| r.patron.clone()),
                         nombre_no_valido: no_valido,
+                        protegido: (dentro_de_protegida || e.protegida) && !e.excluida,
                         nombre: e.nombre,
                         carpeta: e.carpeta,
                     }
@@ -1355,8 +1465,9 @@ impl Nucleo {
     ) -> Resultado<()> {
         a.progreso.leidos.store(0, Ordering::SeqCst);
         a.progreso.leyendo.store(true, Ordering::SeqCst);
+        let en = a.clone();
         let a = a.clone();
-        let cerrando = self.espacios.cerrando.clone();
+        let cerrando = a.parar.clone();
         let hilo = std::thread::Builder::new()
             .name("atm-incorporar".into())
             .spawn(move || {
@@ -1410,7 +1521,7 @@ impl Nucleo {
                 }
             })
             .map_err(texto)?;
-        self.espacios.apuntar_hilo(hilo);
+        en.apuntar_hilo(hilo);
         Ok(())
     }
 }
@@ -1438,7 +1549,7 @@ pub(super) fn pedir_preparacion(
 }
 
 /// Dónde está la carpeta interna de un espacio registrado, o por qué no se encuentra.
-fn ubicar(r: &EspacioRegistrado) -> Result<PathBuf, String> {
+pub(super) fn ubicar(r: &EspacioRegistrado) -> Result<PathBuf, String> {
     if !r.raiz.is_dir() {
         return Err(format!("No se encuentra la carpeta {}.", mostrar(&r.raiz)));
     }

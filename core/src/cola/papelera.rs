@@ -261,7 +261,7 @@ pub(super) fn borrado_fuera(
     ))
 }
 
-fn op_local(
+pub(super) fn op_local(
     t: &Connection,
     autor: &Autor<'_>,
     que: &str,
@@ -285,6 +285,38 @@ fn op_local(
     )?;
     t.execute("UPDATE space SET seq = ?1", params![seq])?;
     Ok(())
+}
+
+/// Crea la versión siguiente de un archivo con el contenido de su versión `de`. Devuelve su
+/// identificador, «vN → vM» y su categoría.
+fn version_desde(
+    t: &Connection,
+    file_id: &[u8; 16],
+    de: i64,
+    seq: i64,
+    device_no: i64,
+    ahora: i64,
+) -> rusqlite::Result<(i64, (String, String))> {
+    let (numero, ultima, categoria): (i64, i64, String) = t.query_row(
+        "SELECT v.version_no, (SELECT max(version_no) FROM versions WHERE file_id = ?1),
+                v.category
+           FROM versions v WHERE v.version_id = ?2 AND v.file_id = ?1 AND v.storage <> 'none'",
+        params![&file_id[..], de],
+        |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+    )?;
+    let nueva = ultima + 1;
+    t.execute(
+        "INSERT INTO versions (file_id, version_no, content_hash, size, mime, category, storage,
+                               seq, author_device_no, origin, restored_from_version_id, created_at)
+         SELECT file_id, ?2, content_hash, size, mime, category, storage, ?3, ?4,
+                'restauracion', version_id, ?5
+           FROM versions WHERE version_id = ?1",
+        params![de, nueva, seq, device_no, ahora],
+    )?;
+    Ok((
+        t.last_insert_rowid(),
+        (format!("v{numero} → v{nueva}"), categoria),
+    ))
 }
 
 fn fallo(m: &str) -> rusqlite::Error {
@@ -425,9 +457,17 @@ impl Escritor {
                 params![&a.file_id[..]],
                 |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
             )?;
+        // «Restaurar como estaba»: una versión nueva con el contenido de otra.
+        let (version, marca_version) = match a.version {
+            Some(de) => {
+                let (nueva, marca) = version_desde(&t, &a.file_id, de, seq, device_no, ahora)?;
+                (Some(nueva), Some(marca))
+            }
+            None => (version, None),
+        };
         let problema = super::problema_en(&t, &a.padre, &a.nombre, &a.file_id)?;
         t.execute(
-            "UPDATE entries SET deleted = 0, parent_id = ?2, name = ?3, name_key = ?4,
+            "UPDATE entries SET deleted = 0, current_version_id = ?7, parent_id = ?2, name = ?3, name_key = ?4,
                                 name_problem = ?5, shareable = ?5 IS NULL, changed_seq = ?6
               WHERE file_id = ?1",
             params![
@@ -436,7 +476,8 @@ impl Escritor {
                 a.nombre,
                 nombres::clave(&a.nombre),
                 problema,
-                seq
+                seq,
+                version
             ],
         )?;
         t.execute(
@@ -508,8 +549,33 @@ impl Escritor {
                 seq: Some(seq),
             },
         )?;
+        let mut borrar_whole = Vec::new();
+        if let Some((marca, categoria)) = marca_version {
+            registro::anotar(
+                &t,
+                &space_id,
+                &registro::Nueva {
+                    fecha: ahora,
+                    device_no,
+                    equipo: &equipo,
+                    accion: "restaurar",
+                    file_id: Some(&a.file_id),
+                    ruta: Some(&format!("{} ({marca})", a.ruta)),
+                    resultado: "aplicada",
+                    seq: Some(seq),
+                },
+            )?;
+            if categoria == "binario" {
+                borrar_whole =
+                    super::purgar_d59(&t, &autor, &a.file_id, &a.ruta, ahora, Some(seq))?.1;
+            }
+        }
         op_local(&t, &autor, "restaurar_papelera", seq, ahora)?;
         t.commit()?;
+        let whole = self.alm.dir().join("whole");
+        for h in borrar_whole {
+            let _ = std::fs::remove_file(whole.join(almacen::hex(&h)));
+        }
         Ok(seq)
     }
 

@@ -4,7 +4,7 @@ titulo: Marcar archivos y carpetas como protegidos
 fase: 1
 epica: E1.8 Actividad y protecciones
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.26]
 vistas: [V-02, V-07]
 avisos: [A-06]
@@ -30,3 +30,7 @@ avisos: [A-06]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-24, set O (`D-89`): la confirmación aparte la exige el núcleo, también al mover. INTERFAZ decía lo contrario y se ha corregido.
+  - Código: `core::proteccion`, `core/src/cola/proteger.rs`, `app::nucleo::proteger`; `confirmarProtegido` en `app/ui/main.js`.
+  - Pruebas: `core/tests/pasado.rs` (`lo_protegido_se_hereda`) y la batería `fase1_set_o` (pasos 7 y 8).

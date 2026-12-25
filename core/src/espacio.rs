@@ -315,6 +315,8 @@ pub struct Elemento {
     pub excluida: bool,
     /// Por qué el nombre no vale en otros equipos (`entries.name_problem`, HU-1.24).
     pub nombre_problema: Option<String>,
+    /// Tiene la marca de protegido (la heredada, [`crate::proteccion`]).
+    pub protegida: bool,
 }
 
 /// Lo que ocupa una carpeta compartida (`D-70`), de lo que ya sabe el índice.
@@ -625,6 +627,22 @@ impl Lector {
         )?)
     }
 
+    /// Si se dejó de compartir (`space.state = 'archivado'`, HU-1.11).
+    pub fn archivada(&self) -> Result<bool, ErrorEspacio> {
+        Ok(self
+            .conn
+            .query_row("SELECT state = 'archivado' FROM space", [], |f| f.get(0))?)
+    }
+
+    /// El identificador de la carpeta raíz en el sistema de archivos (en NTFS, para reconocerla
+    /// aunque cambie de sitio dentro de su disco).
+    pub fn fs_id_de_la_raiz(&self) -> Result<Option<u64>, ErrorEspacio> {
+        let b: Option<Vec<u8>> =
+            self.conn
+                .query_row("SELECT root_folder_fs_id FROM space", [], |f| f.get(0))?;
+        Ok(b.and_then(|b| b.try_into().ok()).map(u64::from_be_bytes))
+    }
+
     /// Recuento del espacio.
     pub fn resumen(&self) -> Result<Resumen, ErrorEspacio> {
         let (archivos, carpetas, bytes): (i64, i64, i64) = self.conn.query_row(
@@ -682,7 +700,7 @@ impl Lector {
             "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status, v.category,
                     (SELECT count(*) FROM versions w
                       WHERE w.file_id = e.file_id AND w.storage <> 'none'),
-                    e.excluded, e.name_problem
+                    e.excluded, e.name_problem, e.protected
                FROM entries e
                LEFT JOIN versions v ON v.version_id = e.current_version_id
                LEFT JOIN disk_state d ON d.file_id = e.file_id
@@ -712,6 +730,7 @@ impl Lector {
                         versiones: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
                         excluida: r.get(8)?,
                         nombre_problema: r.get(9)?,
+                        protegida: r.get(10)?,
                     })
                 },
             )?
@@ -1077,7 +1096,8 @@ impl Lector {
     pub fn eventos(&self, file_id: &[u8; 16]) -> Result<Vec<EventoHistorial>, ErrorEspacio> {
         let mut st = self.conn.prepare_cached(
             "SELECT ts, action, target FROM log
-              WHERE file_id = ?1 AND action IN ('retirar', 'restaurar', 'purgar', 'mover', 'borrar')
+              WHERE file_id = ?1 AND action IN ('retirar', 'restaurar', 'purgar', 'mover', 'borrar',
+                                             'proteger', 'desproteger')
               ORDER BY id DESC",
         )?;
         let v = st
@@ -1471,6 +1491,11 @@ impl Lector {
             carpetas: n(c),
             bytes: n(b),
         })
+    }
+
+    /// La carpeta interna del espacio.
+    pub fn carpeta(&self) -> &Path {
+        &self.carpeta
     }
 
     /// Conexión, para las comprobaciones de las pruebas.

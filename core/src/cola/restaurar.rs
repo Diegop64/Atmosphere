@@ -23,6 +23,10 @@
 //! la cola ([`Escritor::recuperar_restauraciones`]), antes de leer la carpeta, se termina (si
 //! el restaurado ya está colocado) o el apartado vuelve a su sitio.
 //!
+//! Si lo que hay ahora no tenía copia (un multimedia, un texto grande), antes de sustituirlo se
+//! enlaza en `whole\` y su versión pasa a tenerla: restaurar desde la app no pierde nada
+//! (ARQ 6.12, `D-88`).
+//!
 //! El restaurado es una **copia** del contenido, nunca un enlace a `whole\`: si se editara en
 //! su sitio, estropearía la versión de la que viene.
 
@@ -32,6 +36,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{params, OptionalExtension};
 
+use super::papelera::adoptar;
 use super::{fallo, id16, purgar_d59, Autor, Escritor};
 use crate::almacen::{self, Almacen, ErrorAlmacen};
 use crate::cbor::{Mapa, Valor};
@@ -252,8 +257,8 @@ type FilaOrigen = (
     String,
     bool,
 );
-/// Huella y tamaño de la versión actual, y tamaño, fecha y estado en `disk_state`.
-type FilaActual = (Option<Vec<u8>>, i64, Option<(i64, i64, String)>);
+/// Huella, tamaño y guardado de la versión actual, y tamaño, fecha y estado en `disk_state`.
+type FilaActual = (Option<Vec<u8>>, i64, String, Option<(i64, i64, String)>);
 
 /// La versión de la que se restaura.
 struct Origen {
@@ -402,22 +407,24 @@ impl Escritor {
             .ruta_de(file_id)?
             .ok_or_else(|| fallo("ese archivo ya no está en la lista"))?;
         let ruta = ruta_en(raiz, &rel);
-        let (actual_hash, actual_tam, disco): FilaActual = self.alm.conexion().query_row(
-            "SELECT v.content_hash, v.size,
+        let (actual_hash, actual_tam, actual_storage, disco): FilaActual =
+            self.alm.conexion().query_row(
+                "SELECT v.content_hash, v.size,
                         (SELECT d.size FROM disk_state d WHERE d.file_id = e.file_id),
                         (SELECT d.mtime_ns FROM disk_state d WHERE d.file_id = e.file_id),
-                        (SELECT d.status FROM disk_state d WHERE d.file_id = e.file_id)
+                        (SELECT d.status FROM disk_state d WHERE d.file_id = e.file_id),
+                        v.storage
                    FROM entries e JOIN versions v ON v.version_id = e.current_version_id
                   WHERE e.file_id = ?1",
-            params![&file_id[..]],
-            |f| {
-                let d = match (f.get(2)?, f.get(3)?, f.get(4)?) {
-                    (Some(a), Some(b), Some(c)) => Some((a, b, c)),
-                    _ => None,
-                };
-                Ok((f.get(0)?, f.get(1)?, d))
-            },
-        )?;
+                params![&file_id[..]],
+                |f| {
+                    let d = match (f.get(2)?, f.get(3)?, f.get(4)?) {
+                        (Some(a), Some(b), Some(c)) => Some((a, b, c)),
+                        _ => None,
+                    };
+                    Ok((f.get(0)?, f.get(1)?, f.get(5)?, d))
+                },
+            )?;
         // La intención: una por archivo; la última petición manda.
         let id = match self.intencion_de(file_id)? {
             Some((id, 0, _)) => id,
@@ -484,6 +491,22 @@ impl Escritor {
                 )?;
                 return Ok(Restauracion::CambioEnDisco);
             }
+            if let (Some(h), "none") = (esperado, actual_storage.as_str()) {
+                let whole = self.alm.dir().join("whole");
+                std::fs::create_dir_all(&whole)?;
+                let destino = whole.join(almacen::hex(&h));
+                if !destino.exists() {
+                    if let Err(e) = std::fs::hard_link(&datos.apartado, &destino) {
+                        std::fs::rename(&datos.apartado, &ruta)?;
+                        self.poner_paso(id, 0, &datos)?;
+                        self.cancelar_restauracion(file_id)?;
+                        return Err(fallo(&format!(
+                            "no se puede conservar la versión que hay ahora ({e})"
+                        ))
+                        .into());
+                    }
+                }
+            }
         } else {
             datos.apartado = PathBuf::new();
             self.poner_paso(id, 1, &datos)?;
@@ -521,6 +544,7 @@ impl Escritor {
         let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
         let ahora = ahora_ms();
         let op_id = uuid7();
+        let dir = self.alm.dir().to_path_buf();
         let t = self.alm.conexion().transaction()?;
         let seq = t.query_row("SELECT seq FROM space", [], |f| f.get::<_, i64>(0))? + 1;
         let (no, padre, nombre): (i64, Vec<u8>, String) = t.query_row(
@@ -529,6 +553,23 @@ impl Escritor {
             params![&file_id[..]],
             |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
         )?;
+        // Lo que había sin copia, si se enlazó antes de sustituirlo.
+        let sin_copia: Option<(i64, Vec<u8>, i64)> = t
+            .query_row(
+                "SELECT v.version_id, v.content_hash, v.size
+                   FROM entries e JOIN versions v ON v.version_id = e.current_version_id
+                  WHERE e.file_id = ?1 AND v.storage = 'none' AND v.content_hash IS NOT NULL",
+                params![&file_id[..]],
+                |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+            )
+            .optional()?;
+        if let Some((version, h, tam)) = sin_copia {
+            if <[u8; 32]>::try_from(h.as_slice())
+                .is_ok_and(|h| dir.join("whole").join(almacen::hex(&h)).is_file())
+            {
+                adoptar(&t, version, &h, tam, ahora)?;
+            }
+        }
         let nueva = no + 1;
         t.execute(
             "INSERT INTO versions (file_id, version_no, content_hash, size, mime, category, storage,

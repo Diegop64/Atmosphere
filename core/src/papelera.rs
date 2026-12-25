@@ -645,6 +645,9 @@ pub struct Anotar {
     pub disco: Vec<([u8; 16], EnDisco)>,
     /// Lo de dentro que no se puede recuperar: se queda en la papelera.
     pub no_recuperables: Vec<[u8; 16]>,
+    /// La versión de la que sale el contenido, si no es la que tenía al borrarlo («Restaurar
+    /// como estaba», HU-1.33): se crea una versión nueva con él.
+    pub version: Option<i64>,
 }
 
 static TEMPORALES: AtomicU64 = AtomicU64::new(0);
@@ -752,6 +755,16 @@ fn escribir_archivo(
             return Ok(());
         }
     }
+    copiar_archivo(lectura, destino, huella, storage)
+}
+
+/// Escribe una copia del contenido `huella`, comprobada, en `destino`.
+fn copiar_archivo(
+    lectura: &mut almacen::Lectura,
+    destino: &Path,
+    huella: &[u8; 32],
+    storage: &str,
+) -> Result<(), String> {
     let mut f = std::fs::File::create(destino).map_err(|e| e.to_string())?;
     lectura
         .escribir(huella, storage, &mut f)
@@ -773,6 +786,24 @@ pub fn restaurar(
     disco: &dyn Disco,
 ) -> Result<Restaurado, ErrorRestaurar> {
     let p = preparar(cola, raiz, file_id, disco)?;
+    colocar(cola, raiz, disco, p)
+}
+
+/// Como [`restaurar`], un archivo, pero con el contenido de su versión `numero` («Restaurar
+/// como estaba» desde un momento pasado, V-14-E05): sale de la papelera con una versión nueva,
+/// en el mismo cambio. Sirve también si lo que tenía al borrarlo no se conservó.
+///
+/// # Errors
+///
+/// [`ErrorRestaurar`]; [`ErrorRestaurar::NoRecuperable`] si esa versión no se conserva.
+pub fn restaurar_version(
+    cola: &Cola,
+    raiz: &Path,
+    file_id: &[u8; 16],
+    numero: i64,
+    disco: &dyn Disco,
+) -> Result<Restaurado, ErrorRestaurar> {
+    let p = preparar_con(cola, raiz, file_id, disco, Some(numero))?;
     colocar(cola, raiz, disco, p)
 }
 
@@ -824,12 +855,54 @@ pub fn colocar(
 /// # Errors
 ///
 /// [`ErrorRestaurar`].
-#[allow(clippy::too_many_lines)]
 pub fn preparar(
     cola: &Cola,
     raiz: &Path,
     file_id: &[u8; 16],
     disco: &dyn Disco,
+) -> Result<Preparada, ErrorRestaurar> {
+    preparar_con(cola, raiz, file_id, disco, None)
+}
+
+/// La versión `numero` de un archivo, si no es la que tenía al borrarlo: su identificador, su
+/// huella y cómo está guardada.
+#[allow(clippy::type_complexity)]
+fn otra_version(
+    conn: &Connection,
+    file_id: &[u8; 16],
+    numero: i64,
+) -> Result<Option<(i64, [u8; 32], String)>, ErrorRestaurar> {
+    let fila: Option<(i64, Option<Vec<u8>>, String, bool, bool)> = conn
+        .query_row(
+            "SELECT v.version_id, v.content_hash, v.storage,
+                    EXISTS (SELECT 1 FROM contents c WHERE c.content_hash = v.content_hash),
+                    v.version_id = e.current_version_id
+               FROM versions v JOIN entries e ON e.file_id = v.file_id
+              WHERE v.file_id = ?1 AND v.version_no = ?2",
+            params![&file_id[..], numero],
+            |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?, f.get(3)?, f.get(4)?)),
+        )
+        .optional()
+        .map_err(|e| ErrorRestaurar::Otro(e.to_string()))?;
+    match fila {
+        None => Err(ErrorRestaurar::Otro(format!("la v{numero} no existe"))),
+        Some((.., true)) => Ok(None),
+        Some((id, Some(h), s, true, _)) if s != "none" => Ok(Some((
+            id,
+            h.try_into().map_err(|_| ErrorRestaurar::NoRecuperable)?,
+            s,
+        ))),
+        Some(_) => Err(ErrorRestaurar::NoRecuperable),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn preparar_con(
+    cola: &Cola,
+    raiz: &Path,
+    file_id: &[u8; 16],
+    disco: &dyn Disco,
+    numero: Option<i64>,
 ) -> Result<Preparada, ErrorRestaurar> {
     let otro = |e: &dyn std::fmt::Display| ErrorRestaurar::Otro(e.to_string());
     let interna = cola.carpeta_interna().to_path_buf();
@@ -856,7 +929,11 @@ pub fn preparar(
     let Some((nombre, carpeta, Some(padre), recuperable)) = datos else {
         return Err(ErrorRestaurar::NoEsta);
     };
-    if !carpeta && !recuperable {
+    let version = match numero {
+        Some(n) if !carpeta => otra_version(conn, file_id, n)?,
+        _ => None,
+    };
+    if !carpeta && !recuperable && version.is_none() {
         return Err(ErrorRestaurar::NoRecuperable);
     }
     // Las carpetas de antes, de la más cercana a la raíz: hasta la primera viva, que es la
@@ -949,6 +1026,8 @@ pub fn preparar(
     };
     let contenido_propio = if carpeta {
         None
+    } else if let Some((_, h, s)) = &version {
+        Some((*h, s.clone()))
     } else {
         let (h, s): (Vec<u8>, String) = conn
             .query_row(
@@ -1015,6 +1094,11 @@ pub fn preparar(
         }
         let abs_elemento = nombres::ruta_en_disco(raiz, &rel_elemento_en_temporal);
         match &contenido_propio {
+            // De una versión anterior, siempre una copia: editar el archivo en su sitio no debe
+            // estropear esa versión (`D-69`).
+            Some((h, s)) if version.is_some() => {
+                copiar_archivo(&mut lectura, &abs_elemento, h, s)?;
+            }
             Some((h, s)) => escribir_archivo(&mut lectura, &interna, &abs_elemento, h, s)?,
             None => std::fs::create_dir(&abs_elemento).map_err(|e| e.to_string())?,
         }
@@ -1088,6 +1172,7 @@ pub fn preparar(
         base: base_viva,
         disco: en_disco,
         no_recuperables: no_recuperables.clone(),
+        version: version.map(|v| v.0),
     };
     let seq = match cola.restaurar_de_papelera(anotar) {
         Ok(s) => s,

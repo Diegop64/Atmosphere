@@ -26,6 +26,12 @@
   administrador se saltan y, al final, el script ofrece lanzarlos en una ventana elevada
   (Windows pide confirmación). Con permisos, se lanzan con los demás.
 
+  Suave: con -Suave tarda más, pero el equipo se puede seguir usando. Todo lo que lanza va
+  con prioridad baja y solo en una parte de los procesadores (la cuarta parte, 2 como
+  mínimo; con -Nucleos se elige otra cantidad), compila menos cosas a la vez según la
+  memoria libre y lanza menos tests rápidos a la vez. No cambia qué se prueba ni con
+  cuántos archivos.
+
   Al terminar escribe el informe en pantalla y en target\pruebas-<fecha>.informe.txt. La
   salida completa queda en target\pruebas-<fecha>.log.
 
@@ -35,6 +41,8 @@
   .\scripts\pruebas.ps1 -Completas 1a,1a2,1b             # las de los sets A, A2 y B de la fase 1
   .\scripts\pruebas.ps1 -Completas 0                     # todas las de la fase 0
   .\scripts\pruebas.ps1 -Completas 1i -Extensas          # con la prueba extensa (el millón de entradas)
+  .\scripts\pruebas.ps1 -Suave -Completas 1             # despacio, sin ahogar el equipo
+  .\scripts\pruebas.ps1 -Suave -SoloLargas -Completas 1d,1e   # solo esas baterías, despacio
   .\scripts\pruebas.ps1 -Modo Completas                  # TODO: todas las fases
   .\scripts\pruebas.ps1 -Modo Completas -Fase 0          # todo, baterías de la fase 0
   .\scripts\pruebas.ps1 -Modo Completas -Fase 0 -Set c   # todo, batería del set C
@@ -66,6 +74,11 @@ param(
     # También las pruebas extensas (tests con «extensa» en el nombre): tardan mucho y solo
     # se lanzan a propósito.
     [switch]$Extensas,
+    # Con prioridad baja y en pocos procesadores (ver arriba).
+    [switch]$Suave,
+    # Procesadores que usa -Suave. Sin indicar: la cuarta parte.
+    [ValidateRange(0, 64)]
+    [int]$Nucleos = 0,
     # Solo los tests largos que necesitan administrador. Lo usa el propio script al
     # relanzarse elevado.
     [switch]$SoloAdmin,
@@ -102,6 +115,38 @@ function Anotar([string]$texto) {
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
          ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+# ---------------------------------------------------------------------------------------
+# -Suave: lo que se lanza desde aquí hereda la prioridad y los procesadores de este proceso.
+# ---------------------------------------------------------------------------------------
+
+$textoSuave = ""
+if ($Nucleos -gt 0) { $Suave = $true }
+if ($Suave) {
+    $hay = [Environment]::ProcessorCount
+    $usa = if ($Nucleos -gt 0) { $Nucleos } else { [math]::Max(2, [math]::Floor($hay / 4)) }
+    $usa = [int][math]::Min($usa, $hay)
+    # Cada compilación de la app puede pedir varios GB al enlazar: una por cada 4 GB libres.
+    $libres = 0
+    try { $libres = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1MB } catch { }
+    $aLaVez = $usa
+    if ($libres -gt 0) { $aLaVez = [int][math]::Max(1, [math]::Min($usa, [math]::Floor($libres / 4))) }
+    $este = Get-Process -Id $PID
+    $prioridad = "normal"
+    $donde = "todos los procesadores"
+    try { $este.PriorityClass = "BelowNormal"; $prioridad = "baja" } catch { }
+    if ($hay -lt 63) {
+        # Los últimos: los primeros son los que más usan Windows y los demás programas.
+        try {
+            $mascara = (([long]1 -shl $usa) - 1) -shl ($hay - $usa)
+            $este.ProcessorAffinity = [IntPtr]$mascara
+            $donde = "$usa de $hay procesadores"
+        } catch { }
+    }
+    $env:CARGO_BUILD_JOBS = "$aLaVez"
+    $env:RUST_TEST_THREADS = "$usa"
+    $textoSuave = "suave: prioridad $prioridad, $donde, $aLaVez compilaciones a la vez"
+}
 
 # ---------------------------------------------------------------------------------------
 # Lectura de la salida: cuántos tests pasaron y, si algo falló, las líneas que lo explican.
@@ -325,6 +370,7 @@ $descripcion = if ($elegidas) {
 }
 
 $cabecera = "Pruebas de Atmosphere - $fecha - modo: $Modo - $descripcion - administrador: $admin"
+if ($textoSuave) { $cabecera += " - $textoSuave" }
 Write-Host $cabecera
 $registro.WriteLine($cabecera)
 
@@ -457,6 +503,7 @@ if ($Modo -eq "Completas") {
                        "-SoloAdmin", "-Informe", "`"$informeAdmin`"")
             if ($env:ATM_CARPETA_PRUEBAS) { $args2 += @("-Carpeta", "`"$Carpeta`"") }
             if ($Extensas) { $args2 += "-Extensas" }
+            if ($Suave) { $args2 += @("-Suave", "-Nucleos", "$usa") }
             if ($elegidas) {
                 $args2 += @("-Completas", ((@($elegidas | ForEach-Object { "$($_.Fase)$($_.Set)" })) -join ","))
             } else {
@@ -495,6 +542,7 @@ if ($Modo -eq "Completas") {
 
 $texto = New-Object System.Collections.Generic.List[string]
 $texto.Add("INFORME DE PRUEBAS - $fecha - modo $Modo - administrador: $admin")
+if ($textoSuave) { $texto.Add("Modo $textoSuave (los tiempos no se comparan con una pasada normal)") }
 $filtros = @()
 if ($SoloLargas) { $filtros += "solo largas" }
 if ($Fase -ge 0) { $filtros += "fase $Fase" }

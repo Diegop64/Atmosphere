@@ -20,7 +20,7 @@
 
 use std::path::Path;
 
-use atmosphere_app::nucleo::Nucleo;
+use atmosphere_app::nucleo::{InfoVolumen, Nucleo};
 use atmosphere_core::db::DbKind;
 use atmosphere_core::equipo::{Equipo, Ventana, MAX_NOMBRE};
 use atmosphere_core::identidad::{self, FirmanteIdentidad};
@@ -328,7 +328,15 @@ fn fase1_set_a_recorrido_completo() {
         ),
     );
     r.ok("versiones correctas; device.sqlite en el esquema 3 (D-71)");
-    assert_eq!(a.volumenes, n.volumenes());
+    // Salvo el espacio libre, que cambia solo: otro programa puede escribir entre las dos lecturas.
+    let sin_libre = |v: &[InfoVolumen]| -> Vec<InfoVolumen> {
+        let mut v = v.to_vec();
+        for x in &mut v {
+            x.libre = x.libre.map(|_| 0);
+        }
+        v
+    };
+    assert_eq!(sin_libre(&a.volumenes), sin_libre(&n.volumenes()));
     r.ok("el estado del disco es el mismo que en el asistente");
 
     // 11 ────────────────────────────────────────────────────────────────────────────────

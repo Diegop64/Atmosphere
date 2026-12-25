@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 39 %** · `████████████░░░░░░░░░░░░░░░░░░` · 94 de 239 puntos · 50 de 126 historias · actualizado el 2026-12-23
+**Avance global: 43 %** · `█████████████░░░░░░░░░░░░░░░░░` · 103 de 239 puntos · 56 de 126 historias · actualizado el 2026-12-25
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>68 %"]:::curso
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>77 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -39,8 +39,8 @@ flowchart LR
         S1K["✅ K · Papelera"]:::hecho
         S1L["✅ L · Coherencia y cierres inesperados"]:::hecho
         S1M["✅ M · Añadir archivos y fotos"]:::hecho
-        S1N["⏳ N · Viaje en el tiempo"]:::pend
-        S1O["⏳ O · Lo que no se conserva, protegidos y dejar de compartir"]:::pend
+        S1N["✅ N · Viaje en el tiempo"]:::hecho
+        S1O["✅ O · Lo que no se conserva, protegidos y dejar de compartir"]:::hecho
         S1P["⏳ P · Freno y disco desconectado"]:::pend
         S1Q["⏳ Q · Avalancha y abrir archivos"]:::pend
         S1R["⏳ R · Barra de estado, avisos y búsqueda"]:::pend
@@ -57,7 +57,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | 🔄 en curso | `██████████░░░░░` 68 % | 37 / 55 |
+| **1** · Motor local (Windows) | 🔄 en curso | `████████████░░░` 77 % | 43 / 55 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -84,8 +84,8 @@ flowchart LR
 | **K** · Papelera | ✅ hecho |  | — |
 | **L** · Coherencia y cierres inesperados | ✅ hecho |  | — |
 | **M** · Añadir archivos y fotos | ✅ hecho |  | — |
-| **N** · Viaje en el tiempo | ⏳ pendiente |  | Nada |
-| **O** · Lo que no se conserva, protegidos y dejar de compartir | ⏳ pendiente |  | Nada |
+| **N** · Viaje en el tiempo | ✅ hecho |  | — |
+| **O** · Lo que no se conserva, protegidos y dejar de compartir | ✅ hecho |  | — |
 | **P** · Freno y disco desconectado | ⏳ pendiente |  | Un disco externo para desconectar |
 | **Q** · Avalancha y abrir archivos | ⏳ pendiente |  | Tiempo de máquina y unos 2 GB libres |
 | **R** · Barra de estado, avisos y búsqueda | ⏳ pendiente |  | Nada |

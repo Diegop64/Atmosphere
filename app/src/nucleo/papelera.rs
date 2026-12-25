@@ -22,6 +22,7 @@ use serde::Serialize;
 
 use super::espacios::{hex, id};
 use super::organizar::{Hecho, OrganizadoVista};
+use super::proteger::{afectados, sin_confirmar};
 use super::{texto, Nucleo, Resultado};
 
 /// Más de esto pide confirmación (A-06).
@@ -81,6 +82,8 @@ pub struct ParaEnviar {
     pub desde: String,
     /// Si hay que confirmar (A-06: más de 20, o una carpeta con más de 100 dentro).
     pub confirmar: bool,
+    /// Lo protegido a lo que afecta (rutas): si hay algo, se confirma aparte (HU-1.38).
+    pub protegidos: Vec<String>,
 }
 
 /// Lo que contesta una restauración.
@@ -239,6 +242,10 @@ impl Nucleo {
     /// Si la carpeta no está disponible o alguno ya no existe.
     pub fn para_enviar(&self, espacio: &str, elementos: &[String]) -> Resultado<ParaEnviar> {
         let (l, _, _) = self.lector_y_cola(espacio)?;
+        let ids = elementos
+            .iter()
+            .map(|x| id(x))
+            .collect::<Resultado<Vec<_>>>()?;
         let mut total = 0u64;
         let mut bytes = 0u64;
         let mut carpeta_grande = false;
@@ -272,6 +279,7 @@ impl Nucleo {
             bytes,
             desde,
             confirmar: total > CONFIRMAR_ELEMENTOS || carpeta_grande,
+            protegidos: afectados(&l, &ids)?,
         })
     }
 
@@ -286,7 +294,22 @@ impl Nucleo {
         espacio: &str,
         elementos: &[String],
     ) -> Resultado<OrganizadoVista> {
-        let hechos = self.enviar_sin_recordar(espacio, elementos)?;
+        self.enviar_a_papelera_con(espacio, elementos, false)
+    }
+
+    /// Como [`Nucleo::enviar_a_papelera`]. `protegidos`: se ha confirmado aparte que se envía lo
+    /// que esté protegido (HU-1.38).
+    ///
+    /// # Errors
+    ///
+    /// Si no se pudo ninguno, o hay algo protegido sin confirmar.
+    pub fn enviar_a_papelera_con(
+        &self,
+        espacio: &str,
+        elementos: &[String],
+        protegidos: bool,
+    ) -> Resultado<OrganizadoVista> {
+        let hechos = self.enviar_sin_recordar(espacio, elementos, protegidos)?;
         let (ids, error) = hechos;
         if ids.is_empty() {
             return Err(error.unwrap_or_else(|| "No había nada que enviar.".into()));
@@ -314,12 +337,19 @@ impl Nucleo {
         &self,
         espacio: &str,
         elementos: &[String],
+        protegidos: bool,
     ) -> Resultado<(Vec<[u8; 16]>, Option<String>)> {
         let (l, cola, raiz) = self.lector_y_cola(espacio)?;
         let ids = elementos
             .iter()
             .map(|x| id(x))
             .collect::<Resultado<Vec<_>>>()?;
+        if !protegidos {
+            let hay = afectados(&l, &ids)?;
+            if !hay.is_empty() {
+                return Err(sin_confirmar(&hay));
+            }
+        }
         enviar(l, &cola, &raiz, &ids)
     }
 

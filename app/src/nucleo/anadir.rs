@@ -19,8 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use atmosphere_core::almacen::Almacen;
 use atmosphere_core::anadir::{
-    self, Analisis, Copiado, Elemento, ErrorCopia, Paso, Recogido, Respuesta, Sustitucion,
+    self, Analisis, Choque, Copiado, Elemento, ErrorCopia, Paso, Recogido, Respuesta, Sustitucion,
     TipoChoque,
 };
 use atmosphere_core::cola::{Cola, DatosAnadir, Sustituido, INTENCION_ANADIR};
@@ -28,6 +29,7 @@ use atmosphere_core::comprobar::reserva;
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::indexar::{self, Pendiente};
 use atmosphere_core::nombres;
+use atmosphere_core::proteccion::{self, Proteccion};
 use atmosphere_core::reconciliar::{self, CambioDisco, Observado};
 use atmosphere_core::reglas::{self, Politica, Regla};
 use atmosphere_platform::organizar::{self as disco, ErrorOrganizar};
@@ -36,6 +38,7 @@ use serde::Serialize;
 
 use super::espacios::{hex, id, pedir_preparacion, Abierto};
 use super::papelera::en_palabras;
+use super::pasado::Pieza;
 use super::vigilancia::{en_disco, leer_nuevo};
 use super::{texto, Nucleo, Resultado};
 
@@ -103,6 +106,9 @@ pub struct ChoqueVista {
     pub como_version: bool,
     /// El que ya está es otro de los que se añaden a la vez.
     pub de_esta_tanda: bool,
+    /// Sustituirlo pide una confirmación aparte: está protegido, por él o por esa carpeta
+    /// (HU-1.38).
+    pub protegido: Option<String>,
 }
 
 /// Lo que se va a añadir, con lo que hay que preguntar antes.
@@ -167,6 +173,12 @@ pub struct ResultadoAnadir {
     pub con_otro_nombre: Vec<CorregidoVista>,
     /// Se canceló a mitad.
     pub cancelado: bool,
+    /// No se añadió nada de fuera: era una carpeta de un momento pasado (HU-1.35).
+    pub del_pasado: bool,
+    /// De esa carpeta, los archivos que no se incluyeron porque no se conservan (hasta 500).
+    pub no_conservados: Vec<String>,
+    /// Cuántos eran en total.
+    pub total_no_conservados: u64,
     /// Lo primero que entró, para seleccionarlo (hexadecimal).
     pub id: Option<String>,
     /// La notificación.
@@ -251,11 +263,11 @@ fn ms(ns: i64) -> i64 {
     ns / 1_000_000
 }
 
-fn partir(ruta: &str) -> (&str, &str) {
+pub(super) fn partir(ruta: &str) -> (&str, &str) {
     ruta.rsplit_once('/').unwrap_or(("", ruta))
 }
 
-fn unir(a: &str, b: &str) -> String {
+pub(super) fn unir(a: &str, b: &str) -> String {
     if a.is_empty() {
         b.to_string()
     } else {
@@ -427,6 +439,7 @@ impl Nucleo {
             &r,
             &x,
             avisa,
+            &|c| protegido_por(&l, c),
         );
         *self.anadir.preparado.lock().map_err(texto)? = Some(Preparado {
             n,
@@ -506,6 +519,22 @@ impl Nucleo {
         respuestas: &[String],
         no_avisar: bool,
     ) -> Resultado<()> {
+        self.confirmar_anadir_con(n, respuestas, no_avisar, false)
+    }
+
+    /// Como [`Nucleo::confirmar_anadir`]. `protegidos`: se ha confirmado aparte que se sustituye
+    /// lo que esté protegido (HU-1.38).
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Nucleo::confirmar_anadir`], o si se sustituye algo protegido sin confirmarlo.
+    pub fn confirmar_anadir_con(
+        &self,
+        n: u64,
+        respuestas: &[String],
+        no_avisar: bool,
+        protegidos: bool,
+    ) -> Resultado<()> {
         let respuestas = respuestas
             .iter()
             .map(|r| Respuesta::de_nombre(r).ok_or_else(|| format!("Respuesta desconocida: {r}")))
@@ -518,7 +547,21 @@ impl Nucleo {
         let pasos = anadir::resolver(&p.recogido, &p.analisis, &respuestas)?;
         let bytes = anadir::bytes_de(&p.recogido, &pasos);
         let espacio = p.espacio.clone();
-        let (_, cola, raiz) = self.lector_y_cola(&espacio)?;
+        let (l, cola, raiz) = self.lector_y_cola(&espacio)?;
+        if !protegidos {
+            let hay = p
+                .analisis
+                .choques
+                .iter()
+                .zip(&respuestas)
+                .find(|(c, r)| **r == Respuesta::Sustituir && protegido_por(&l, c).is_some());
+            if let Some((c, _)) = hay {
+                return Err(format!(
+                    "«{}» está protegido: hay que confirmar que se sustituye.",
+                    partir(&c.actual.ruta).1
+                ));
+            }
+        }
         if let Some((libre, total)) = volumen::espacio_libre(&raiz) {
             if !cabe(libre, total, bytes) {
                 return Err("No cabe: no se ha añadido nada.".into());
@@ -528,85 +571,23 @@ impl Nucleo {
         if no_avisar {
             self.con_equipo(|e| e.no_avisar_al_anadir(&a.space_id()).map_err(texto))?;
         }
-        let est = a.anadir();
-        if est.en_curso.swap(true, Ordering::SeqCst) {
-            return Err("Ya se está añadiendo algo en esta carpeta compartida.".into());
-        }
-        est.cancelar.store(false, Ordering::SeqCst);
-        est.hechos.store(0, Ordering::SeqCst);
-        est.hechos_archivos.store(0, Ordering::SeqCst);
-        est.total.store(bytes, Ordering::SeqCst);
-        est.total_archivos.store(
-            pasos
-                .iter()
-                .filter(|p| matches!(p, Paso::Nuevo { .. } | Paso::Sustituir { .. }))
-                .count() as u64,
-            Ordering::SeqCst,
-        );
+        let archivos = pasos
+            .iter()
+            .filter(|p| matches!(p, Paso::Nuevo { .. } | Paso::Sustituir { .. }))
+            .count() as u64;
         let iguales = p.analisis.iguales.len() as u64;
         let recogido = p.recogido.clone();
+        lanzar_tanda(
+            &a,
+            &cola,
+            &raiz,
+            recogido,
+            (bytes, archivos),
+            move |t| t.hacer(&pasos),
+            move |r| aviso(r, iguales),
+        )?;
         *espera = None;
-        drop(espera);
-        let cerrando = self.espacios.cerrando.clone();
-        let a2 = a.clone();
-        let hilo = std::thread::Builder::new()
-            .name("atm-anadir".into())
-            .spawn(move || {
-                let t0 = Instant::now();
-                let mut t = Tanda {
-                    a: &a2,
-                    cola: &cola,
-                    raiz: &raiz,
-                    cerrando: &cerrando,
-                    r: &recogido,
-                    reglas: Lector::abrir(cola.carpeta_interna())
-                        .and_then(|l| l.reglas())
-                        .unwrap_or_default(),
-                    por_anotar: Vec::new(),
-                    desde: Instant::now(),
-                    res: ResultadoAnadir::default(),
-                };
-                let fin = t.hacer(&pasos);
-                t.anotar();
-                let mut res = std::mem::take(&mut t.res);
-                if let Err(e) = fin {
-                    match e {
-                        Parar::Cancelado => res.cancelado = true,
-                        Parar::Error(m) => res.fallidos.push(OmitidoVista {
-                            ruta: "Lo que faltaba".into(),
-                            motivo: m,
-                        }),
-                    }
-                }
-                let est = a2.anadir();
-                res.ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
-                if res.bytes > 16 * 1024 * 1024 && res.ms > 0 {
-                    est.velocidad
-                        .store(res.bytes.saturating_mul(1000) / res.ms, Ordering::SeqCst);
-                }
-                res.aviso = aviso(&res, iguales);
-                if let Ok(mut u) = est.ultima.lock() {
-                    *u = Some(res);
-                }
-                est.tandas.fetch_add(1, Ordering::SeqCst);
-                est.en_curso.store(false, Ordering::SeqCst);
-                if !cerrando.load(Ordering::SeqCst) {
-                    // Su historial (la huella, y las versiones de textos y documentos).
-                    if let Some(h) = pedir_preparacion(&a2, &cola, &cerrando) {
-                        let _ = h.join();
-                    }
-                }
-            });
-        match hilo {
-            Ok(h) => {
-                self.espacios.apuntar_hilo(h);
-                Ok(())
-            }
-            Err(e) => {
-                est.en_curso.store(false, Ordering::SeqCst);
-                Err(texto(e))
-            }
-        }
+        Ok(())
     }
 
     /// «Cancelar» mientras se copia: lo ya añadido se queda; lo que estaba a medias, no.
@@ -623,6 +604,102 @@ impl Nucleo {
     }
 }
 
+/// Quién protege el archivo que está en un choque (él, o el nombre de la carpeta).
+fn protegido_por(l: &Lector, c: &Choque) -> Option<String> {
+    let id = c.actual.file_id?;
+    match proteccion::de(l.conexion(), &id).ok()? {
+        Proteccion::No => None,
+        Proteccion::Propia => Some(String::new()),
+        Proteccion::Heredada(_, n) => Some(n),
+    }
+}
+
+/// Lanza una tanda en su hilo (`atm-anadir`), con su avance: `que` hace el trabajo y `aviso`
+/// pone la notificación del final. `(bytes, archivos)`, lo que se va a copiar.
+///
+/// # Errors
+///
+/// Si ya hay otra en la carpeta compartida.
+pub(super) fn lanzar_tanda(
+    a: &Arc<Abierto>,
+    cola: &Arc<Cola>,
+    raiz: &Path,
+    recogido: Recogido,
+    (bytes, archivos): (u64, u64),
+    que: impl FnOnce(&mut Tanda<'_>) -> Result<(), Parar> + Send + 'static,
+    aviso: impl FnOnce(&ResultadoAnadir) -> String + Send + 'static,
+) -> Resultado<()> {
+    let est = a.anadir();
+    if est.en_curso.swap(true, Ordering::SeqCst) {
+        return Err("Ya se está añadiendo algo en esta carpeta compartida.".into());
+    }
+    est.cancelar.store(false, Ordering::SeqCst);
+    est.hechos.store(0, Ordering::SeqCst);
+    est.hechos_archivos.store(0, Ordering::SeqCst);
+    est.total.store(bytes, Ordering::SeqCst);
+    est.total_archivos.store(archivos, Ordering::SeqCst);
+    let cerrando = a.parar().clone();
+    let (a2, cola, raiz) = (a.clone(), cola.clone(), raiz.to_path_buf());
+    let hilo = std::thread::Builder::new()
+        .name("atm-anadir".into())
+        .spawn(move || {
+            let t0 = Instant::now();
+            let mut t = Tanda {
+                a: &a2,
+                cola: &cola,
+                raiz: &raiz,
+                cerrando: &cerrando,
+                r: &recogido,
+                reglas: Lector::abrir(cola.carpeta_interna())
+                    .and_then(|l| l.reglas())
+                    .unwrap_or_default(),
+                por_anotar: Vec::new(),
+                desde: Instant::now(),
+                res: ResultadoAnadir::default(),
+            };
+            let fin = que(&mut t);
+            t.anotar();
+            let mut res = std::mem::take(&mut t.res);
+            if let Err(e) = fin {
+                match e {
+                    Parar::Cancelado => res.cancelado = true,
+                    Parar::Error(m) => res.fallidos.push(OmitidoVista {
+                        ruta: "Lo que faltaba".into(),
+                        motivo: m,
+                    }),
+                }
+            }
+            let est = a2.anadir();
+            res.ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+            if res.bytes > 16 * 1024 * 1024 && res.ms > 0 {
+                est.velocidad
+                    .store(res.bytes.saturating_mul(1000) / res.ms, Ordering::SeqCst);
+            }
+            res.aviso = aviso(&res);
+            if let Ok(mut u) = est.ultima.lock() {
+                *u = Some(res);
+            }
+            est.tandas.fetch_add(1, Ordering::SeqCst);
+            est.en_curso.store(false, Ordering::SeqCst);
+            if !cerrando.load(Ordering::SeqCst) {
+                // Su historial (la huella, y las versiones de textos y documentos).
+                if let Some(h) = pedir_preparacion(&a2, &cola, &cerrando) {
+                    let _ = h.join();
+                }
+            }
+        });
+    match hilo {
+        Ok(h) => {
+            a.apuntar_hilo(h);
+            Ok(())
+        }
+        Err(e) => {
+            est.en_curso.store(false, Ordering::SeqCst);
+            Err(texto(e))
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn vista(
     n: u64,
@@ -634,6 +711,7 @@ fn vista(
     r: &Recogido,
     x: &Analisis,
     avisa: bool,
+    protegido: &dyn Fn(&Choque) -> Option<String>,
 ) -> PlanVista {
     let archivos = r.elementos.iter().filter(|e| !e.carpeta).count() as u64;
     let iguales = x.iguales.len() as u64;
@@ -699,6 +777,7 @@ fn vista(
                 ),
                 de_esta_tanda: c.actual.file_id.is_none()
                     && matches!(c.tipo, TipoChoque::Contenido { .. }),
+                protegido: protegido(c),
             }
         })
         .collect();
@@ -746,7 +825,7 @@ fn vista(
     }
 }
 
-fn cuantos(n: u64, uno: &str, varios: &str) -> String {
+pub(super) fn cuantos(n: u64, uno: &str, varios: &str) -> String {
     if n == 1 {
         format!("1 {uno}")
     } else {
@@ -807,7 +886,7 @@ fn aviso(r: &ResultadoAnadir, iguales: u64) -> String {
 }
 
 /// Por qué se deja una tanda a medias.
-enum Parar {
+pub(super) enum Parar {
     Cancelado,
     /// No tiene sentido seguir (no queda sitio).
     Error(String),
@@ -817,7 +896,7 @@ enum Parar {
 type Hecho<T> = Result<Result<T, String>, Parar>;
 
 /// Una tanda en marcha (lo que hace el hilo).
-struct Tanda<'a> {
+pub(super) struct Tanda<'a> {
     a: &'a Arc<Abierto>,
     cola: &'a Arc<Cola>,
     raiz: &'a Path,
@@ -827,7 +906,7 @@ struct Tanda<'a> {
     /// Rutas ya colocadas que faltan por anotar en la lista.
     por_anotar: Vec<String>,
     desde: Instant,
-    res: ResultadoAnadir,
+    pub(super) res: ResultadoAnadir,
 }
 
 /// Renombra sin sustituir. En Windows, el antivirus o el indexador abren un momento lo que
@@ -1026,18 +1105,23 @@ impl Tanda<'_> {
         }
     }
 
-    /// Una carpeta nueva con todo lo de dentro: se monta en una temporal oculta y se coloca de
-    /// una vez.
-    fn carpeta_nueva(&mut self, destino: &str, pasos: &[Paso]) -> Result<(), Parar> {
-        let temporal = unir(
-            partir(destino).0,
+    /// El nombre de una carpeta temporal oculta dentro de `carpeta`.
+    fn temporal(&self, carpeta: &str) -> String {
+        unir(
+            carpeta,
             &format!(
                 "{}{}-9{:08}",
                 atmosphere_core::papelera::PREFIJO_TEMPORAL,
                 std::process::id(),
                 CARPETAS.fetch_add(1, Ordering::SeqCst)
             ),
-        );
+        )
+    }
+
+    /// Una carpeta nueva con todo lo de dentro: se monta en una temporal oculta y se coloca de
+    /// una vez.
+    fn carpeta_nueva(&mut self, destino: &str, pasos: &[Paso]) -> Result<(), Parar> {
+        let temporal = self.temporal(partir(destino).0);
         if let Err(x) = disco::crear_carpeta(self.raiz, &temporal) {
             self.fallo(destino, en_palabras(&x));
             return Ok(());
@@ -1109,6 +1193,84 @@ impl Tanda<'_> {
             }
         }
         Ok((archivos, carpetas))
+    }
+
+    /// Una carpeta de un momento pasado (HU-1.35), con lo que se conserva de ella: como
+    /// [`Tanda::carpeta_nueva`], se monta en una temporal y se coloca de una vez.
+    pub(super) fn carpeta_del_pasado(
+        &mut self,
+        destino: &str,
+        piezas: &[Pieza],
+    ) -> Result<(), Parar> {
+        let temporal = self.temporal(partir(destino).0);
+        if let Err(x) = disco::crear_carpeta(self.raiz, &temporal) {
+            self.fallo(destino, en_palabras(&x));
+            return Ok(());
+        }
+        let abs = nombres::ruta_en_disco(self.raiz, &temporal);
+        let quitar = || {
+            let _ = std::fs::remove_dir_all(&abs);
+        };
+        let mut lectura = match Almacen::para_leer(self.cola.carpeta_interna()) {
+            Ok(l) => l,
+            Err(e) => {
+                quitar();
+                return Err(Parar::Error(e.to_string()));
+            }
+        };
+        let (mut archivos, mut carpetas) = (0, 1);
+        for p in piezas {
+            if self.parar() {
+                quitar();
+                return Err(Parar::Cancelado);
+            }
+            let rel = unir(&temporal, &p.rel);
+            let Some(de) = &p.contenido else {
+                match disco::crear_carpeta(self.raiz, &rel) {
+                    Ok(()) => carpetas += 1,
+                    Err(x) => self.fallo(&p.rel, en_palabras(&x)),
+                }
+                continue;
+            };
+            let est = self.a.anadir();
+            if let Ok(mut n) = est.nombre.lock() {
+                *n = partir(&p.rel).1.to_string();
+            }
+            let en = nombres::ruta_en_disco(self.raiz, &rel);
+            let r = de.escribir(&mut lectura, self.raiz, &en, &mut |n| {
+                est.hechos.fetch_add(n, Ordering::SeqCst);
+                !self.parar()
+            });
+            est.hechos_archivos.fetch_add(1, Ordering::SeqCst);
+            match r {
+                Ok(n) => {
+                    archivos += 1;
+                    self.res.bytes += n;
+                }
+                Err(_) if self.parar() => {
+                    quitar();
+                    return Err(Parar::Cancelado);
+                }
+                Err(m) => {
+                    let _ = std::fs::remove_file(&en);
+                    self.fallo(&p.rel, m);
+                }
+            }
+        }
+        atmosphere_core::fallos::punto("pasado-montada");
+        match self.colocar(&temporal, destino) {
+            Ok(ruta) => {
+                self.res.anadidos += archivos;
+                self.res.carpetas += carpetas;
+                self.por_anotar.push(ruta);
+                self.anotar();
+            }
+            Err(m) => {
+                quitar();
+                self.fallo(destino, m);
+            }
+        }
+        Ok(())
     }
 
     /// Anota en la lista lo ya colocado (una revisión por grupo).

@@ -702,6 +702,22 @@ impl Equipo {
         Ok(out)
     }
 
+    /// Marca una carpeta compartida como `archivado` (se dejó de compartir, HU-1.11) o `activo`,
+    /// con el nombre y la ruta que tiene ahora. `false` si no está registrada.
+    pub fn poner_estado_espacio(
+        &self,
+        space_id: &[u8; 16],
+        estado: &str,
+        nombre: &str,
+        raiz: &Path,
+    ) -> Result<bool, ErrorEquipo> {
+        Ok(self.conn.execute(
+            "UPDATE hosted_spaces SET state = ?2, name = ?3, root_path_last = ?4
+              WHERE space_id = ?1",
+            params![&space_id[..], estado, nombre, raiz.display().to_string()],
+        )? > 0)
+    }
+
     /// Quita el registro de una carpeta compartida. No toca el disco.
     pub fn quitar_espacio(&self, space_id: &[u8; 16]) -> Result<bool, ErrorEquipo> {
         Ok(self.conn.execute(

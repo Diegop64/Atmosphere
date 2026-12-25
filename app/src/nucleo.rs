@@ -23,11 +23,14 @@ mod anadir;
 mod analisis;
 mod arranque;
 mod coherencia;
+mod compartir;
 mod espacios;
 mod grandes;
 mod historial;
 mod organizar;
 mod papelera;
+mod pasado;
+mod proteger;
 mod puntos;
 mod restaurar;
 mod ritmo;
@@ -41,6 +44,7 @@ pub use analisis::{
     AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
 };
 pub use coherencia::{DanadaVista, DiferenciaVista, InfoCoherencia, ResultadoCoherencia};
+pub use compartir::ReanudarVista;
 pub use espacios::{
     AvisoNombre, Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo,
     Vista, MAX_PAGINA, POR_LOTE,
@@ -52,6 +56,11 @@ pub use historial::{
 };
 pub use organizar::{NombreVista, OrganizadoVista};
 pub use papelera::{FilaPapelera, PapeleraVista, ParaEnviar, RestauradoVista};
+pub use pasado::{
+    CambioEntre, CarpetaPasadoVista, ComoEstabaVista, CopiaVista, Cuando, DiferenciasVista,
+    FilaPasado, LineaDelTiempoVista, MomentoVista, PasadoVista,
+};
+pub use proteger::ProtegidoVista;
 pub use puntos::{Comprobacion, ComprobacionVista, InfoRegistro};
 pub use restaurar::{PendienteVista, RestauracionVista};
 pub use vigilancia::{AvisoSinRecuperar, InfoArranque, InfoVigilancia};
@@ -452,6 +461,8 @@ impl Nucleo {
         for r in self
             .con_equipo(|e| e.espacios().map_err(texto))
             .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.estado != "archivado")
         {
             if let Ok(v) = atmosphere_platform::carpetas::volumen_de(&r.raiz) {
                 let ya = raices.iter().position(|x| {

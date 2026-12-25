@@ -1,8 +1,9 @@
 // Atmosphere · ventana principal (HU-1.01), asistente del primer arranque (HU-1.02),
 // Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05),
 // el análisis al compartir (HU-1.07, HU-1.08), las reglas de la carpeta (HU-1.09) y el
-// historial y las diferencias (HU-1.14, HU-1.15, HU-1.16).
-// INTERFAZ 2, V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13 y V-15.
+// historial y las diferencias (HU-1.14, HU-1.15, HU-1.16), y ver la carpeta como estaba
+// (HU-1.33 a HU-1.35).
+// INTERFAZ 2, V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13, V-14 y V-15.
 //
 // ARQ 9.8: todo el texto se pone con textContent (nunca innerHTML) y la ventana solo llama a
 // comandos del núcleo, sin rutas ni acceso al disco.
@@ -166,7 +167,7 @@ function definicionMenus() {
       ["Mover a…", "Ctrl+Mayús+M", seleccionOrganizable() ? moverADialogo : undefined],
       ["Enviar a la papelera", "Supr", seleccionOrganizable() ? enviarAPapelera : undefined],
       SEP,
-      ["Proteger / Quitar protección", ""],
+      [seleccionOrganizable()?.protegido ? "Quitar protección" : "Proteger", "", seleccionOrganizable() ? alternarProteccion : undefined],
       SEP,
       ["Seleccionar todo", "Ctrl+A"],
       ["Buscar", "Ctrl+F"],
@@ -179,7 +180,7 @@ function definicionMenus() {
       ["Ordenar por ▸", ""],
       [`${marca(exp.ignorados)}Mostrar elementos ignorados`, "", alternarIgnorados],
       SEP,
-      ["Ver como estaba…", "Ctrl+Mayús+H"],
+      ["Ver como estaba…", "Ctrl+Mayús+H", ventana.vista === "explorador" && exp.espacio ? () => abrirPasado() : undefined],
       SEP,
       ["Actualizar", "F5", () => recargarLista()],
       ["Tamaño del texto ▸", ""],
@@ -190,15 +191,15 @@ function definicionMenus() {
         : mostrarFallo("Abre primero una carpeta compartida."))],
       ["Compartir con…", "", PROX],
       SEP,
-      ["Ver como estaba…", ""],
-      ["Comparar dos momentos…", ""],
+      ["Ver como estaba…", "", exp.espacio ? () => abrirPasado(exp.espacio, exp.carpeta) : undefined],
+      ["Comparar dos momentos…", "", exp.espacio ? () => abrirMomentos(exp.espacio) : undefined],
       SEP,
       ["Papelera de esta carpeta", "", exp.espacio ? () => abrirPapelera(exp.espacio) : undefined],
       ["Actividad de esta carpeta", "", exp.espacio ? () => abrirActividad(exp.espacio, carpetaAbierta()) : undefined],
       ["Aprobaciones de esta carpeta", ""],
       SEP,
       ["Analizar de nuevo", ""],
-      ["Quitar carpeta compartida…", ""],
+      ["Quitar carpeta compartida…", "", exp.espacio ? () => quitarCarpetaCompartida() : undefined],
     ]],
     ["Equipos", [
       ["Equipos emparejados", "", PROX],
@@ -326,7 +327,9 @@ function atajos(ev) {
   }
   if (ev.altKey && !ev.ctrlKey && ["ArrowLeft", "ArrowRight", "ArrowUp"].includes(ev.key)) {
     ev.preventDefault();
-    ({ ArrowLeft: atras, ArrowRight: adelante, ArrowUp: subir })[ev.key]();
+    if (["pasado", "momentos"].includes(ventana.vista)) {
+      if (ev.key === "ArrowUp" && ventana.vista === "pasado") subirEnPasado();
+    } else ({ ArrowLeft: atras, ArrowRight: adelante, ArrowUp: subir })[ev.key]();
     return;
   }
   if (ev.key === "F5") {
@@ -335,9 +338,12 @@ function atajos(ev) {
     else if (ventana.vista === "comparar") abrirComparacion(his.izq, his.der);
     else if (ventana.vista === "actividad") cargarActividad(false);
     else if (ventana.vista === "papelera") cargarPapelera();
+    else if (ventana.vista === "pasado") cargarPasado(0);
+    else if (ventana.vista === "momentos") cargarMomentos(0);
     else recargarLista();
     return;
   }
+  if (ventana.vista === "pasado" && teclaPasado(ev)) return;
   // Escribiendo en un campo, los atajos de edición son los del campo.
   const enCampo = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
   if (ev.key === "F2" && ventana.vista === "explorador" && !enCampo) {
@@ -389,6 +395,10 @@ function atajos(ev) {
       volverAlHistorial();
     } else if (ventana.vista === "historial") {
       volverAlExplorador();
+    } else if (ventana.vista === "pasado") {
+      volverAlPresente();
+    } else if (ventana.vista === "momentos") {
+      cerrarMomentos();
     }
     return;
   }
@@ -404,7 +414,7 @@ function atajos(ev) {
     j: () => abrirTareas(),
     h: () => { if (archivoSeleccionado()) abrirHistorial(exp.espacio, exp.seleccion); },
   };
-  const conMayus = { o: abrirCrear, l: () => abrirActividad() };
+  const conMayus = { o: abrirCrear, l: () => abrirActividad(), h: () => { if (ventana.vista === "explorador") abrirPasado(); } };
   const accion = ev.shiftKey ? conMayus[tecla] : acciones[tecla];
   if (accion) {
     ev.preventDefault();
@@ -459,7 +469,7 @@ function prepararSeparadores() {
 function marcarLateral() {
   // D-82: el panel de detalles, solo donde hay algo que seleccionar.
   document.getElementById("cuerpo").classList.toggle("vista-sin-panel",
-    !["explorador", "historial", "comparar", "actividad", "papelera"].includes(ventana.vista));
+    !["explorador", "historial", "comparar", "actividad", "papelera", "pasado", "momentos"].includes(ventana.vista));
   document.getElementById("ir-ajustes").classList.toggle("activo", ventana.vista === "ajustes");
   document.getElementById("ir-actividad").classList.toggle("activo", ventana.vista === "actividad");
   document.getElementById("ir-papelera").classList.toggle("activo", ventana.vista === "papelera");
@@ -684,6 +694,10 @@ function adelante() {
 }
 
 function subir() {
+  if (ventana.vista === "pasado") {
+    subirEnPasado();
+    return;
+  }
   if (!exp.vista || exp.vista.camino.length < 2) return;
   const padre = exp.vista.camino[exp.vista.camino.length - 2];
   ir(exp.espacio, padre.id);
@@ -899,6 +913,7 @@ function pintarLista() {
   document.getElementById("central").replaceChildren(
     el("div", { clase: "explorador" },
       e ? cabeceraVista(titulo, subtituloExplorador(e, v.camino),
+        boton("Ver como estaba", () => abrirPasado(), "secundario", { title: "Ver la carpeta en un momento anterior (Ctrl+Mayús+H)" }),
         boton("Actividad", () => abrirActividad(e.id, carpetaAbierta()), "secundario"),
         boton("Ajustes de la carpeta", () => abrirAjustesCarpeta(e.id, "general"), "secundario")) : null,
       // V-01-E12: la barra de acciones sobre la lista.
@@ -980,7 +995,8 @@ function filaDeLista(f, nivel) {
       dblclick: () => abrirFila(f),
     },
   },
-    el("span", { clase: "celda col-nombre" }, flecha, el("span", { clase: "nombre-fila", texto: f.nombre })),
+    el("span", { clase: "celda col-nombre" }, flecha, el("span", { clase: "nombre-fila", texto: f.nombre }),
+      f.protegido ? el("span", { clase: "etiqueta protegido", texto: "Protegido" }) : null),
     el("span", { clase: `celda col-estado${f.nombre_no_valido ? " estado-aviso" : ""}`, texto: f.nombre_no_valido ? `(!) ${estado}` : estado, title: estado }),
     el("span", { clase: "celda col-fecha", texto: fecha(f.fecha_ms) }),
     el("span", { clase: "celda col-tamano", texto: f.carpeta ? "—" : tamano(f.tamano) }),
@@ -1297,7 +1313,10 @@ function empezarRenombrar(id = exp.seleccion) {
 async function moverA(ids, destino) {
   if (!ids.length || !puedeOrganizar()) return;
   try {
-    const r = await invocar("mover", { espacio: exp.espacio, ids, destino });
+    const espacio = exp.espacio;
+    const hay = await invocar("para_mover", { espacio, ids, destino });
+    if (hay.length && !await confirmarProtegido(hay, "moverlo", "Mover")) return;
+    const r = await invocar("mover", { espacio, ids, destino, protegidos: hay.length > 0 });
     await trasOrganizar(r);
   } catch (e) {
     mostrarFallo(String(e));
@@ -1578,7 +1597,9 @@ async function preguntarAnadir(plan) {
     if (!si) return dejar();
     noAvisar = no.checked;
   }
-  await invocar("anadir_confirmar", { plan: plan.n, respuestas, noAvisar });
+  const hay = plan.choques.filter((c, i) => respuestas[i] === "sustituir" && c.protegido !== null && c.protegido !== undefined).map((c) => `${c.actual.carpeta} › ${c.actual.nombre}`);
+  if (hay.length && !await confirmarProtegido(hay, "sustituirlo", "Sustituir")) return dejar();
+  await invocar("anadir_confirmar", { plan: plan.n, respuestas, noAvisar, protegidos: hay.length > 0 });
   actualizarEspacios();
 }
 
@@ -1719,6 +1740,16 @@ async function revisarAnadidos() {
       await recargarLista(true);
       if (u.id && filaPorId(u.id)) seleccionar(u.id);
     }
+    if (ventana.vista === "pasado" && e.id === pas.espacio) cargarPasado(0);
+    if (u.del_pasado) {
+      // HU-1.35: lo que no se incluyó, al terminar.
+      if (u.total_no_conservados + u.fallidos.length && !u.cancelado && document.getElementById("dialogo").hidden) {
+        dialogo("Carpeta restaurada sin algunos archivos",
+          ...(u.total_no_conservados ? [el("p", { texto: `${cuantos(u.total_no_conservados, "archivo no se ha incluido", "archivos no se han incluido")} porque su contenido no se guardó:` }), listaCorta(u.no_conservados, u.total_no_conservados)] : []),
+          ...(u.fallidos.length ? [el("p", { texto: "No se han podido escribir:" }), listaCorta(u.fallidos.map((f) => `${f.ruta}: ${f.motivo}`), u.fallidos.length)] : []));
+      }
+      continue;
+    }
     if (u.fallidos.length > 1 && document.getElementById("dialogo").hidden) {
       dialogo("No todo se ha podido añadir",
         el("p", { texto: `${cuantos(u.fallidos.length, "elemento no se ha añadido", "elementos no se han añadido")}. Los originales siguen donde estaban.` }),
@@ -1759,6 +1790,14 @@ async function pintarPanel() {
     pintarPanelPapelera();
     return;
   }
+  if (ventana.vista === "pasado") {
+    pintarPanelPasado();
+    return;
+  }
+  if (ventana.vista === "momentos") {
+    pintarPanelMomentos();
+    return;
+  }
   const p = document.getElementById("panel-contenido");
   const e = infoEspacio(exp.espacio);
   if (!e || ventana.vista !== "explorador") {
@@ -1793,6 +1832,13 @@ async function pintarPanel() {
         }
       }, "secundario")));
   }
+  // V-02-E07: el interruptor «Protegido», bloqueado si lo protege una carpeta de encima.
+  const interruptor = () => {
+    const c = el("input", { type: "checkbox", disabled: !!d.protegido_por && !d.protegido, on: { change: () => ponerProteccion(e.id, d.id, c.checked) } });
+    c.checked = d.protegido || !!d.protegido_por;
+    return [el("label", { clase: "casilla" }, c, d.protegido_por && !d.protegido ? ` Protegido por la carpeta «${d.protegido_por}»` : " Protegido"),
+      el("p", { clase: "tenue", texto: "Atmosphere pedirá una confirmación aparte antes de borrarlo, sustituirlo o moverlo." })];
+  };
   if (!d.carpeta) {
     partes.push(el("p", { clase: "tenue", texto: `${d.tipo}${d.version_actual ? ` · Versión ${d.version_actual}` : ""} · ${d.estado}` }));
     partes.push(el("div", { clase: "acciones-panel" },
@@ -1806,6 +1852,7 @@ async function pintarPanel() {
         : d.guardado === "archivo entero" && d.historial === 0 ? `No ocupa nada más (enlace al archivo) en ${d.versiones} ${d.versiones === 1 ? "versión" : "versiones"}`
         : `${tamano(d.historial)} en ${d.versiones} ${d.versiones === 1 ? "versión" : "versiones"}`));
     if (d.proteccion) partes.push(el("h3", { texto: "Cómo se protege" }), el("p", { clase: "tenue", texto: d.proteccion }));
+    partes.push(...interruptor());
     const tecnica = el("details", {},
       el("summary", { texto: "Información técnica" }),
       linea("Guardada como", d.guardado || "—"),
@@ -1817,7 +1864,8 @@ async function pintarPanel() {
       el("p", { clase: "tenue", texto: "Carpeta" }),
       linea("Dentro", `${(d.archivos || 0).toLocaleString("es-ES")} archivos y ${(d.carpetas || 0).toLocaleString("es-ES")} carpetas`),
       linea("Tamaño", tamano(d.tamano)),
-      linea("Modificada", fecha(d.fecha_ms)));
+      linea("Modificada", fecha(d.fecha_ms)),
+      ...interruptor());
   } else {
     const o = e.ocupacion;
     const pct = o.archivos ? ` (${(100 * o.gestion / o.archivos).toLocaleString("es-ES", { maximumFractionDigits: 1 })} %)` : "";
@@ -1903,6 +1951,7 @@ const his = {
   der: null,
   modo: "cambios",      // "cambios" o "todo" (V-03-E10)
   cambio: 0,            // cambio actual (V-03-E09)
+  volver: null,         // a dónde vuelve la comparación, si no es al historial
   desplegados: new Set(), // bloques iguales desplegados en «Solo cambios»
 };
 
@@ -1935,6 +1984,7 @@ async function abrirHistorial(espacio, id) {
   his.espacio = espacio;
   his.id = id;
   his.marcadas = [];
+  his.volver = null;
   his.cmp = null;
   his.sel = null;
   marcarLateral();
@@ -2271,7 +2321,7 @@ async function abrirComparacion(izq, der) {
     if (n === pidiendoComparacion && ventana.vista === "comparar") {
       document.getElementById("central").replaceChildren(
         el("div", { clase: "historial" },
-          cabeceraHistorial(`${his.datos.nombre}: v${izq} ⇄ v${der}`, boton("Volver al historial", volverAlHistorial, "secundario")),
+          cabeceraHistorial(`${his.datos.nombre}: v${izq} ⇄ v${der}`, boton(his.volver ? "Volver a los momentos" : "Volver al historial", volverAlHistorial, "secundario")),
           el("p", { clase: "mensaje-error", texto: String(e) })));
     }
     return;
@@ -2283,6 +2333,15 @@ async function abrirComparacion(izq, der) {
 let pidiendoComparacion = 0;
 
 function volverAlHistorial() {
+  if (his.volver) {
+    // Se abrió desde «Comparar dos momentos».
+    const f = his.volver;
+    his.volver = null;
+    his.cmp = null;
+    his.datos = null;
+    f();
+    return;
+  }
   ventana.vista = "historial";
   marcarLateral();
   his.cmp = null;
@@ -2307,7 +2366,7 @@ function pintarComparacion() {
   const c = his.cmp;
   const partes = [
     cabeceraHistorial(`${c.nombre}: v${c.izquierda.numero} ⇄ v${c.derecha.numero}`, null,
-      boton("Volver al historial", volverAlHistorial, "secundario")),
+      boton(his.volver ? "Volver a los momentos" : "Volver al historial", volverAlHistorial, "secundario")),
     el("div", { clase: "his-selectores" },
       selectorVersion("Izquierda", c.izquierda.numero, (n) => abrirComparacion(n, his.der)),
       selectorVersion("Derecha", c.derecha.numero, (n) => abrirComparacion(his.izq, n))),
@@ -2446,6 +2505,745 @@ function irACambio(i) {
   }
   const texto = document.querySelector(".cambio-de");
   if (texto) texto.textContent = `Cambio ${his.cambio + 1} de ${c.cambios.length}`;
+}
+
+// ── Ver como estaba (V-14; sets N y O: HU-1.33, HU-1.34, HU-1.35) ───────────
+// La carpeta compartida en un momento pasado, de solo lectura, y la comparación de dos
+// momentos. Un momento es el nº de un cambio o una hora: el último cambio hasta ella.
+
+const pas = {
+  espacio: null,
+  carpeta: "",        // id de la carpeta que se ve ("" = raíz)
+  cuando: {},         // { seq } o { ms }; {} = hoy
+  vista: null,        // PasadoVista
+  filas: [],
+  sel: null,
+  linea: null,        // LineaDelTiempoVista
+  volver: "",         // la carpeta del explorador desde la que se abrió
+  pidiendo: 0,
+  error: null,
+  espera: null,
+};
+
+const mom = {
+  espacio: null,
+  a: {},
+  b: {},
+  datos: null,        // DiferenciasVista
+  filas: [],
+  tipo: "",
+  sel: null,
+  pidiendo: 0,
+  error: null,
+};
+
+/** Un día y una hora del campo, a ms: el final de ese minuto (lo hecho en él cuenta). */
+function horaAMs(texto) {
+  const t = new Date(texto).getTime();
+  return Number.isNaN(t) ? null : t + 59999;
+}
+
+function dosCifras(n) {
+  return String(n).padStart(2, "0");
+}
+
+/** ms → «2026-12-24T18:30», lo que espera el campo de fecha y hora. */
+function msAHora(ms) {
+  const d = new Date(ms);
+  return `${msADia(ms, false)}T${dosCifras(d.getHours())}:${dosCifras(d.getMinutes())}`;
+}
+
+/** «el 24/12/2026 a las 18:30». */
+function diaYHora(ms) {
+  const d = new Date(ms);
+  return `el ${d.toLocaleDateString("es-ES")} a las ${d.toLocaleTimeString("es-ES", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** «Ver como estaba…» (Ctrl+Mayús+H): la carpeta abierta, o la que se diga. */
+async function abrirPasado(espacio = exp.espacio, carpeta = exp.carpeta, cuando = {}) {
+  if (!espacio) return;
+  const e = infoEspacio(espacio);
+  if (e && ["leyendo", "no_disponible"].includes(e.estado)) {
+    mostrarFallo(e.estado === "leyendo" ? "Espera a que termine de leer la carpeta." : "La carpeta compartida no está disponible.");
+    return;
+  }
+  pas.volver = espacio === exp.espacio ? exp.carpeta : "";
+  pas.espacio = espacio;
+  pas.carpeta = carpeta || "";
+  pas.cuando = cuando;
+  pas.sel = null;
+  pas.vista = null;
+  pas.filas = [];
+  pas.linea = null;
+  ventana.vista = "pasado";
+  marcarLateral();
+  pintarMenus();
+  try {
+    pas.linea = await invocar("linea_del_tiempo", { espacio });
+  } catch (err) {
+    pas.error = String(err);
+  }
+  await cargarPasado(0);
+  document.querySelector(".pas-lista")?.focus();
+}
+
+async function cargarPasado(desde) {
+  const n = ++pas.pidiendo;
+  try {
+    const v = await invocar("ver_como_estaba", { espacio: pas.espacio, carpeta: pas.carpeta, cuando: pas.cuando, desde, cuantos: POR_PAGINA });
+    if (n !== pas.pidiendo || ventana.vista !== "pasado") return;
+    pas.vista = v;
+    pas.error = null;
+    pas.filas = desde === 0 ? v.filas : pas.filas.concat(v.filas);
+    if (!pas.filas.some((f) => f.id === pas.sel)) pas.sel = null;
+  } catch (e) {
+    if (n !== pas.pidiendo || ventana.vista !== "pasado") return;
+    pas.error = String(e);
+  }
+  pintarPasado(desde === 0);
+  pintarPanel();
+}
+
+/** Va a otro momento, en la misma carpeta. */
+function irAlMomento(cuando) {
+  pas.cuando = cuando;
+  return cargarPasado(0);
+}
+
+function entrarEnPasado(id) {
+  pas.carpeta = id;
+  pas.sel = null;
+  // Fijo en el mismo cambio: navegar no mueve el momento.
+  if (pas.vista?.momento) pas.cuando = { seq: pas.vista.momento.seq };
+  return cargarPasado(0);
+}
+
+function subirEnPasado() {
+  const c = pas.vista?.camino || [];
+  if (c.length > 1) entrarEnPasado(c[c.length - 2].id);
+}
+
+/** «Volver al presente» (Esc): el explorador, en la carpeta que se estaba viendo si existe. */
+async function volverAlPresente() {
+  const { espacio, carpeta, volver, sel } = pas;
+  pas.vista = null;
+  let donde = volver;
+  if (carpeta && carpeta !== volver) {
+    try {
+      if ((await invocar("ubicar", { espacio, id: carpeta })).ruta !== null) donde = carpeta;
+    } catch { /* se vuelve a donde se estaba */ }
+  } else if (!carpeta) donde = "";
+  await ir(espacio, donde, espacio !== exp.espacio || donde !== exp.carpeta);
+  if (sel && filaPorId(sel)) seleccionar(sel);
+}
+
+/** V-14-E02: los campos de un momento. `cambiar({seq}|{ms})`. */
+function selectorMomento(etiqueta, m, ultimo, cambiar) {
+  const hora = el("input", { type: "datetime-local", attrs: { "aria-label": `${etiqueta}: fecha y hora` } });
+  if (m) hora.value = msAHora(m.ms);
+  hora.addEventListener("change", () => {
+    const ms = horaAMs(hora.value);
+    if (ms !== null) cambiar({ ms });
+  });
+  const num = el("input", { type: "number", clase: "numero", attrs: { min: "1", max: String(ultimo), step: "1", "aria-label": `${etiqueta}: nº de cambio` } });
+  if (m) num.value = String(m.seq);
+  num.addEventListener("change", () => {
+    const n = Number(num.value);
+    if (Number.isInteger(n) && n >= 1) cambiar({ seq: Math.min(n, ultimo) });
+  });
+  return el("div", { clase: "pas-momento", attrs: { role: "group", "aria-label": etiqueta } },
+    el("span", { clase: "tenue", texto: `${etiqueta}:` }), hora,
+    el("label", {}, el("span", { clase: "tenue", texto: "Cambio nº " }), num, el("span", { clase: "tenue", texto: ` de ${ultimo.toLocaleString("es-ES")}` })));
+}
+
+/** La línea de tiempo: marcas más altas donde hubo más cambios, y un mando para moverse. */
+function lineaDelTiempo(m) {
+  const l = pas.linea;
+  if (!l) return null;
+  const max = Math.max(1, ...l.tramos);
+  const largo = Math.max(1, l.ahora_ms - l.creada_ms);
+  const mando = el("input", { type: "range", attrs: { min: "0", max: "1000", step: "1", "aria-label": "Línea de tiempo" } });
+  mando.value = String(m ? Math.round((1000 * Math.max(0, m.ms - l.creada_ms)) / largo) : 0);
+  mando.setAttribute("aria-valuetext", m ? diaYHora(m.ms) : "Antes del primer cambio");
+  mando.addEventListener("input", () => {
+    clearTimeout(pas.espera);
+    const ms = Math.round(l.creada_ms + (largo * Number(mando.value)) / 1000);
+    pas.espera = setTimeout(() => irAlMomento({ ms }), 120);
+  });
+  return el("div", { clase: "pas-linea" },
+    el("span", { clase: "tenue", texto: new Date(l.creada_ms).toLocaleDateString("es-ES") }),
+    el("div", { clase: "pas-tramos" },
+      el("div", { clase: "pas-marcas", attrs: { "aria-hidden": "true" } },
+        ...l.tramos.map((n) => el("span", { clase: `marca-${n ? Math.max(1, Math.ceil((4 * Math.log1p(n)) / Math.log1p(max))) : 0}` }))),
+      mando),
+    el("span", { clase: "tenue", texto: "hoy" }));
+}
+
+function pintarPasado(entera) {
+  if (ventana.vista !== "pasado") return;
+  const e = infoEspacio(pas.espacio);
+  const v = pas.vista;
+  const m = v?.momento || null;
+  const camino = v?.camino || [];
+  const nombre = camino.at(-1)?.nombre || e?.nombre || "";
+  pintarRutaPasado(camino);
+  document.getElementById("nav-atras").disabled = true;
+  document.getElementById("nav-adelante").disabled = true;
+  document.getElementById("nav-subir").disabled = camino.length < 2;
+  document.getElementById("estado-elementos").textContent = m ? cuantos(v.total, "elemento entonces", "elementos entonces") : "";
+  const partes = [
+    cabeceraVista(nombre, `Ver como estaba${camino.length > 1 ? ` · ${camino.map((t) => t.nombre).join(" › ")}` : ""}`,
+      boton("Comparar con hoy", () => abrirMomentos(pas.espacio, m ? { seq: m.seq } : {}, {}), "secundario", { disabled: !m }),
+      boton("Volver al presente", volverAlPresente, "primario", { title: "Esc" })),
+    // V-14-E01: siempre a la vista, con borde y texto (no solo color).
+    el("div", { clase: "pas-franja", attrs: { role: "status", "aria-live": "polite" } },
+      el("strong", { texto: "(i) " }),
+      m ? `Estás viendo «${nombre}» como estaba ${diaYHora(m.ms)} (cambio nº ${m.seq.toLocaleString("es-ES")}${m.seq === v.ultimo ? ", el último" : ""}). Solo lectura.`
+        : v ? `La carpeta compartida se creó ${diaYHora(v.creada_ms)}. No hay nada antes.` : "Buscando cómo estaba…"),
+  ];
+  if (v?.no_existia) partes.push(el("p", { clase: "his-nota", texto: `«${v.no_existia}» no existía todavía: se ve la carpeta donde está.` }));
+  if (v) {
+    partes.push(el("div", { clase: "pas-selector" },
+      selectorMomento("Momento", m || { seq: 1, ms: v.creada_ms }, v.ultimo, irAlMomento),
+      boton("◂", () => pasoDeCambio(-1), "secundario", { title: "Cambio anterior (←)", disabled: !m || m.seq <= 1, attrs: { "aria-label": "Cambio anterior" } }),
+      boton("▸", () => pasoDeCambio(1), "secundario", { title: "Cambio siguiente (→)", disabled: !!m && m.seq >= v.ultimo, attrs: { "aria-label": "Cambio siguiente" } }),
+      lineaDelTiempo(m)));
+  }
+  if (pas.error) {
+    partes.push(el("p", { clase: "mensaje-error relleno", texto: pas.error }));
+  } else if (v && !m) {
+    partes.push(el("div", { clase: "relleno" }, boton("Ir al primer momento", () => irAlMomento({ seq: 1 }), "secundario")));
+  } else if (v) {
+    const cabecera = el("div", { clase: "pas-fila cabecera", attrs: { role: "row" } },
+      ...[["Nombre", ""], ["Entonces", ""], ["Comparado con hoy", ""], ["Tamaño", " derecha"]].map(([t, c]) =>
+        el("span", { clase: `celda${c}`, texto: t, attrs: { role: "columnheader" } })));
+    const lista = el("div", { clase: "lista pas-lista", attrs: { role: "grid", tabindex: "0", "aria-label": "La carpeta en ese momento" } });
+    if (!pas.filas.length) lista.append(el("p", { clase: "lista-vacia tenue", texto: "Esta carpeta estaba vacía en ese momento." }));
+    for (const f of pas.filas) lista.append(filaDelPasado(f));
+    if (pas.filas.length < v.total) {
+      lista.append(el("p", { clase: "mas" }, boton(`Mostrar más (${pas.filas.length.toLocaleString("es-ES")} de ${v.total.toLocaleString("es-ES")})`, () => cargarPasado(pas.filas.length), "boton-texto")));
+    }
+    partes.push(el("div", { clase: "tabla pas-tabla" }, cabecera, lista));
+  }
+  // El mando de la línea de tiempo conserva el foco mientras se mueve.
+  const foco = document.activeElement;
+  const era = foco?.type === "range" ? 'input[type="range"]' : foco?.classList.contains("pas-lista") || entera && foco === document.body ? ".pas-lista" : null;
+  const scroll = entera ? 0 : document.querySelector(".pas-lista")?.scrollTop || 0;
+  document.getElementById("central").replaceChildren(el("div", { clase: "pasado" }, ...partes.filter((x) => x)));
+  if (era) document.querySelector(`.pasado ${era}`)?.focus({ preventScroll: true });
+  const l = document.querySelector(".pas-lista");
+  if (l) l.scrollTop = scroll;
+}
+
+function pintarRutaPasado(camino) {
+  const partes = [];
+  camino.forEach((t, i) => {
+    if (i > 0) partes.push(el("span", { clase: "sep-ruta", texto: "›" }));
+    partes.push(i === camino.length - 1
+      ? el("span", { clase: "tramo actual", texto: t.nombre, attrs: { "aria-current": "page" } })
+      : boton(t.nombre, () => entrarEnPasado(t.id), "tramo"));
+  });
+  document.getElementById("ruta").replaceChildren(...partes);
+}
+
+function filaDelPasado(f) {
+  const x = el("div", {
+    clase: `pas-fila estado-${f.estado}${f.carpeta ? " es-carpeta" : ""}${f.id === pas.sel ? " seleccionada" : ""}`,
+    attrs: { role: "row", "aria-selected": String(f.id === pas.sel), "data-id": f.id },
+    on: { click: () => seleccionarPasado(f.id), dblclick: () => (f.carpeta ? entrarEnPasado(f.id) : abrirDelPasado(f)) },
+  },
+  el("span", { clase: "celda col-nombre" }, el("span", { clase: "flecha", texto: f.carpeta ? "▸" : "·" }), el("span", { clase: "nombre-fila", texto: f.nombre, title: f.nombre })),
+  el("span", { clase: "celda", texto: f.carpeta ? "Carpeta" : f.version ? `v${f.version}` : "—" }),
+  el("span", { clase: "celda pas-comparado", texto: f.estado === "no_conservado" ? `(!) ${f.comparado}` : f.comparado, title: f.comparado }),
+  el("span", { clase: "celda derecha", texto: f.carpeta ? "—" : tamano(f.tamano) }));
+  return x;
+}
+
+function filaPasadoSel() {
+  return pas.filas.find((f) => f.id === pas.sel) || null;
+}
+
+function seleccionarPasado(id) {
+  pas.sel = id;
+  for (const x of document.querySelectorAll(".pas-lista .pas-fila")) {
+    const si = x.dataset.id === id;
+    x.classList.toggle("seleccionada", si);
+    x.setAttribute("aria-selected", String(si));
+    if (si) x.scrollIntoView({ block: "nearest" });
+  }
+  pintarPanel();
+  pintarMenus();
+}
+
+/** ← y →: el cambio anterior o el siguiente. */
+function pasoDeCambio(n) {
+  const v = pas.vista;
+  if (!v) return;
+  const seq = v.momento ? v.momento.seq + n : n > 0 ? 1 : 0;
+  if (seq >= 1 && seq <= v.ultimo) irAlMomento({ seq });
+}
+
+/** Re Pág y Av Pág: el mismo momento, un día antes o después. */
+function pasoDeDia(n) {
+  const v = pas.vista;
+  if (!v) return;
+  const d = new Date(v.momento?.ms ?? v.creada_ms);
+  d.setDate(d.getDate() + n);
+  irAlMomento({ ms: Math.min(Math.max(d.getTime(), v.creada_ms), Date.now()) });
+}
+
+/** Las teclas de V-14.a. `true` si la tecla era suya. */
+function teclaPasado(ev) {
+  const campo = ev.target instanceof HTMLInputElement && ev.target.type !== "range";
+  if (campo || ev.ctrlKey || ev.altKey || !document.getElementById("dialogo").hidden) return false;
+  const f = filaPasadoSel();
+  const accion = {
+    ArrowLeft: () => pasoDeCambio(-1),
+    ArrowRight: () => pasoDeCambio(1),
+    PageUp: () => pasoDeDia(-1),
+    PageDown: () => pasoDeDia(1),
+    ArrowDown: () => moverSeleccionPasado(1),
+    ArrowUp: () => moverSeleccionPasado(-1),
+    Backspace: subirEnPasado,
+    Enter: f && !(ev.target instanceof HTMLButtonElement) ? () => (f.carpeta ? entrarEnPasado(f.id) : abrirDelPasado(f)) : null,
+  }[ev.key];
+  if (!accion) return false;
+  ev.preventDefault();
+  accion();
+  return true;
+}
+
+function moverSeleccionPasado(n) {
+  if (!pas.filas.length) return;
+  const i = pas.filas.findIndex((f) => f.id === pas.sel);
+  seleccionarPasado(pas.filas[Math.max(0, Math.min(pas.filas.length - 1, i + n))].id);
+}
+
+/** V-14-E05: el panel, con las acciones sobre lo seleccionado. */
+function pintarPanelPasado() {
+  const p = document.getElementById("panel-contenido");
+  const f = filaPasadoSel();
+  const m = pas.vista?.momento;
+  if (!f || !m) {
+    p.replaceChildren(el("p", { texto: "No hay nada seleccionado." }),
+      el("p", { clase: "tenue", texto: "Selecciona un archivo o una carpeta para abrirlo, guardar una copia o restaurarlo como estaba." }));
+    return;
+  }
+  const partes = [
+    el("h2", { clase: "titulo-panel", texto: f.nombre }),
+    el("p", { clase: "tenue", texto: `${f.carpeta ? "Carpeta" : `Versión ${f.version ?? "—"}`} · como estaba ${diaYHora(m.ms)}` }),
+  ];
+  if (f.carpeta) {
+    partes.push(el("div", { clase: "acciones-panel" },
+      boton("Abrir", () => entrarEnPasado(f.id), "secundario"),
+      boton("Restaurar como carpeta aparte…", () => restaurarCarpetaPasada(f), "primario")));
+  } else {
+    partes.push(el("div", { clase: "acciones-panel" },
+      boton("Abrir", () => abrirDelPasado(f), "secundario", { disabled: !f.conservado, title: f.conservado ? "Una copia de solo lectura" : f.motivo }),
+      boton("Guardar una copia…", () => guardarDelPasado(f), "secundario", { disabled: !f.conservado, title: f.conservado ? "" : f.motivo }),
+      boton("Restaurar como estaba…", () => restaurarDelPasado(f), "primario", { disabled: !f.restaurable, title: f.motivo || "" }),
+      boton("Ver historial", () => { exp.espacio = pas.espacio; abrirHistorial(pas.espacio, f.id); }, "secundario")));
+  }
+  if (!f.conservado) {
+    partes.push(el("div", { clase: "panel-aviso", attrs: { role: "note" } },
+      el("p", { clase: "aviso-titulo", texto: "(!) Contenido no conservado" }),
+      el("p", { texto: "Este contenido se sobrescribió fuera de Atmosphere y no se guardó: no se puede recuperar." }),
+      f.copia ? el("p", { texto: `Pero hay un archivo idéntico: ${f.copia.ruta}` }) : null,
+      f.copia ? el("div", { clase: "acciones-panel" },
+        boton("Abrir esa copia", () => abrirDelPasado(f), "secundario"),
+        boton("Ir a esa copia", () => irAlElemento({ id: f.copia.id, espacio: pas.espacio, elemento: f.copia.ruta }), "secundario")) : null));
+  }
+  partes.push(linea("Comparado con hoy", f.comparado));
+  if (!f.carpeta) partes.push(linea("Tamaño", tamano(f.tamano)));
+  if (f.conservado && f.motivo) partes.push(el("p", { clase: "tenue", texto: f.motivo }));
+  if (f.carpeta) partes.push(el("p", { clase: "tenue", texto: "Restaurarla crea una carpeta nueva al lado, con lo que tenía entonces. No cambia nada de lo que hay ahora." }));
+  p.replaceChildren(...partes);
+}
+
+async function abrirDelPasado(f) {
+  if (!f.conservado && !f.copia) return;
+  try {
+    await invocar("abrir_como_estaba", { espacio: pas.espacio, id: f.id, seq: pas.vista.momento.seq });
+    document.getElementById("estado-tarea").textContent = `Abierta una copia de solo lectura de «${f.nombre}».`;
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+async function guardarDelPasado(f) {
+  try {
+    if (await invocar("guardar_como_estaba", { espacio: pas.espacio, id: f.id, seq: pas.vista.momento.seq })) {
+      document.getElementById("estado-tarea").textContent = `Copia de «${f.nombre}» guardada.`;
+    }
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+/** A-07 desde un momento pasado. */
+async function restaurarDelPasado(f) {
+  if (!f?.restaurable) return;
+  const { espacio, vista } = pas;
+  const texto = f.en_papelera
+    ? `«${f.nombre}» saldrá de la papelera con el contenido que tenía ${diaYHora(vista.momento.ms)} (v${f.version}). Lo que tenía al borrarlo seguirá en su historial.`
+    : `Se creará una versión nueva de «${f.nombre}» con el contenido de la v${f.version}, la que tenía ${diaYHora(vista.momento.ms)}. La versión actual (v${f.version_hoy}) seguirá en el historial. No cambia su nombre ni su carpeta de hoy.`;
+  if (!await confirmar("Restaurar como estaba", texto, "Restaurar")) return;
+  try {
+    const r = await invocar("restaurar_como_estaba", { espacio, id: f.id, seq: vista.momento.seq });
+    if (r.estado === "hecha") notificar(r.aviso, false);
+    else {
+      dialogo(`${f.nombre} está abierto en otro programa`,
+        el("p", { texto: "Windows no deja cambiarlo mientras está abierto. Atmosphere lo intentará de nuevo sola; en cuanto cierres el programa, se aplicará la restauración. Puedes cancelarla en Tareas." }));
+    }
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  await actualizarEspacios();
+  if (ventana.vista === "pasado") await cargarPasado(0);
+}
+
+/** Una carpeta del pasado, aparte y con la fecha en el nombre (HU-1.35, A-14, D-88). */
+async function restaurarCarpetaPasada(f) {
+  const { espacio } = pas;
+  const m = pas.vista.momento;
+  let c;
+  try {
+    c = await invocar("carpeta_como_estaba", { espacio, id: f.id, seq: m.seq });
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  const d = new Date(m.ms);
+  const nombre = `${c.nombre} (como estaba el ${msADia(m.ms, false)} ${dosCifras(d.getHours())}.${dosCifras(d.getMinutes())})`;
+  if (!c.cabe) {
+    await elegirEn("No cabe", [el("p", { texto: `Hacen falta ${tamano(c.bytes)} y no quedan libres sin contar el espacio reservado.` })], [[null, "Cancelar", "primario"]]);
+    return;
+  }
+  const falta = c.total_no_conservados;
+  const contenido = [
+    el("p", {}, "Se creará ", el("strong", { texto: nombre }), ` en ${c.destino}, con ${cuantos(c.archivos, "archivo", "archivos")} (${tamano(c.bytes)}) como estaban ${diaYHora(m.ms)}. No cambia nada de lo que hay ahora.`),
+  ];
+  if (falta) {
+    contenido.push(el("p", {}, el("strong", { texto: `${cuantos(falta, "archivo de ese momento no se guardó", "archivos de ese momento no se guardaron")}` }), ` y no se ${falta === 1 ? "incluirá" : "incluirán"}:`),
+      listaCorta(c.no_conservados, falta));
+  }
+  const si = await elegirEn(falta ? "Contenido no conservado" : "Restaurar como carpeta aparte", contenido,
+    [[null, "Cancelar"], [true, falta ? "Continuar sin ellos" : "Restaurar", "primario"]]);
+  if (!si) return;
+  try {
+    await invocar("restaurar_carpeta_como_estaba", { espacio, id: f.id, seq: m.seq, nombre });
+    notificar("Restaurando la carpeta: el avance está en Tareas.", false);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  actualizarEspacios();
+}
+
+function listaCorta(rutas, total, max = 20) {
+  return el("ul", { clase: "lista-grandes" }, ...rutas.slice(0, max).map((r) => el("li", { texto: r })),
+    ...(total > max ? [el("li", { clase: "tenue", texto: `y ${(total - max).toLocaleString("es-ES")} más` })] : []));
+}
+
+// ── Comparar dos momentos (V-14.b) ──────────────────────────────────────────
+
+const TIPOS_CAMBIO = [
+  ["anadido", "Añadido", "añadido", "añadidos"],
+  ["modificado", "Modificado", "modificado", "modificados"],
+  ["movido", "Movido o renombrado", "movido o renombrado", "movidos o renombrados"],
+  ["eliminado", "Eliminado", "eliminado", "eliminados"],
+];
+
+/** Compara `a` con `b` ({} = hoy). Sin `a`, hace una semana (o el principio). */
+async function abrirMomentos(espacio = exp.espacio, a = null, b = {}) {
+  if (!espacio) return;
+  if (espacio !== mom.espacio || a) {
+    mom.espacio = espacio;
+    mom.a = a || { ms: Date.now() - 7 * 24 * 3600 * 1000 };
+    mom.b = b;
+    mom.tipo = "";
+    mom.sel = null;
+    if (!a) {
+      try {
+        const l = await invocar("linea_del_tiempo", { espacio });
+        if (mom.a.ms < l.creada_ms) mom.a = { seq: 1 };
+      } catch (e) {
+        mostrarFallo(String(e));
+        return;
+      }
+    }
+  }
+  ventana.vista = "momentos";
+  marcarLateral();
+  pintarMenus();
+  document.getElementById("ruta").textContent = `${infoEspacio(espacio)?.nombre || ""}: comparar dos momentos`;
+  await cargarMomentos(0);
+}
+
+async function cargarMomentos(desde) {
+  const n = ++mom.pidiendo;
+  if (!mom.datos) pintarMomentos();
+  try {
+    const d = await invocar("comparar_momentos", { espacio: mom.espacio, a: mom.a, b: mom.b, tipo: mom.tipo, desde, cuantos: POR_PAGINA });
+    if (n !== mom.pidiendo || ventana.vista !== "momentos") return;
+    mom.datos = d;
+    mom.error = null;
+    mom.filas = desde === 0 ? d.filas : mom.filas.concat(d.filas);
+    if (!mom.filas.some((f) => f.id === mom.sel)) mom.sel = null;
+  } catch (e) {
+    if (n !== mom.pidiendo || ventana.vista !== "momentos") return;
+    mom.error = String(e);
+  }
+  pintarMomentos();
+  pintarPanel();
+}
+
+function pintarMomentos() {
+  if (ventana.vista !== "momentos") return;
+  const d = mom.datos;
+  const e = infoEspacio(mom.espacio);
+  const ultimo = Math.max(d?.b.seq || 1, pas.espacio === mom.espacio ? pas.linea?.ultimo || 1 : 1, mom.ultimo || 1);
+  if (d && !mom.b.seq && !mom.b.ms) mom.ultimo = d.b.seq;
+  const cambiar = (que) => (c) => { mom[que] = c; mom.sel = null; cargarMomentos(0); };
+  const partes = [cabeceraVista("Comparar dos momentos", e?.nombre || "",
+    boton("Ver como estaba en A", () => abrirPasado(mom.espacio, "", d ? { seq: d.a.seq } : {}), "secundario", { disabled: !d }),
+    el("button", { type: "button", clase: "cerrar", texto: "✕", title: "Cerrar (Esc)", attrs: { "aria-label": "Cerrar" }, on: { click: cerrarMomentos } }))];
+  partes.push(el("div", { clase: "pas-selector" },
+    selectorMomento("A", d?.a, ultimo, cambiar("a")), selectorMomento("B", d?.b, ultimo, cambiar("b")),
+    boton("B = hoy", () => cambiar("b")({}), "secundario")));
+  if (mom.error) partes.push(el("p", { clase: "mensaje-error relleno", texto: mom.error }));
+  else if (!d) partes.push(el("p", { clase: "tenue cargando relleno", texto: "Comparando" }));
+  else {
+    // V-14-E09: cada número filtra la lista.
+    const filtro = (tipo, texto) => el("button", {
+      type: "button", clase: `filtro${mom.tipo === tipo ? " activo" : ""}`, texto,
+      attrs: { "aria-pressed": String(mom.tipo === tipo) },
+      on: { click: () => { mom.tipo = mom.tipo === tipo ? "" : tipo; mom.sel = null; cargarMomentos(0); } },
+    });
+    const n = { anadido: d.anadidos, modificado: d.modificados, movido: d.movidos, eliminado: d.eliminados };
+    partes.push(el("div", { clase: "mom-resumen", attrs: { role: "group", "aria-label": "Resumen de diferencias" } },
+      el("span", { texto: `Entre ${diaYHora(d.a.ms)} y ${d.b.seq === mom.ultimo && !mom.b.seq && !mom.b.ms ? "hoy" : diaYHora(d.b.ms)}:` }),
+      ...TIPOS_CAMBIO.map(([t, , uno, varios]) => filtro(t, cuantos(n[t], uno, varios))),
+      mom.tipo ? boton("Ver todo", () => { mom.tipo = ""; cargarMomentos(0); }, "boton-texto") : null));
+    if (!mom.filas.length) {
+      partes.push(el("p", { clase: "relleno tenue", texto: mom.tipo ? "Nada de este tipo entre los dos momentos." : "No hay diferencias entre los dos momentos." }));
+    } else {
+      const lista = el("div", { clase: "lista mom-lista", attrs: { role: "grid", tabindex: "0", "aria-label": "Diferencias" }, on: { keydown: teclaMomentos } });
+      for (const f of mom.filas) lista.append(filaDeMomento(f));
+      if (mom.filas.length < d.total) {
+        lista.append(el("p", { clase: "mas" }, boton(`Mostrar más (${mom.filas.length.toLocaleString("es-ES")} de ${d.total.toLocaleString("es-ES")})`, () => cargarMomentos(mom.filas.length), "boton-texto")));
+      }
+      partes.push(el("div", { clase: "tabla mom-tabla" },
+        el("div", { clase: "mom-fila cabecera", attrs: { role: "row" } },
+          ...["Cambio", "En A", "En B", "Versiones"].map((t) => el("span", { clase: "celda", texto: t, attrs: { role: "columnheader" } }))),
+        lista));
+    }
+  }
+  const foco = document.activeElement?.classList.contains("mom-lista");
+  document.getElementById("central").replaceChildren(el("div", { clase: "pasado" }, ...partes.filter((x) => x)));
+  if (foco) document.querySelector(".mom-lista")?.focus();
+}
+
+function tipoDeMomento(f) {
+  if (f.por_regla) return f.tipos[0] === "anadido" ? "Dejó de ignorarse" : "Pasó a ignorarse";
+  return f.tipos.map((t) => TIPOS_CAMBIO.find((x) => x[0] === t)[1]).join(" y ").replace(" y Movido", " y movido");
+}
+
+function versionesDeMomento(f) {
+  if (f.carpeta) return f.dentro ? `+${f.dentro.toLocaleString("es-ES")} dentro` : "";
+  if (f.version_a && f.version_b) return f.version_a === f.version_b ? `v${f.version_a}` : `v${f.version_a} → v${f.version_b}`;
+  return `v${f.version_a ?? f.version_b ?? "—"}`;
+}
+
+function filaDeMomento(f) {
+  const celda = (t) => el("span", { clase: "celda ruta-larga", texto: t || "—", title: t || "" });
+  return el("div", {
+    clase: `mom-fila${f.id === mom.sel ? " seleccionada" : ""}`,
+    attrs: { role: "row", "aria-selected": String(f.id === mom.sel), "data-id": f.id },
+    on: { click: () => seleccionarMomento(f.id), dblclick: () => compararElemento(f) },
+  }, el("span", { clase: "celda", texto: tipoDeMomento(f), title: tipoDeMomento(f) }), celda(f.ruta_a), celda(f.ruta_b), el("span", { clase: "celda", texto: versionesDeMomento(f) }));
+}
+
+function seleccionarMomento(id) {
+  mom.sel = id;
+  for (const x of document.querySelectorAll(".mom-lista .mom-fila")) {
+    const si = x.dataset.id === id;
+    x.classList.toggle("seleccionada", si);
+    x.setAttribute("aria-selected", String(si));
+    if (si) x.scrollIntoView({ block: "nearest" });
+  }
+  pintarPanel();
+}
+
+function teclaMomentos(ev) {
+  const i = mom.filas.findIndex((f) => f.id === mom.sel);
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    ev.preventDefault();
+    seleccionarMomento(mom.filas[Math.max(0, Math.min(mom.filas.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)))].id);
+  } else if (ev.key === "Enter" && mom.filas[i]) compararElemento(mom.filas[i]);
+}
+
+/** V-14-E11: un modificado, con la versión de A a la izquierda y la de B a la derecha. */
+async function compararElemento(f) {
+  if (f.carpeta || !f.tipos.includes("modificado")) return;
+  try {
+    his.datos = await invocar("historial", { espacio: mom.espacio, id: f.id });
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  exp.espacio = mom.espacio;
+  his.espacio = mom.espacio;
+  his.id = f.id;
+  his.sel = f.version_b;
+  his.marcadas = [];
+  his.volver = () => abrirMomentos(mom.espacio);
+  await abrirComparacion(f.version_a, f.version_b);
+}
+
+function pintarPanelMomentos() {
+  const p = document.getElementById("panel-contenido");
+  const f = mom.filas.find((x) => x.id === mom.sel);
+  if (!f) {
+    p.replaceChildren(el("p", { texto: "No hay nada seleccionado." }), el("p", { clase: "tenue", texto: "Selecciona una diferencia para ver qué pasó." }));
+    return;
+  }
+  const ruta = f.ruta_b || f.ruta_a;
+  const partes = [el("h2", { clase: "titulo-panel", texto: ruta.split("/").pop() }), el("p", { clase: "tenue", texto: tipoDeMomento(f) })];
+  const botones = [];
+  if (f.tipos.includes("modificado")) botones.push(boton(f.texto ? "Comparar las dos versiones" : "Ver las dos versiones", () => compararElemento(f), "primario"));
+  if (!f.carpeta) botones.push(boton("Ver historial", () => { exp.espacio = mom.espacio; abrirHistorial(mom.espacio, f.id); }, "secundario"));
+  if (f.ruta_a) botones.push(boton("Ver como estaba en A", () => verElementoEn(f, mom.datos.a.seq), "secundario"));
+  if (f.ruta_b) botones.push(boton("Ir al elemento", () => irAlElemento({ id: f.id, espacio: mom.espacio, elemento: ruta }), "secundario"));
+  partes.push(el("div", { clase: "acciones-panel" }, ...botones), linea("En A", f.ruta_a || "No estaba"), linea("En B", f.ruta_b || "Ya no estaba"));
+  if (!f.carpeta) partes.push(linea("Versiones", versionesDeMomento(f)));
+  else if (f.dentro) partes.push(linea("Dentro", cuantos(f.dentro, "elemento", "elementos")));
+  p.replaceChildren(...partes);
+}
+
+/** Abre «Ver como estaba» en la carpeta donde estaba algo, con ello seleccionado. */
+async function verElementoEn(x, seq) {
+  const espacio = x.espacio || mom.espacio;
+  let carpeta = "";
+  const tramos = (x.ruta_a || "").split("/").slice(0, -1);
+  try {
+    // Se baja por la ruta de entonces.
+    for (const t of tramos) {
+      let id = null;
+      for (let desde = 0; id === null;) {
+        const v = await invocar("ver_como_estaba", { espacio, carpeta, cuando: { seq }, desde, cuantos: 1000 });
+        id = v.filas.find((f) => f.carpeta && f.nombre === t)?.id ?? null;
+        desde += v.filas.length;
+        if (!v.filas.length || desde >= v.total) break;
+      }
+      if (id === null) break;
+      carpeta = id;
+    }
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  await abrirPasado(espacio, carpeta, { seq });
+  if (pas.filas.some((f) => f.id === x.id)) seleccionarPasado(x.id);
+}
+
+function cerrarMomentos() {
+  mom.datos = null;
+  if (pas.vista && pas.espacio === mom.espacio) {
+    abrirPasado(pas.espacio, pas.carpeta, pas.cuando);
+    return;
+  }
+  ir(mom.espacio, mom.espacio === exp.espacio ? exp.carpeta : "", false);
+}
+
+// ── Protegidos (HU-1.38; V-02-E07, V-07-E14, EA-06) ─────────────────────────
+
+async function alternarProteccion() {
+  const f = seleccionOrganizable();
+  if (!f) return;
+  try {
+    const d = await invocar("detalle", { espacio: exp.espacio, id: f.id });
+    if (d.protegido_por && !d.protegido) {
+      notificar(`«${f.nombre}» está protegido por la carpeta «${d.protegido_por}»: quítale la protección a ella.`, false);
+      return;
+    }
+    await ponerProteccion(exp.espacio, f.id, !d.protegido);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+async function ponerProteccion(espacio, id, si) {
+  try {
+    const r = await invocar("proteger", { espacio, ids: [id], si });
+    notificar(r.aviso, false);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  if (ventana.vista === "explorador") await recargarLista(true);
+  pintarPanel();
+}
+
+/** La confirmación aparte de lo protegido. `que`: «enviarlo a la papelera», «moverlo»… */
+function confirmarProtegido(protegidos, que, principal) {
+  const uno = protegidos.length === 1;
+  return elegirEn("Está protegido", [
+    el("p", {}, uno ? "Está protegido: " : `Hay ${cuantos(protegidos.length, "elemento protegido", "elementos protegidos")}: `, uno ? el("strong", { texto: protegidos[0] }) : null),
+    uno ? null : listaCorta(protegidos, protegidos.length, 10),
+    el("p", { texto: `Lo marcaste para que no se borrara ni se sustituyera sin querer. ¿Seguro que quieres ${que}?` }),
+  ].filter((x) => x), [[null, "Cancelar", "primario"], [true, principal]]);
+}
+
+/** V-07-E14. */
+function pintarProtegidos(c) {
+  c.append(el("h3", { texto: "Elementos protegidos" }),
+    el("p", { clase: "tenue", texto: "Atmosphere pide una confirmación aparte antes de enviarlos a la papelera, sustituirlos o moverlos. Lo que hagas en el Explorador no se puede impedir, pero queda en la actividad y en el historial. Proteger una carpeta protege lo que tiene dentro." }));
+  const v = ajc.protegidos;
+  if (!v) return;
+  if (!v.length) {
+    c.append(el("p", { texto: "No hay elementos protegidos. Puedes proteger un archivo o carpeta desde su panel o el menú Editar." }));
+    return;
+  }
+  c.append(el("div", { clase: "tabla-simple protegidos", attrs: { role: "table", "aria-label": "Elementos protegidos" } },
+    el("div", { clase: "ts-fila cabecera", attrs: { role: "row" } }, ...["Ruta", "Desde", ""].map((t) => el("span", { texto: t, attrs: { role: "columnheader" } }))),
+    ...v.map((p) => el("div", { clase: "ts-fila", attrs: { role: "row" } },
+      el("span", { clase: "ruta-larga", texto: `${p.ruta}${p.carpeta ? " (carpeta)" : ""}`, title: p.ruta, attrs: { role: "cell" } }),
+      el("span", { texto: fecha(p.desde_ms), attrs: { role: "cell" } }),
+      el("span", { clase: "ts-acciones", attrs: { role: "cell" } },
+        boton("Ir", () => irAlElemento({ id: p.id, espacio: ajc.espacio, elemento: p.ruta }), "boton-texto"),
+        boton("Quitar protección", async () => { await ponerProteccion(ajc.espacio, p.id, false); abrirAjustesCarpeta(ajc.espacio, "versiones"); }, "boton-texto"))))));
+}
+
+// ── Dejar de compartir (HU-1.11; A-19, V-07-E06) ────────────────────────────
+
+async function quitarCarpetaCompartida(espacio = exp.espacio) {
+  const e = infoEspacio(espacio);
+  if (!e) return;
+  const interna = /^[A-Za-z]:/.test(e.ruta) ? `${e.ruta.slice(0, 2)}\\.atmosphere` : ".atmosphere";
+  const si = await elegirEn("Quitar carpeta compartida", [
+    el("p", {}, el("strong", { texto: `Atmosphere dejará de gestionar ${e.nombre}.` }), ` Tus archivos se quedan en ${e.ruta} tal como están.`),
+    el("p", { texto: `El historial (${tamano(e.ocupacion.gestion)}) se conserva en ${interna} por si vuelves a añadirla. Mientras tanto no se guardan versiones de lo que cambies.` }),
+    e.anadir?.en_curso ? el("p", { clase: "marca-aviso", texto: "Se cancelará lo que se está añadiendo ahora." }) : null,
+    el("p", { clase: "tenue", texto: "«Eliminar el historial» para recuperar ese espacio llegará más adelante." }),
+  ].filter((x) => x), [[null, "Cancelar", "primario"], [true, "Quitar"]]);
+  if (!si) return;
+  document.getElementById("estado-tarea").textContent = `Dejando de compartir «${e.nombre}»…`;
+  try {
+    const aviso = await invocar("quitar_carpeta_compartida", { espacio });
+    notificar(aviso, false);
+    if (exp.espacio === espacio) Object.assign(exp, { espacio: null, carpeta: "", seleccion: null, vista: null, filas: [] });
+    exp.atras = exp.atras.filter((x) => x.espacio !== espacio);
+    exp.adelante = exp.adelante.filter((x) => x.espacio !== espacio);
+    ana.tandas.delete(espacio);
+    if (org.cortados?.espacio === espacio) org.cortados = null;
+    org.deshacer = false;
+    mom.espacio = null;
+    pas.vista = null;
+  } catch (err) {
+    mostrarFallo(String(err));
+  }
+  await abrirExplorador();
+  pintarMenus();
+  actualizarAvisos();
 }
 
 // ── Tareas y transferencias (V-12, fase 1: tareas locales) ─────────────────
@@ -2625,6 +3423,11 @@ const TIPOS_ACTIVIDAD = [
   ["eliminado_fuera", "Eliminados fuera de Atmosphere"],
   ["eliminado_sin_copia", "Eliminados sin poder recuperarlos"],
   ["restaurada", "Restaurados de la papelera"],
+  ["duplicado", "Posibles duplicados"],
+  ["protegido", "Protegidos"],
+  ["desprotegido", "Dejan de estar protegidos"],
+  ["dejada", "Dejar de compartir"],
+  ["reanudada", "Volver a compartir"],
 ];
 
 /** La ruta de la carpeta abierta en el explorador («» en la raíz). */
@@ -2642,7 +3445,12 @@ function accionEnPalabras(e) {
     case "version": return "Nueva versión (fuera de Atmosphere)";
     case "version_app": return "Sustituyó por una versión nueva (al añadir)";
     case "version_sin_copia": return "Nueva versión sin copia: falta espacio";
-    case "sobrescrita": return `Sustituido sin poder recuperar la ${v}`;
+    case "sobrescrita": return `Sustituido fuera de Atmosphere: la ${v} no se conserva`;
+    case "duplicado": return `Añadió un posible duplicado de «${(e.duplicado_de?.ruta || "").split("/").pop()}»`;
+    case "protegido": return "Protegió";
+    case "desprotegido": return "Quitó la protección";
+    case "dejada": return "Dejó de compartir la carpeta";
+    case "reanudada": return "Volvió a compartir la carpeta";
     case "purgada": return `Dejó de conservar la ${v} (límite de versiones)`;
     case "restauracion": {
       const [de, a] = (e.marca || "").split(" → ");
@@ -2667,7 +3475,10 @@ function explicacionAviso(e) {
     return `Se eliminó fuera de Atmosphere y no había copia previa (un archivo multimedia o de más de 50 MB). Aparece en la Papelera de Atmosphere, pero no se puede recuperar desde aquí: búscalo en ${papeleraDelSistema()}.`;
   }
   if (e.tipo === "sobrescrita") {
-    return "Otro programa cambió este archivo y no había copia de la versión anterior: era un archivo grande o un documento que se escribió encima de sí mismo. Esa versión sigue en el historial, pero ya no se puede abrir ni restaurar.";
+    return "Otro programa cambió este archivo y no había copia de la versión anterior: era un archivo multimedia, uno grande o un documento que se escribió encima de sí mismo. Esa versión sigue en el historial, pero ya no se puede abrir ni restaurar.";
+  }
+  if (e.tipo === "duplicado") {
+    return `Alguien copió fuera de Atmosphere un archivo que ya estaba: tiene el mismo contenido que ${e.duplicado_de?.ruta}. Si sobra uno, puedes enviarlo a la papelera.`;
   }
   if (e.tipo === "version_sin_copia") {
     return "Cuando cambió, en el disco quedaba menos espacio libre que la reserva. Atmosphere registró el cambio, pero no pudo guardar su copia. Si el archivo sigue igual cuando vuelva a haber espacio, la copia se guarda sola; si cambia antes, esta versión no se podrá recuperar.";
@@ -2943,7 +3754,8 @@ function pintarPanelActividad() {
   if (exp2) partes.push(el("p", { clase: "panel-aviso", texto: exp2 }));
   if (x.id) {
     partes.push(el("div", { clase: "acciones-panel" },
-      boton("Ir al elemento", () => irAlElemento(x), "primario"),
+      x.duplicado_de ? boton("Ver los dos", () => verLosDos(x), "primario") : null,
+      boton("Ir al elemento", () => irAlElemento(x), x.duplicado_de ? "secundario" : "primario"),
       x.tipo !== "compartir" ? boton("Ver el historial", () => historialDeEntrada(x), "secundario") : null));
   }
   const tecnica = el("details", {},
@@ -2957,6 +3769,25 @@ function pintarPanelActividad() {
   p.replaceChildren(...partes);
 }
 
+/** «Posible duplicado › Ver los dos»: dónde está hoy cada uno, para ir a él. */
+async function verLosDos(x) {
+  const lado = async (id, ruta) => {
+    let u = null;
+    let d = null;
+    try {
+      u = await invocar("ubicar", { espacio: x.espacio, id });
+      if (u.ruta !== null) d = await invocar("detalle", { espacio: x.espacio, id });
+    } catch { /* ya no está */ }
+    return el("div", { clase: "lado-choque" },
+      el("p", { clase: "lado-nombre", texto: (u?.ruta || ruta).split("/").pop() }),
+      el("p", { clase: "tenue", texto: u?.ruta ? `En ${[x.carpeta_compartida, ...u.ruta.split("/").slice(0, -1)].join(" › ")}` : "Ya no está en la carpeta compartida" }),
+      d ? el("p", { clase: "tenue", texto: `${tamano(d.tamano)} · ${fecha(d.fecha_ms)}` }) : null,
+      u?.ruta ? boton("Ir a este", () => { cerrarDialogo(); irAlElemento({ id, espacio: x.espacio, elemento: u.ruta }); }, "secundario") : null);
+  };
+  dialogo("Dos archivos con el mismo contenido", el("div", { clase: "choque" },
+    await lado(x.duplicado_de.id, x.duplicado_de.ruta), await lado(x.id, x.elemento)));
+}
+
 /** «Ir al elemento»: abre su carpeta en el explorador y lo selecciona. */
 async function irAlElemento(x) {
   if (!x?.id) return;
@@ -2968,9 +3799,12 @@ async function irAlElemento(x) {
     return;
   }
   if (u.ruta === null || u.padre === null) {
-    dialogo("Este elemento ya no existe",
-      el("p", { texto: `${x.elemento} ya no está en la carpeta compartida.` }),
-      el("p", { clase: "tenue", texto: "Ver cómo estaba en ese momento llega con «Ver como estaba»." }));
+    const cuando = x.seq > 1 ? x.seq - (["papelera", "eliminado_fuera", "eliminado_sin_copia", "ignorada"].includes(x.tipo) ? 1 : 0) : null;
+    const ver = cuando && await elegirEn("Este elemento ya no existe",
+      [el("p", { texto: `${x.elemento} ya no está en la carpeta compartida.` })],
+      [[null, "Cerrar"], [true, "Ver como estaba", "primario"]]);
+    if (ver) await verElementoEn({ id: x.id, espacio: x.espacio, ruta_a: x.elemento }, cuando);
+    else if (!cuando) mostrarFallo(`${x.elemento} ya no está en la carpeta compartida.`);
     return;
   }
   if (u.ruta === "") {
@@ -3065,6 +3899,13 @@ function pintarAjustesCarpeta() {
       c.append(el("h2", { texto: "Antivirus de Windows (al crearla)" }), ...lineaAntivirus(e.antivirus));
     }
     pintarCoherencia(c, e);
+    // V-07-E06 (HU-1.11, A-19).
+    c.append(el("h2", { texto: "Dejar de compartir" }),
+      el("p", { clase: "tenue", texto: "Atmosphere deja de gestionar esta carpeta. Tus archivos no se tocan y el historial se conserva: si vuelves a añadirla, podrás seguir donde lo dejaste." }),
+      el("div", { clase: "acciones-panel" },
+        boton("Quitar carpeta compartida…", () => quitarCarpetaCompartida(e.id), "secundario"),
+        boton("Eliminar el historial", null, "secundario", { disabled: true, title: "Llegará en una fase posterior (fase 5)" })),
+      el("p", { clase: "tenue", texto: "Eliminar el historial para recuperar espacio todavía no está disponible: llegará en la fase 5." }));
   } else if (ajc.pestana === "versiones") {
     pintarVersionesCarpeta(c);
   } else {
@@ -3193,10 +4034,12 @@ function pintarCoherencia(c, e) {
 
 async function cargarVersionesCarpeta(espacio) {
   try {
-    const [a, g] = await Promise.all([
+    const [a, g, p] = await Promise.all([
       invocar("ajustes_carpeta", { espacio }),
       invocar("grandes", { espacio }),
+      invocar("protegidos", { espacio }),
     ]);
+    ajc.protegidos = p;
     ajc.versiones = a;
     ajc.grandes = g;
     if (ajc.umbralEditado === undefined || ajc.umbralEditado === null) ajc.umbralEditado = String(a.umbral_mb);
@@ -3274,6 +4117,7 @@ function pintarVersionesCarpeta(c) {
     c.append(el("ul", { clase: "lista-grandes" }, ...ajc.grandes.slice(0, 200).map((g) =>
       el("li", { texto: `${g.ruta} · ${g.tipo} · ${tamano(g.tamano)}` }))));
   }
+  pintarProtegidos(c);
 }
 
 // ── A-02: archivo grande sin copia previa (set H, HU-1.20) ───────────────────
@@ -4128,8 +4972,30 @@ function crearElegir() {
     }
     contenido.push(lista);
   }
+  const re = c?.se_puede ? c.reanudar : null;
+  if (re) {
+    // HU-1.11: ya se compartió antes; lo normal es seguir con su historial.
+    contenido.push(el("div", { clase: "panel-aviso", attrs: { role: "note" } },
+      el("p", { clase: "aviso-titulo", texto: "Esta carpeta ya se compartió" }),
+      el("p", { texto: `Como «${re.nombre}», desde ${new Date(re.creada_ms).toLocaleDateString("es-ES")} hasta ${new Date(re.dejada_ms).toLocaleDateString("es-ES")}. Su historial sigue guardado: ${cuantos(re.archivos, "archivo", "archivos")} y ${cuantos(re.versiones, "versión", "versiones")} (${tamano(re.historial)}).` }),
+      el("p", { texto: "Si la reanudas, sigue con su historial, sus reglas y sus ajustes. Lo que haya cambiado mientras tanto se recoge ahora." })));
+  }
+  const reanudar = re ? boton("Reanudar con su historial", async () => {
+    reanudar.disabled = true;
+    try {
+      const e = await invocar("reanudar_carpeta_compartida", { nombre: re.nombre });
+      document.getElementById("crear").hidden = true;
+      await actualizarEspacios();
+      ir(e.id, "", false);
+      notificar(`«${e.nombre}» vuelve a estar compartida, con su historial.`, false);
+    } catch (err) {
+      reanudar.disabled = false;
+      mostrarFallo(String(err));
+    }
+  }, "primario") : null;
   pantallaCrear(0, contenido, [
-    boton("Siguiente", () => crearAnalisis(), "primario", { disabled: !c || !c.se_puede }),
+    boton(re ? "Empezar de cero" : "Siguiente", () => crearAnalisis(), re ? "secundario" : "primario", { disabled: !c || !c.se_puede }),
+    reanudar,
   ]);
 }
 
@@ -4677,7 +5543,9 @@ async function enviarAPapelera() {
         "Enviar a la papelera");
       if (!si) return;
     }
-    const r = await invocar("enviar_a_papelera", { espacio, ids });
+    const hay = pe.protegidos;
+    if (hay.length && !await confirmarProtegido(hay, "enviarlo a la papelera", "Enviar a la papelera")) return;
+    const r = await invocar("enviar_a_papelera", { espacio, ids, protegidos: hay.length > 0 });
     exp.seleccion = null;
     await trasOrganizar(r, false);
   } catch (e) {

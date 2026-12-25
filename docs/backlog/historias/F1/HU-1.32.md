@@ -4,7 +4,7 @@ titulo: Foto sobrescrita desde el Explorador
 fase: 1
 epica: E1.6 Fotos y archivos pesados
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.30]
 vistas: [V-05, V-03]
 avisos: [A-15]
@@ -30,3 +30,7 @@ avisos: [A-15]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-24, set O (`D-89`): la sustitución ya se anotaba (set H); ahora dice que fue fuera de Atmosphere. El duplicado se calcula al leer la actividad, solo para multimedia.
+  - Código: `core::actividad` (`DUPLICADO`); `verLosDos` en `app/ui/main.js`.
+  - Pruebas: `core/tests/pasado.rs` (`lo_que_no_se_conserva_se_dice`) y la batería `fase1_set_o` (pasos 2 y 3).

@@ -272,8 +272,30 @@ impl Nucleo {
         elementos: &[String],
         destino: &str,
     ) -> Resultado<OrganizadoVista> {
+        self.mover_con(espacio_id, elementos, destino, false)
+    }
+
+    /// Como [`Nucleo::mover`]. `protegidos`: se ha confirmado aparte que se mueve lo que esté
+    /// protegido, o que sale de la carpeta que lo protege (HU-1.38, ARQ 6.10).
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Nucleo::mover`], o si hay algo protegido sin confirmar.
+    pub fn mover_con(
+        &self,
+        espacio_id: &str,
+        elementos: &[String],
+        destino: &str,
+        protegidos: bool,
+    ) -> Resultado<OrganizadoVista> {
         let (l, _, _) = self.lector_y_cola(espacio_id)?;
         let padre = Self::carpeta_o_raiz(&l, destino)?;
+        if !protegidos {
+            let hay = self.para_mover(espacio_id, elementos, destino)?;
+            if !hay.is_empty() {
+                return Err(super::proteger::sin_confirmar(&hay));
+            }
+        }
         let nombre_destino = if destino.is_empty() {
             "la carpeta compartida".to_string()
         } else {

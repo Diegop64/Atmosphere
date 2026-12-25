@@ -197,7 +197,7 @@ impl Nucleo {
             a.restaurando.store(false, Ordering::SeqCst);
             return;
         };
-        let (a2, cerrando) = (a.clone(), self.espacios.cerrando.clone());
+        let (a2, cerrando) = (a.clone(), a.parar().clone());
         let hilo = std::thread::Builder::new()
             .name("atm-restaurar".into())
             .spawn(move || {
@@ -249,7 +249,7 @@ impl Nucleo {
                 a.restaurando.store(false, Ordering::SeqCst);
             });
         match hilo {
-            Ok(h) => self.espacios.apuntar_hilo(h),
+            Ok(h) => a.apuntar_hilo(h),
             Err(_) => a.restaurando.store(false, Ordering::SeqCst),
         }
     }

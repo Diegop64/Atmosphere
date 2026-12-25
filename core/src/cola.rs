@@ -35,6 +35,7 @@ use crate::reglas::{self, Politica, Regla};
 mod ajustes;
 mod anadir;
 mod papelera;
+mod proteger;
 mod restaurar;
 pub mod sin_espacio;
 
@@ -739,6 +740,48 @@ impl Cola {
         })
     }
 
+    /// Protege unos archivos o carpetas, o les quita la protección (HU-1.38;
+    /// [`crate::proteccion`]). Devuelve cuántos cambian.
+    ///
+    /// # Errors
+    ///
+    /// Si alguno ya no está, el escritor no responde o los de SQLite.
+    pub fn proteger(&self, cuales: Vec<[u8; 16]>, si: bool) -> Result<u64, String> {
+        self.ejecutar(move |e| e.proteger(&cuales, si).map_err(|x| x.to_string()))
+    }
+
+    /// Marca la carpeta compartida como archivada («dejar de compartir», HU-1.11) o la vuelve
+    /// a poner en marcha, con su entrada en el registro. No toca los archivos ni el historial.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn archivar(&self, si: bool) -> Result<(), String> {
+        self.ejecutar(move |e| e.archivar(si).map_err(|x| x.to_string()))
+    }
+
+    /// Al volver a compartirla: su nombre visible, la ruta donde está ahora y el identificador
+    /// de esa carpeta en el sistema de archivos.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn situar(&self, nombre: &str, raiz: &Path, fs_id: Option<u64>) -> Result<(), String> {
+        let (nombre, raiz) = (nombre.to_string(), raiz.display().to_string());
+        self.ejecutar(move |e| {
+            e.alm
+                .conexion()
+                .execute(
+                    "UPDATE space SET name = ?1, root_path_last = ?2,
+                            root_folder_fs_id = coalesce(?3, root_folder_fs_id)",
+                    params![nombre, raiz, fs_id.map(|f| f.to_be_bytes().to_vec())],
+                )
+                .map(|_| ())
+                .map_err(|x| x.to_string())
+        })
+    }
+
+    /// Con `true`, los cambios de origen disco se confirman con `synchronous=NORMAL`.
     pub fn sincronia_disco_normal(&self, normal: bool) {
         if let Some(tx) = self.tx.as_ref() {
             let _ = tx.send(Peticion::Sincronia { normal });

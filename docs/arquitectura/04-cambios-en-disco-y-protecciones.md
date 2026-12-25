@@ -79,7 +79,7 @@ Los cambios hechos en disco no pasan por permisos ni aprobaciones (los hace el d
 |---|---|---|
 | Quitar un miembro de un espacio | Anfitrión | Corta su acceso al momento. El miembro borra su réplica; conserva sus copias de trabajo, y lo que tenía pendiente pasa a "cambios no entregados". |
 | Abandonar un espacio | Miembro | Igual, por iniciativa propia. Avisa si hay cambios pendientes y ofrece entregarlos antes. |
-| Dejar de compartir (archivar) | Anfitrión | Retira a todos los miembros y deja de vigilar. La carpeta no se toca y el historial se conserva. Si se vuelve a compartir esa carpeta, se ofrece reanudar. |
+| Dejar de compartir (archivar) | Anfitrión | Retira a todos los miembros y deja de vigilar. La carpeta no se toca y el historial se conserva. Si se vuelve a compartir esa carpeta, se ofrece reanudar, y lo que cambió mientras tanto se recoge entonces (`D-89`). |
 | Eliminar el historial | Anfitrión | Purga, con desbloqueo local y estimación del espacio liberado. La carpeta nunca se toca. |
 
 **Lo que se limpia aunque se conserve todo (DUD-24):**
@@ -91,7 +91,7 @@ Los cambios hechos en disco no pasan por permisos ni aprobaciones (los hace el d
 
 | Protección | Comportamiento |
 |---|---|
-| **Entrada protegida** | Marca sobre un archivo o carpeta. Los borrados y sustituciones propuestos por miembros quedan en espera hasta que el propietario del anfitrión los aprueba. |
+| **Entrada protegida** | Marca sobre un archivo o carpeta. En el equipo donde está, la app pide una confirmación aparte para borrarla, sustituirla o moverla (`D-89`). Los borrados y sustituciones propuestos por miembros quedan en espera hasta que el propietario del anfitrión los aprueba. |
 | **Freno de cambios masivos** | Si un origen borra o modifica más de un umbral de entradas en poco tiempo, sus operaciones siguientes quedan en cuarentena hasta aprobación. Protege frente a ransomware o a un error en un miembro. Para el origen `disco`, el freno avisa y pausa la propagación, pero no puede impedir el cambio. |
 | **Cuota por miembro** | Límite de espacio que las propuestas de un miembro pueden ocupar en el anfitrión. Evita llenar el disco ajeno. |
 | **Límite de ritmo** | Tope de operaciones y de bytes por minuto y por miembro. |

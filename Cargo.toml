@@ -22,5 +22,13 @@ unwrap_used = "warn"            # en código de producción los errores se propa
 dbg_macro = "warn"
 todo = "warn"
 
+# Compilar las pruebas pedía mucha memoria y unos 40 GB de disco, casi todo datos para el
+# depurador. Se quedan los números de línea de los fallos, y solo en nuestro código.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 overflow-checks = true          # un desbordamiento aritmético aborta en vez de dar un valor silencioso

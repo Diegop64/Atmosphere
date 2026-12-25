@@ -4,7 +4,7 @@ titulo: Ver la carpeta compartida como estaba en el pasado
 fase: 1
 epica: E1.7 Viaje en el tiempo
 tamano: L
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.22, HU-1.26]
 vistas: [V-14]
 avisos: []
@@ -31,3 +31,7 @@ avisos: []
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-24, set N (`D-88`): un momento es un nº de cambio o una hora (el último cambio hasta el final de ese minuto). Listar 1 000 elementos con 100 000 entradas y 500 000 cambios: 81 ms el peor de 60 momentos en Windows, en modo suave (48 ms en Linux).
+  - Código: `core::pasado` (`Foto`), `app::nucleo::pasado`, `core::papelera::restaurar_version`; «Ver como estaba» en `app/ui/main.js`.
+  - Pruebas: `core/tests/pasado.rs` y la batería `fase1_set_n` (pasos 3, 4, 7, 8 y 9).

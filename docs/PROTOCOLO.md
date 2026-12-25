@@ -946,7 +946,7 @@ Cada entrada del registro del espacio (`space.sqlite`, tabla `log`) tiene un **c
 
 `log_id` empieza en 1 y crece de 1 en 1, sin huecos; nunca se borran entradas. `LOG_PAGE` en modo 3 devuelve exactamente un resumen por `log_id` (RP-32).
 
-**Valores de `accion`** (ASCII): `crear`, `nueva_version`, `mover`, `borrar` (a la papelera), `restaurar`, `purgar` (borrado definitivo), `proteger`, `desproteger`, `retirar`, `aprobar`, `denegar`, `miembro` (alta, cambio o baja de permisos), `cambio_de_epoca`, `abrir_espacio`, `cerrar_espacio`. **Valores de `resultado`:** `aplicada`, `conflicto`, `rechazada`, `pendiente`, `hecho`. Un valor desconocido que llega de otro equipo se muestra tal cual. Añadir valores exige una capacidad nueva.
+**Valores de `accion`** (ASCII): `crear`, `nueva_version`, `mover`, `borrar` (a la papelera), `restaurar`, `purgar` (borrado definitivo), `proteger`, `desproteger`, `retirar`, `aprobar`, `denegar`, `miembro` (alta, cambio o baja de permisos), `cambio_de_epoca`, `abrir_espacio` y `cerrar_espacio` (volver a compartir la carpeta y dejar de compartirla, `D-89`). **Valores de `resultado`:** `aplicada`, `conflicto`, `rechazada`, `pendiente`, `hecho`. Un valor desconocido que llega de otro equipo se muestra tal cual. Añadir valores exige una capacidad nueva.
 
 ```
 resumen(e)      = SHA-256(cuerpo(e))

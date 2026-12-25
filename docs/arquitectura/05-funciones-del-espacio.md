@@ -10,7 +10,8 @@
 - Comparar dos revisiones da la lista de entradas añadidas, modificadas, movidas y borradas.
 - **Contenido no conservado:** si una versión de la revisión pedida es `storage = none` (asset o archivo grande sobrescrito en disco), antes se busca el mismo contenido por hash en el resto del espacio. Si no está, la entrada aparece como "contenido no conservado"; al restaurar o descargar esa revisión (8.5) se omite y se lista aparte, nunca se sustituye por otro contenido (DUD-19).
 
-- **Devolver una carpeta entera a una fecha (`D-55`, fase 5).** Hasta entonces se restauran archivos sueltos y lo borrado. La restauración completa será un lote de operaciones con resumen previo (cuántos archivos vuelven, cuántos cambian de versión, cuántos van a la papelera), sin destruir nada y deshacible.
+- **Restaurar una carpeta aparte (`D-88`).** Una carpeta del pasado se puede recuperar como carpeta nueva, al lado de la de hoy y con la fecha en el nombre, sin tocar nada.
+- **Devolver una carpeta entera a una fecha (`D-55`, fase 5).** Hasta entonces se restauran archivos sueltos, lo borrado y carpetas aparte. La restauración completa será un lote de operaciones con resumen previo (cuántos archivos vuelven, cuántos cambian de versión, cuántos van a la papelera), sin destruir nada y deshacible.
 
 ### 6.9 Assets: sustituir o conservar ambas
 
@@ -37,7 +38,7 @@ Reglas:
 - **Mover o renombrar una carpeta** cambia una sola entrada: los descendientes cuelgan de ella por `parent_id` y no cambian. Mover una carpeta con 100 000 archivos es un único cambio.
 - **Borrar una carpeta** marca solo la carpeta. Su contenido deja de verse porque cuelga de ella. Para los miembros es una sola lápida.
 - **Restaurar una carpeta** devuelve lo que estaba activo dentro en el momento de borrarla. Restaurar un archivo suelto cuya carpeta fue borrada recrea solo las carpetas necesarias para llegar a él.
-- Si una carpeta contiene entradas protegidas, borrarla o moverla entera requiere la misma aprobación que la entrada protegida. La protección se hereda de las carpetas antecesoras en el momento de evaluar cada operación (DUD-10).
+- Si una carpeta contiene entradas protegidas, borrarla o moverla entera requiere la misma aprobación que la entrada protegida; en el propio equipo, la misma confirmación aparte (`D-89`). La protección se hereda de las carpetas antecesoras en el momento de evaluar cada operación (DUD-10).
 
 ### 6.11 Análisis al compartir una carpeta (`D-26`)
 

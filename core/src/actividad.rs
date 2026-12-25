@@ -24,6 +24,9 @@
 //! | `eliminado_fuera` | `borrar` «(fuera de Atmosphere)»: en el Explorador o el Finder (HU-1.27) | |
 //! | `eliminado_sin_copia` | `borrar` «(fuera de Atmosphere, sin copia)»: no se puede recuperar (A-15) | Sí |
 //! | `restaurada` | `restaurar` «(de la papelera)» (HU-1.26, HU-1.28) | |
+//! | `duplicado` | `crear` de un multimedia aparecido en el disco igual que otro que ya estaba (HU-1.32, ARQ 6.9) | Sí |
+//! | `protegido`, `desprotegido` | `proteger`, `desproteger` (HU-1.38) | |
+//! | `dejada`, `reanudada` | `cerrar_espacio` y `abrir_espacio`: dejó de compartirse y se volvió a compartir (HU-1.11) | |
 //! | `deshecha` | `borrar` «(deshecha)»: una carpeta nueva que se deshizo (HU-1.23) | |
 //!
 //! Lo que no está en la tabla (de otros equipos, o de fases posteriores) sale con su acción
@@ -75,6 +78,11 @@ pub const TIPOS: &[&str] = &[
     "eliminado_fuera",
     "eliminado_sin_copia",
     "restaurada",
+    "duplicado",
+    "protegido",
+    "desprotegido",
+    "dejada",
+    "reanudada",
 ];
 
 /// Entradas por página.
@@ -121,7 +129,32 @@ pub struct Entrada {
     pub equipo: Option<[u8; 32]>,
     /// Si es un aviso (V-05-E04).
     pub aviso: bool,
+    /// En un `duplicado`: el archivo igual que ya estaba y su ruta en ese momento.
+    pub duplicado_de: Option<([u8; 16], String)>,
 }
+
+/// El archivo que ya tenía, en la revisión de la entrada `l`, el mismo contenido con el que
+/// apareció un multimedia nuevo en el disco. Se mira al leer (cuando se anota `crear` aún no se
+/// ha leído el contenido): el registro no cambia. Como en A-05 (`D-87`), solo multimedia (con
+/// textos saltaría con cada licencia) y sin contar lo que estaba en la papelera.
+const DUPLICADO: &str = "(SELECT w.file_id FROM versions v1
+      JOIN versions w ON w.content_hash = v1.content_hash AND w.file_id <> v1.file_id
+                     AND w.version_id < v1.version_id
+      JOIN entry_revs r ON r.file_id = w.file_id AND r.version_id = w.version_id
+                       AND r.seq_from <= l.seq AND (r.seq_to IS NULL OR r.seq_to > l.seq)
+                       AND r.deleted = 0
+     WHERE v1.file_id = l.file_id AND v1.version_no = 1 AND v1.origin = 'disco'
+       AND v1.category = 'asset' AND v1.size > 0
+       AND NOT EXISTS (
+           WITH RECURSIVE sube(id) AS (
+               SELECT r.parent_id
+               UNION
+               SELECT p.parent_id FROM sube JOIN entry_revs p ON p.file_id = sube.id
+                  AND p.seq_from <= l.seq AND (p.seq_to IS NULL OR p.seq_to > l.seq))
+           SELECT 1 FROM sube JOIN entry_revs p ON p.file_id = sube.id
+              AND p.seq_from <= l.seq AND (p.seq_to IS NULL OR p.seq_to > l.seq)
+              AND p.deleted = 1)
+     ORDER BY w.version_id LIMIT 1)";
 
 /// Una página.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,10 +168,24 @@ pub struct Pagina {
 }
 
 /// Condición SQL de un tipo (sobre `log l`, con `:raiz` el `file_id` de la raíz).
-fn condicion(tipo: &str) -> Option<&'static str> {
-    Some(match tipo {
+fn condicion(tipo: &str) -> Option<String> {
+    let fija = match tipo {
         "compartir" => "(l.action = 'crear' AND l.file_id = :raiz)",
-        "anadir" => "(l.action = 'crear' AND (l.file_id IS NULL OR l.file_id <> :raiz))",
+        "anadir" => {
+            return Some(format!(
+                "(l.action = 'crear' AND (l.file_id IS NULL OR l.file_id <> :raiz)
+                  AND {DUPLICADO} IS NULL)"
+            ))
+        }
+        "duplicado" => {
+            return Some(format!(
+                "(l.action = 'crear' AND l.file_id <> :raiz AND {DUPLICADO} IS NOT NULL)"
+            ))
+        }
+        "protegido" => "(l.action = 'proteger')",
+        "desprotegido" => "(l.action = 'desproteger')",
+        "dejada" => "(l.action = 'cerrar_espacio')",
+        "reanudada" => "(l.action = 'abrir_espacio')",
         "version" => {
             "(l.action = 'nueva_version' AND coalesce(l.target, '') NOT LIKE :sin_espacio
               AND coalesce(l.target, '') NOT LIKE '% (desde Atmosphere)')"
@@ -176,7 +223,8 @@ fn condicion(tipo: &str) -> Option<&'static str> {
                    replace(substr(l.target, instr(l.target, ' → ') + 3), '/', '')))"
         }
         _ => return None,
-    })
+    };
+    Some(fija.to_string())
 }
 
 /// Separa «`ruta` (marca)» si la marca es de las que pone la app. En `mover`
@@ -232,6 +280,10 @@ pub fn tipo(accion: &str, es_raiz: bool, marca: Option<&str>) -> String {
         "borrar" if marca == Some(DESHECHA) => "deshecha",
         "borrar" => "papelera",
         "retirar" => "ignorada",
+        "proteger" => "protegido",
+        "desproteger" => "desprotegido",
+        "cerrar_espacio" => "dejada",
+        "abrir_espacio" => "reanudada",
         otra => otra,
     };
     t.to_string()
@@ -258,7 +310,7 @@ pub fn tipo_de(accion: &str, es_raiz: bool, elemento: &str, marca: Option<&str>)
 pub fn es_aviso(tipo: &str) -> bool {
     matches!(
         tipo,
-        "version_sin_copia" | "sobrescrita" | "eliminado_sin_copia"
+        "version_sin_copia" | "sobrescrita" | "eliminado_sin_copia" | "duplicado"
     )
 }
 
@@ -296,7 +348,7 @@ pub fn pagina(
         }
     }
     if !tipos.is_empty() {
-        let c: Option<Vec<&str>> = tipos.iter().map(|t| condicion(t)).collect();
+        let c: Option<Vec<String>> = tipos.iter().map(|t| condicion(t)).collect();
         let c = c.ok_or_else(|| {
             rusqlite::Error::ToSqlConversionFailure("tipo de actividad desconocido".into())
         })?;
@@ -358,7 +410,8 @@ pub fn pagina(
         st.query_row(nombres.as_slice(), |r| r.get(0))?
     };
     let sql = format!(
-        "SELECT l.id, l.ts, l.action, l.result, l.target, l.file_id, l.seq, d.device_id
+        "SELECT l.id, l.ts, l.action, l.result, l.target, l.file_id, l.seq, d.device_id,
+                CASE WHEN l.action = 'crear' THEN {DUPLICADO} END
            FROM log l LEFT JOIN devices d ON d.device_no = l.device_no
           WHERE {filtros} {} ORDER BY l.id DESC LIMIT :limite",
         if antes_de.is_some() {
@@ -389,7 +442,20 @@ pub fn pagina(
             let file_id: Option<Vec<u8>> = f.get(5)?;
             let (elemento, marca) = separar(&accion, target.as_deref().unwrap_or(""));
             let es_raiz = file_id.as_deref() == Some(&raiz[..]);
-            let tipo = tipo_de(&accion, es_raiz, &elemento, marca.as_deref());
+            let mut tipo = tipo_de(&accion, es_raiz, &elemento, marca.as_deref());
+            let seq: Option<i64> = f.get(6)?;
+            let igual: Option<[u8; 16]> = f
+                .get::<_, Option<Vec<u8>>>(8)?
+                .and_then(|v| v.try_into().ok());
+            let duplicado_de = match (igual, seq) {
+                (Some(x), Some(n)) if !es_raiz => {
+                    crate::pasado::Foto::nueva(&t, n)?.ruta(&x)?.map(|r| (x, r))
+                }
+                _ => None,
+            };
+            if duplicado_de.is_some() {
+                tipo = "duplicado".into();
+            }
             let equipo: Option<Vec<u8>> = f.get(7)?;
             entradas.push(Entrada {
                 log_id: f.get(0)?,
@@ -401,8 +467,9 @@ pub fn pagina(
                 elemento,
                 marca,
                 file_id: file_id.and_then(|v| v.try_into().ok()),
-                seq: f.get(6)?,
+                seq,
                 equipo: equipo.and_then(|v| v.try_into().ok()),
+                duplicado_de,
             });
         }
     }

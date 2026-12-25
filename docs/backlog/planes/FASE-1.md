@@ -416,7 +416,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-25, junto con el set O. Batería N (10 pasos, ninguno saltado) en `pruebas-2026-12-24_183554` y `pruebas-2026-12-25_013357`: listar 1 000 elementos con 100 000 entradas y 500 000 cambios, 81 ms el peor de 60 momentos (límite, 200 ms); 78 parejas de momentos iguales a las calculadas a mano; el proceso muerto al sacar un archivo de la papelera como estaba. Todas las demás baterías de la fase 1 y las dos de administrador, en verde en `pruebas-2026-12-24_184214` (17 de 19: fallaron la A y la N por las propias pruebas, corregidas y repetidas en `pruebas-2026-12-25_013357`, 351 de 351, con los tests rápidos; la app no cambió entre medias). Todo con `.\pruebas -Suave`. Sin probar todavía en el Mac. La revisión en la app, sin confirmar por el usuario. Decisiones en `D-88`. |
 | **Historias** | [HU-1.33](../historias/F1/HU-1.33.md) Ver la carpeta compartida como estaba en el pasado (L) · [HU-1.34](../historias/F1/HU-1.34.md) Comparar dos momentos de la carpeta compartida (M) — 5 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.8 · `INTERFAZ.md`, solo las fichas V-14 |
@@ -438,7 +439,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-25, junto con el set N. Batería O (13 pasos, ninguno saltado) en `pruebas-2026-12-24_183554` y `pruebas-2026-12-24_184214`: lo que no se conserva se dice, la carpeta del pasado se restaura aparte, lo protegido pide confirmación y una carpeta que se dejó de compartir vuelve con su historial, también si cambió de nombre (NTFS). Todas las demás baterías de la fase 1 y las dos de administrador, en verde en `pruebas-2026-12-24_184214` (17 de 19: fallaron la A y la N por las propias pruebas, corregidas y repetidas en `pruebas-2026-12-25_013357`, 351 de 351, con los tests rápidos; la app no cambió entre medias). Todo con `.\pruebas -Suave`. Sin probar todavía en el Mac. La revisión en la app, sin confirmar por el usuario. Arreglo del set G: restaurar una versión sobre un archivo sin copia ya no pierde lo que había. Decisiones en `D-88` (HU-1.35) y `D-89`. |
 | **Historias** | [HU-1.32](../historias/F1/HU-1.32.md) Foto sobrescrita desde el Explorador (S) · [HU-1.35](../historias/F1/HU-1.35.md) Contenido no conservado en el pasado (S) · [HU-1.38](../historias/F1/HU-1.38.md) Marcar archivos y carpetas como protegidos (S) · [HU-1.11](../historias/F1/HU-1.11.md) Dejar de compartir una carpeta y reanudar (S) — 4 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.6, 6.7, 6.8, 6.9, 6.10 · `INTERFAZ.md`, solo las fichas V-02, V-03, V-05, V-07, V-14 |
