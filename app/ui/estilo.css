@@ -67,6 +67,8 @@
   --movimiento: 150ms;
 
   /* Zonas (las cambia main.js) */
+  --menu-x: 0px;  /* dónde sale el menú contextual (lo pone main.js) */
+  --menu-y: 0px;
   --ancho-lateral: 232px;   /* 220-280 px */
   --ancho-panel: 300px;     /* 280-380 px */
 
@@ -250,6 +252,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 .menu-lista .atajo { color: var(--tenue); font-size: var(--t-pequeno); white-space: nowrap; }
 .menu-lista button span:first-child { white-space: nowrap; }
 .menu-lista button:disabled .atajo { color: var(--apagado); }
+.menu-lista.contextual { display: block; position: fixed; left: var(--menu-x); top: var(--menu-y); min-width: 260px; z-index: 40; }
 .menu-lista hr { border: 0; border-top: 1px solid var(--borde-suave); margin: var(--e1) 0; }
 
 /* ── Franja de aviso global (V-15-E04) ──────────────────────────────────── */
@@ -542,6 +545,20 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 .act-lista .act-fila.aviso { background: var(--aviso-fondo); }
 .act-lista .act-fila.seleccionada { background: var(--acento-suave); }
 .act-lista .act-fila.seleccionada::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--acento); }
+/* ── Aprobaciones y freno de seguridad (V-10, set P) ─────────────────────── */
+.aprobaciones { display: flex; flex-direction: column; min-height: 100%; }
+/* Lo pendiente se nota por la raya y el «(!)», no solo por el color. */
+.apr-tarjeta { margin: var(--e3) var(--e5) 0; padding: var(--e3) var(--e4); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); }
+.apr-tarjeta.activa { border-color: var(--aviso-borde); border-left-width: 4px; }
+.apr-tarjeta h3 { margin: 0 0 var(--e1); font-size: var(--t-seccion); }
+.apr-tarjeta p { margin: 0 0 var(--e2); }
+.apr-tarjeta .acciones-panel { margin-bottom: 0; }
+.apr-cambios { margin-top: var(--e3); max-height: 320px; overflow: auto; }
+.apr-cambios .ts-fila { grid-template-columns: minmax(180px, 1.6fr) 100px minmax(160px, 1fr); }
+.apr-cambios .ts-fila.cabecera { position: sticky; top: 0; background: var(--superficie); }
+.apr-resueltas { margin: var(--e5) 0; }
+.apr-resueltas > summary { margin: 0 var(--e5); color: var(--tenue); cursor: pointer; }
+
 /* ── Ver como estaba y comparar dos momentos (V-14, sets N y O) ─────────── */
 .pasado { display: flex; flex-direction: column; min-height: 100%; }
 /* El modo se nota por la forma, no solo por el color: borde entero y raya a la izquierda. */

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Estado** | v2.3 (`space.sqlite` en el esquema 7, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
-| **Fecha** | 2026-12-19 |
-| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql). Migración 5: [space-5.sql](esquema/migraciones/space-5.sql). Migración 6: [space-6.sql](esquema/migraciones/space-6.sql). Migración 7: [space-7.sql](esquema/migraciones/space-7.sql) |
-| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra), `core/tests/esquema_space_v5.rs`, la 5, `core/tests/esquema_space_v6.rs`, la 6, y `core/tests/esquema_space_v7.rs`, la 7 (claves de P-14, motivos y choques). Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
+| **Estado** | v2.6 (`space.sqlite` en el esquema 9, `device.sqlite` en el 3, réplicas en el 2) — corresponde a [ARQUITECTURA.md](ARQUITECTURA.md) v0.11 |
+| **Fecha** | 2026-12-28 |
+| **Archivos SQL** | Versión 1: [esquema/space.sql](esquema/space.sql) · [esquema/device.sql](esquema/device.sql) · [esquema/replica.sql](esquema/replica.sql). Migración 2: [space-2.sql](esquema/migraciones/space-2.sql) · [device-2.sql](esquema/migraciones/device-2.sql) · [replica-2.sql](esquema/migraciones/replica-2.sql). Migración 3: [space-3.sql](esquema/migraciones/space-3.sql) · [device-3.sql](esquema/migraciones/device-3.sql). Migración 4: [space-4.sql](esquema/migraciones/space-4.sql). Migración 5: [space-5.sql](esquema/migraciones/space-5.sql). Migración 6: [space-6.sql](esquema/migraciones/space-6.sql). Migración 7: [space-7.sql](esquema/migraciones/space-7.sql). Migración 8: [space-8.sql](esquema/migraciones/space-8.sql). Migración 9: [space-9.sql](esquema/migraciones/space-9.sql) |
+| **Comprobado** | Los tests de `core/tests/db.rs` crean las tres bases desde estos archivos y comprueban las restricciones, las tablas de solo añadir, las migraciones y que las consultas de la sección 6 usan índice. `core/tests/esquema_v2.rs` comprueba la migración 2 con datos y sus reglas nuevas; `core/tests/esquema_v3.rs`, la 3 de `device.sqlite`, `core/tests/esquema_space_v3.rs`, la 3 de `space.sqlite`, `core/tests/esquema_space_v4.rs`, la 4 (y que leer no migra), `core/tests/esquema_space_v5.rs`, la 5, `core/tests/esquema_space_v6.rs`, la 6, y `core/tests/esquema_space_v7.rs`, la 7 (claves de P-14, motivos y choques), y `core/tests/avalancha.rs`, la 9 (que buscar por nombre usa su índice). Con volumen real (TT-0.11): 999 bytes por entrada y 625 por cambio; listar una carpeta en cualquier revisión, 3,2 ms con 100 000 entradas y 500 000 cambios. |
 
 Este documento manda sobre los datos. Si la arquitectura y este documento discrepan en un nombre de tabla o de campo, vale este.
 
@@ -38,7 +38,7 @@ Por qué tres y no una:
 | Nombres | `name` es el nombre tal cual; `name_key` es la clave de PROTOCOLO P-14 (NFC, plegado completo de mayúsculas de Unicode 15.1 y NFC; desde la v2.0) y es la que garantiza que no haya dos iguales en una carpeta. `name_problem` dice por qué un nombre no vale en otros equipos (v2.0). |
 | Lo firmado | Se guardan los bytes exactos que se firmaron (`signed_bytes`) junto a la firma. Nunca se reconstruyen. |
 | Versión del esquema | `PRAGMA user_version`. Cada cambio de esquema es una migración numerada y probada. |
-| Ajustes de SQLite | Modo WAL. Claves foráneas activadas. Confirmación completa (`synchronous=FULL`) al aplicar propuestas de otros equipos; normal para lotes de cambios detectados en disco. |
+| Ajustes de SQLite | Modo WAL. Claves foráneas activadas. Confirmación completa (`synchronous=FULL`) en todo, salvo lo que se puede volver a leer de la carpeta: lo nuevo, con su primera preparación, y lo renombrado (`NORMAL`, `D-94`). El diario (WAL) lo vuelca un hilo aparte cuando no hay nada que escribir. |
 
 **Permisos** (campo `permissions`, suma de valores):
 
@@ -147,6 +147,15 @@ Estas no las puede imponer SQLite; son responsabilidad de la cola de operaciones
    - **`entries.protected`** es la marca propia; la heredada se calcula subiendo por `parent_id`. Ponerla o quitarla es una revisión: `changed_seq` y una entrada `proteger` o `desproteger`, sin fila en `entry_revs`.
    - **Dejar de compartir** pone `space.state = 'archivado'` y `hosted_spaces.state = 'archivado'`, con una entrada `cerrar_espacio` sin `seq`; reanudar, `activo` y `abrir_espacio`. Si la app muere entre las dos bases manda `device.sqlite`: al abrir una carpeta registrada como activa, `space.state` se vuelve a poner en `activo`.
    - **Un posible duplicado** no se guarda: sale de comparar la v1 de un multimedia (`origin = 'disco'`) con las versiones vigentes en esa revisión.
+24. **Dónde está la carpeta** (set P de la fase 1, `D-90`; HU-1.41).
+   - **La raíz** es `space.root_folder_fs_id` en `space.root_volume_id`; `root_path_last` es el último sitio conocido. Las rutas de `hosted_spaces` (`device.sqlite`) y de `space` se cambian juntas; si la app muere entre las dos, se vuelve a ofrecer.
+   - **Antes de confirmar un grupo de cambios de origen `disco`** se comprueba que la raíz sigue siendo esa. Si no, el grupo entero se rechaza y no se anota nada.
+   - **«No disponible» no se guarda**: se calcula al mirar el disco.
+25. **El freno de seguridad** (set P de la fase 1, `D-91`; HU-1.39).
+   - **Lo cuenta el escritor** leyendo el `log` tras cada petición, por origen (`disco`, `interfaz`). No hay contadores guardados: al abrir se rehacen leyendo la última semana.
+   - **Un `brake_events`** por activación. Sus cambios son las entradas de `log` de su origen entre `start_log` y `end_log`; mientras está `activo` y no ha acabado, `end_log`, `counted`, `deleted` y `modified` crecen. Al saltar, una entrada `freno` sin `seq`.
+   - **Decidir** lo pasa a `aceptado` o `revertido` con una entrada `aprobar`, «freno de seguridad: …». Restaurar escribe `recovered` y `lost`; hasta que termina sigue `activo`.
+   - **El número** es `brake_count` en `settings` de `device.sqlite`, y `brake_since` el momento desde el que cuenta (el último cambio del número).
 
 ### 3.4 Esquema
 
@@ -516,6 +525,27 @@ Archivo: [esquema/migraciones/space-7.sql](esquema/migraciones/space-7.sql). Usa
 | `entries.shareable` = `name_problem IS NULL` | Lo marcado es solo local |
 | Índice `entries_name` sobre `(parent_id, name_key) WHERE deleted = 0 AND shareable = 1` | INV-11 entre lo compartible; lo marcado puede repetir clave hasta que se renombre |
 
+### 3.11 Migración 8 (esquema v2.4)
+
+Archivo: [esquema/migraciones/space-8.sql](esquema/migraciones/space-8.sql). `brake_events` estaba vacía hasta ahora. Lo que cambia:
+
+| Qué | Por qué |
+|---|---|
+| `brake_events.start_log`, `end_log` | Qué parte del registro es la activación, para la lista de cambios (V-10-E03) |
+| `brake_events.ended_at` | Cuándo fue su último cambio |
+| `brake_events.deleted`, `modified` | El resumen de la tarjeta (V-10-E02) |
+| `brake_events.recovered`, `lost` | Lo que devolvió «Restaurar lo eliminado» y lo que no se pudo; `NULL` si no se ha pedido |
+
+### 3.12 Migración 9 (esquema v2.5)
+
+Archivo: [esquema/migraciones/space-9.sql](esquema/migraciones/space-9.sql) (`D-92`, `D-93`). No cambia ningún dato.
+
+| Qué | Por qué |
+|---|---|
+| Índice `entries_parent`, ahora por (`parent_id`, `name_key`) | Encontrar un elemento por su nombre en su carpeta sin repasar a sus hermanos, también lo marcado como «solo local», que no está en `entries_name` |
+| Índice `disk_state_indexando` (solo lo que está `indexando`) | Saber qué falta por preparar sin recorrer la lista |
+| `large_notified.opened_at` | Cuándo se avisó de un archivo grande al abrirlo desde la app (A-02, `D-93`); `NULL` si no se ha abierto |
+
 ## 4. `device.sqlite`
 
 ### 4.1 Tablas
@@ -549,7 +579,7 @@ Archivo: [esquema/migraciones/space-7.sql](esquema/migraciones/space-7.sql). Usa
 - **Permisos (P-19):** el esquema rechaza un permiso sin `ver` y `auditar` sin `leer`.
 - **Una carpeta ofrecida no se usa hasta aceptarla** (`D-65`): con `state = 'ofrecida'` no hay réplica, ni bandeja, ni testigo. Al aceptar pasa a `activo`; al rechazar, a `rechazada`, y solo se vuelve a preguntar si su `SPACE_STATE` cambia.
 - **Contra volver a un registro anterior (RP-25):** el mayor `admin_numero` firmado no se guarda aquí, sino en el almacén seguro del sistema, y se compara al arrancar.
-- **Ajustes de la app en `settings`** (clave y valor por defecto): `brake_count` = 100 (archivos en 5 minutos; 0 desactiva el freno), `idle_warn_min` = 5, `idle_close_min` = 20 (0 = no cerrar nunca), `run_in_background` = 1, `start_with_system` = 1, `cache_max_bytes`, `sent_max_bytes`.
+- **Ajustes de la app en `settings`** (clave y valor por defecto): `brake_count` = 100 (archivos en 5 minutos; 0 desactiva el freno), `brake_since` (desde cuándo cuenta, `D-91`), `idle_warn_min` = 5, `idle_close_min` = 20 (0 = no cerrar nunca), `run_in_background` = 1, `start_with_system` = 1, `cache_max_bytes`, `sent_max_bytes`.
 
 ### 4.3 Esquema
 
@@ -980,6 +1010,9 @@ SELECT (SELECT COALESCE(SUM(stored_len), 0) FROM chunks)
 | Cambio en el disco de un texto sin espacio libre por encima de la reserva (regla 17) | 1 modificada | cierra 1, abre 1 | +1 con `storage = 'none'` | Nada | +1 (`nueva_version`, «ruta (sin copia: falta espacio)») |
 | Recuperar la copia al volver el espacio (regla 17) | — | — | la versión pasa a `chunks` | Sus bloques | — |
 | Volver a una versión anterior (restaurar, regla 15) | 1 modificada | cierra 1, abre 1 | +1 (apunta a la restaurada) | Nada: los bloques ya existen; en un documento, el restaurado es una copia en el disco | +1 (`restaurar`), y la fila de `intents` se borra |
+| Salta el freno de seguridad (regla 25) | — | — | — | — | +1 (`freno`), y una fila en `brake_events` |
+| Decidir sobre el freno (regla 25) | — (las de restaurar, aparte) | — | — | — | +1 (`aprobar`) |
+| Cambiar de sitio la carpeta compartida (regla 24) | — | — | — | — | — |
 | Guardar sin cambios | — | — | — | — | — |
 | Propuesta rechazada o en conflicto | — | — | — | — | +1, y fila en `applied_ops` |
 | Cambiar las reglas: ignorar lo que estaba (o quitar la regla) | `excluded` en la entrada y todo lo de dentro | cierra 1, abre 1 por cada entrada más alta | — | — | +1 por cada entrada más alta («retirar» o «restaurar») |
@@ -1039,3 +1072,6 @@ El código crea las bases a partir de los archivos de `esquema/`, incrustados al
 | 2.2 | 2026-12-23 | Set M de la fase 1: regla 21 de 3.3 (añadir desde la app, intención `anadir`, `D-87`). Sin cambios en el esquema. |
 | 2.3 | 2026-12-24 | Sets N y O de la fase 1: reglas 22 y 23 de 3.3 (ver como estaba, `D-88`; protegidos, duplicados y dejar de compartir, `D-89`). Sin cambios en el esquema. |
 | 2.2 | 2026-12-22 | Set L de la fase 1: regla 20 de 3.3 (comprobar la carpeta, «Arreglar» y los temporales del arranque, `D-86`). Sin cambios en el esquema. |
+| 2.4 | 2026-12-25 | Set P de la fase 1: migración 8 de `space.sqlite` (sección 3.11), qué es cada activación del freno en `brake_events` (`D-91`). Reglas 24 y 25 de 3.3 (dónde está la carpeta, `D-90`; el freno) y sus filas en la sección 7. Ajuste `brake_since`. |
+| 2.5 | 2026-12-27 | Set Q de la fase 1: migración 9 de `space.sqlite` (sección 3.12): índices por nombre y de lo que falta por preparar (`D-92`) y `large_notified.opened_at` (`D-93`). |
+| 2.6 | 2026-12-28 | Set Q de la fase 1: qué se confirma sin esperar al disco y quién vuelca el diario (`D-94`). Sin migración. |

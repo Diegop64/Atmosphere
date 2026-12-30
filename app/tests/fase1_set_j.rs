@@ -484,8 +484,8 @@ fn fase1_set_j_renombrar_y_mover() {
         .conexion()
         .query_row("PRAGMA user_version", [], |f| f.get(0))
         .unwrap();
-    assert_eq!(version, 7);
-    r.ok("la lista nace con el esquema 7 (clave de P-14 y motivo de cada nombre)");
+    assert_eq!(version, 9);
+    r.ok("la lista nace con el esquema 9 (clave de P-14 y motivo de cada nombre)");
 
     // 3 ─────────────────────────────────────────────────────────────────────────────────
     r.paso("Tres versiones de «informe.txt» guardadas desde fuera");
@@ -1022,6 +1022,15 @@ fn fase1_set_j_renombrar_y_mover() {
              ALTER TABLE entries DROP COLUMN name_problem;
              UPDATE entries SET name_key = minusculas(name), shareable = 1;
              CREATE UNIQUE INDEX entries_name ON entries (parent_id, name_key) WHERE deleted = 0;
+             ALTER TABLE brake_events DROP COLUMN start_log;
+             ALTER TABLE brake_events DROP COLUMN end_log;
+             ALTER TABLE brake_events DROP COLUMN ended_at;
+             ALTER TABLE brake_events DROP COLUMN deleted;
+             ALTER TABLE brake_events DROP COLUMN modified;
+             ALTER TABLE brake_events DROP COLUMN recovered;
+             ALTER TABLE brake_events DROP COLUMN lost;
+             ALTER TABLE large_notified DROP COLUMN opened_at;
+             DROP INDEX disk_state_indexando;
              PRAGMA user_version = 6;
              COMMIT;",
         )
@@ -1045,7 +1054,7 @@ fn fase1_set_j_renombrar_y_mover() {
         .conexion()
         .query_row("PRAGMA user_version", [], |f| f.get(0))
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 9);
     drop(l);
     let (entradas2, marcadas2) = catalogo_coherente(&interna);
     assert_eq!((entradas2, marcadas2), (entradas, 1));
@@ -1059,7 +1068,7 @@ fn fase1_set_j_renombrar_y_mover() {
     let c = n.comprobar_registro(Some(&e.id)).unwrap();
     assert!(c[0].resultado.correcta);
     r.ok(&format!(
-        "al abrir, migrada a la 7: {entradas2} claves rehechas con P-14, el choque de Café vuelve a marcarse en el mismo, y el registro sigue correcto"
+        "al abrir, migrada a la 9: {entradas2} claves rehechas con P-14, el choque de Café vuelve a marcarse en el mismo, y el registro sigue correcto"
     ));
     r.fin();
 }

@@ -1029,22 +1029,30 @@ impl Lector {
             [],
             |r| r.get(0),
         )?;
-        // La base y su diario; no el `-shm`, que es un índice en memoria que SQLite crea al
-        // abrir y borra al cerrar (32 KB que aparecen y desaparecen solos).
-        let mut base = 0;
-        for sufijo in ["", "-wal"] {
-            let a = self.carpeta.join(format!("{ARCHIVO_SPACE}{sufijo}"));
-            base += std::fs::metadata(a).map_or(0, |m| m.len());
-        }
         // Lo que solo usa la papelera (set K) se cuenta aparte del historial.
         let papelera = crate::papelera::ocupa(&self.conn)?;
-        Ok(Ocupacion {
+        let mut o = Ocupacion {
             archivos: n(archivos),
             historial: (n(paquetes) + n(enteros)).saturating_sub(papelera),
             papelera,
-            lista_y_registro: base,
-            temporales: tamano_de_carpeta(&self.carpeta.join("staging")),
-        })
+            lista_y_registro: 0,
+            temporales: 0,
+        };
+        self.ocupacion_en_disco(&mut o);
+        Ok(o)
+    }
+
+    /// La parte de [`Lector::ocupacion`] que se mira en el disco, no en la lista: no cuesta
+    /// nada repetirla.
+    pub fn ocupacion_en_disco(&self, o: &mut Ocupacion) {
+        // La base y su diario; no el `-shm`, que es un índice en memoria que SQLite crea al
+        // abrir y borra al cerrar (32 KB que aparecen y desaparecen solos).
+        o.lista_y_registro = 0;
+        for sufijo in ["", "-wal"] {
+            let a = self.carpeta.join(format!("{ARCHIVO_SPACE}{sufijo}"));
+            o.lista_y_registro += std::fs::metadata(a).map_or(0, |m| m.len());
+        }
+        o.temporales = tamano_de_carpeta(&self.carpeta.join("staging"));
     }
 
     /// Las versiones de un archivo, de la más reciente a la más antigua (V-03.a, HU-1.14).
@@ -1232,6 +1240,45 @@ impl Lector {
         Ok(None)
     }
 
+    /// Si un archivo es de los de [`Lector::grandes`] y todavía no se ha avisado de él al
+    /// abrirlo desde la app (`D-93`).
+    pub fn grande_sin_abrir(&self, file_id: &[u8; 16]) -> Result<Option<Grande>, ErrorEspacio> {
+        let umbral = self.ajustes()?.umbral_grande;
+        let fila: Option<(i64, String, bool)> = self
+            .conn
+            .query_row(
+                "SELECT v.size, v.category,
+                        EXISTS (SELECT 1 FROM large_notified n WHERE n.file_id = e.file_id)
+                   FROM entries e
+                   JOIN versions v ON v.version_id = e.current_version_id
+                  WHERE e.file_id = ?1 AND e.deleted = 0 AND e.excluded = 0
+                    AND v.category IN ('texto', 'binario') AND v.size > ?2
+                    AND NOT EXISTS (SELECT 1 FROM large_notified n
+                                     WHERE n.file_id = e.file_id AND n.opened_at IS NOT NULL)",
+                params![&file_id[..], i64::try_from(umbral).unwrap_or(i64::MAX)],
+                |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)),
+            )
+            .optional()?;
+        let Some((tam, categoria, avisado)) = fila else {
+            return Ok(None);
+        };
+        let Some(ruta) = self.ruta_de(file_id)? else {
+            return Ok(None);
+        };
+        if crate::reglas::politica(&self.reglas()?, &ruta, false).0
+            != crate::reglas::Politica::Versionar
+        {
+            return Ok(None);
+        }
+        Ok(Some(Grande {
+            file_id: *file_id,
+            ruta,
+            tamano: u64::try_from(tam).unwrap_or(0),
+            categoria,
+            avisado,
+        }))
+    }
+
     /// Las entradas activas con su identificador del sistema de archivos (`fs_id`: la
     /// referencia NTFS, el inodo), su ruta y si son carpeta; la raíz, con ruta `""`. Para
     /// leer el diario USN (HU-1.21).
@@ -1319,11 +1366,15 @@ impl Lector {
             return Ok(Some(actual));
         }
         let mut st = self.conn.prepare_cached(
-            "SELECT file_id FROM entries WHERE parent_id = ?1 AND name = ?2 AND deleted = 0",
+            "SELECT file_id FROM entries
+              WHERE parent_id = ?1 AND name_key = ?3 AND name = ?2 AND deleted = 0",
         )?;
         for parte in ruta.split('/') {
             let id: Option<Vec<u8>> = st
-                .query_row(params![&actual[..], parte], |f| f.get(0))
+                .query_row(
+                    params![&actual[..], parte, crate::nombres::clave(parte)],
+                    |f| f.get(0),
+                )
                 .optional()?;
             match id.and_then(|v| <[u8; 16]>::try_from(v).ok()) {
                 Some(x) => actual = x,

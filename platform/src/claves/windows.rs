@@ -53,6 +53,14 @@ fn ancho(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Lo que se espera antes de volver a pedir algo al TPM que ha fallado de paso.
+const REINTENTOS: [std::time::Duration; 4] = [
+    std::time::Duration::from_millis(250),
+    std::time::Duration::from_millis(500),
+    std::time::Duration::from_secs(1),
+    std::time::Duration::from_secs(2),
+];
+
 /// Un HRESULT negativo es un error.
 fn hr(que: &'static str, r: HRESULT) -> Result<(), ErrorClaves> {
     if r < 0 {
@@ -227,7 +235,25 @@ impl ClaveGuardada {
     /// Crea la clave `nombre`, no exportable. **Nunca sustituye una que ya exista**: en ese
     /// caso da [`ErrorClaves::YaExiste`] y la que había sigue intacta (HU-1.54; en la fase 0
     /// se creaba con `NCRYPT_OVERWRITE_KEY_FLAG`).
+    ///
+    /// El servicio del TPM atiende a todo el equipo (BitLocker, Hello, otros programas) y a veces
+    /// rechaza una petición que un instante después acepta: esos errores se reintentan unas
+    /// pocas veces ([`super::pasajero`]). Nunca se cambia por eso de almacén.
     pub fn crear(almacen: Almacen, nombre: &str) -> Result<Self, ErrorClaves> {
+        for espera in REINTENTOS {
+            match Self::crear_una_vez(almacen, nombre) {
+                Err(e) if e.codigo().is_some_and(super::pasajero) => {
+                    // Que se vea: si pasa a menudo, no es de paso.
+                    eprintln!("     ▲ el TPM ha rechazado crear la clave y se reintenta: {e}");
+                    std::thread::sleep(espera);
+                }
+                r => return r,
+            }
+        }
+        Self::crear_una_vez(almacen, nombre)
+    }
+
+    fn crear_una_vez(almacen: Almacen, nombre: &str) -> Result<Self, ErrorClaves> {
         let prov = Proveedor::abrir(almacen)?;
         let n = ancho(nombre);
         let mut h: NCRYPT_KEY_HANDLE = 0;

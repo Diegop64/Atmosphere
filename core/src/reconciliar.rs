@@ -14,7 +14,8 @@
 //!    sus bloques). [`leido`] decide: **con la misma huella no hay versión nueva**
 //!    (HU-1.13), solo se anota el tamaño y la fecha; con otra, una versión de origen `disco`.
 //! 3. Todo va al escritor único ([`crate::cola::Cola::aplicar_disco`]): una revisión por
-//!    grupo, en una transacción (ARQ 6.4.1).
+//!    grupo, en una transacción (ARQ 6.4.1). Con más de [`POR_CONFIRMAR`] versiones o borrados,
+//!    son varias.
 //!
 //! Un guardado «seguro» (temporal, quitar el original y renombrar, como hace Word) cambia el
 //! identificador del archivo, pero la ruta es la misma cuando se mira tras la ventana de
@@ -857,7 +858,20 @@ fn aplicar_vuelta(
     let lector =
         crate::espacio::Lector::abrir(cola.carpeta_interna()).map_err(|e| e.to_string())?;
     let conn = lector.conexion();
-    let decisiones = decidir(conn, raiz, observados).map_err(|e| e.to_string())?;
+    let mut g = Grupo::default();
+    // Lo que la app está moviendo ahora mismo se mira después, ya en la lista.
+    let observados: Vec<Observado> = observados
+        .iter()
+        .filter(|o| {
+            let ahora = cola.se_esta_organizando(o.ruta.trim_matches('/'));
+            if ahora {
+                g.reintentar.push(o.ruta.clone());
+            }
+            !ahora
+        })
+        .cloned()
+        .collect();
+    let decisiones = decidir(conn, raiz, &observados).map_err(|e| e.to_string())?;
     let (param, umbral) = crate::indexar::parametros(conn).map_err(|e| e.to_string())?;
     let raiz_id: [u8; 16] = conn
         .query_row("SELECT root_file_id FROM space", [], |f| id16(f.get(0)?))
@@ -867,14 +881,14 @@ fn aplicar_vuelta(
     let sin_espacio = cola.sin_espacio();
     let whole = cola.carpeta_interna().join("whole");
     let mut compresor = None;
-    let mut g = Grupo::default();
     let mut cambios = Vec::new();
     let mut ruta_de_estado: HashMap<[u8; 16], String> = HashMap::new();
     // Lo movido en este grupo y lo que hay que volver a mirar en su sitio nuevo.
     let mut movidos: std::collections::HashSet<[u8; 16]> = std::collections::HashSet::new();
     let mut carpetas_movidas: Vec<[u8; 16]> = Vec::new();
     let mut otra_vuelta: Vec<Observado> = Vec::new();
-    for (d, o) in decisiones.into_iter().zip(observados) {
+    let mut sustituidos: std::collections::HashSet<[u8; 16]> = std::collections::HashSet::new();
+    for (d, o) in decisiones.into_iter().zip(&observados) {
         if let Decision::Estado { file_id, .. } = &d {
             ruta_de_estado.insert(*file_id, o.ruta.clone());
         }
@@ -898,6 +912,7 @@ fn aplicar_vuelta(
             } => {
                 if sustituido {
                     otra_vuelta.push(o.clone());
+                    sustituidos.insert(file_id);
                 }
                 cambios.push(CambioDisco::Borrado { file_id, ruta });
             }
@@ -1054,6 +1069,25 @@ fn aplicar_vuelta(
             _ => true,
         });
     }
+    // Antes de anotar que algo se ha borrado, se vuelve a mirar, con la carpeta compartida en su
+    // sitio justo antes y justo después (HU-1.41, INV-04). Se miró hace un rato, y puede que
+    // entonces faltara ella: si ya ha vuelto, no se ha borrado nada.
+    cambios.retain(|c| match c {
+        CambioDisco::Borrado { file_id, ruta } if !sustituidos.contains(file_id) => {
+            let falta = cola.raiz_presente()
+                && !cola.se_esta_organizando(ruta)
+                && !(nombres::ruta_en_disco(raiz, ruta)
+                    .symlink_metadata()
+                    .is_ok()
+                    && existe_tal_cual(raiz, ruta))
+                && cola.raiz_presente();
+            if !falta {
+                g.reintentar.push(ruta.clone());
+            }
+            falta
+        }
+        _ => true,
+    });
     // Lo borrado dentro de otra carpeta borrada en este mismo grupo va con ella.
     let carpetas_borradas: Vec<String> = cambios
         .iter()
@@ -1069,7 +1103,13 @@ fn aplicar_vuelta(
         });
     }
     drop(lector);
-    g.resumen = cola.aplicar_disco(cambios)?;
+    for parte in partir(cambios) {
+        let resumen = cola.aplicar_disco(parte)?;
+        g.sumar(Grupo {
+            resumen,
+            ..Grupo::default()
+        });
+    }
     for id in &g.resumen.reintentar {
         if let Some(r) = ruta_de_estado.get(id) {
             g.reintentar.push(r.clone());
@@ -1086,6 +1126,31 @@ fn aplicar_vuelta(
     Ok(g)
 }
 
+/// Versiones y borrados que se confirman de una vez. Cada confirmación espera a que el disco lo
+/// tenga, y con el disco ocupado 500 tardaban unos 4 s en el PC: quien renombraba un archivo
+/// esperaba detrás (HU-1.44, `D-94`).
+const POR_CONFIRMAR: usize = 100;
+
+/// Parte los cambios, en su orden, en grupos con [`POR_CONFIRMAR`] versiones y borrados como
+/// mucho. Lo demás no espera al disco y no cuenta.
+fn partir(cambios: Vec<CambioDisco>) -> Vec<Vec<CambioDisco>> {
+    let mut partes = vec![Vec::new()];
+    let mut van = 0;
+    for c in cambios {
+        if matches!(c, CambioDisco::Version { .. } | CambioDisco::Borrado { .. }) {
+            if van == POR_CONFIRMAR {
+                partes.push(Vec::new());
+                van = 0;
+            }
+            van += 1;
+        }
+        if let Some(p) = partes.last_mut() {
+            p.push(c);
+        }
+    }
+    partes
+}
+
 impl Grupo {
     fn sumar(&mut self, o: Grupo) {
         let r = &mut self.resumen;
@@ -1094,6 +1159,8 @@ impl Grupo {
         r.sin_cambios += s.sin_cambios;
         r.nuevos += s.nuevos;
         r.ausentes += s.ausentes;
+        r.borrados += s.borrados;
+        r.sin_recuperar.extend(s.sin_recuperar);
         r.movidos += s.movidos;
         r.no_conservadas += s.no_conservadas;
         r.purgadas += s.purgadas;
@@ -1101,7 +1168,7 @@ impl Grupo {
         r.sin_espacio += s.sin_espacio;
         r.reintentar.extend(s.reintentar);
         r.seq = s.seq.or(r.seq);
-        r.us_transaccion += s.us_transaccion;
+        r.us_transaccion = r.us_transaccion.max(s.us_transaccion);
         self.reintentar.extend(o.reintentar);
         self.en_uso.extend(o.en_uso);
         self.versionadas.extend(o.versionadas);

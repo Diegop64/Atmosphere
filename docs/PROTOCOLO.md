@@ -946,7 +946,7 @@ Cada entrada del registro del espacio (`space.sqlite`, tabla `log`) tiene un **c
 
 `log_id` empieza en 1 y crece de 1 en 1, sin huecos; nunca se borran entradas. `LOG_PAGE` en modo 3 devuelve exactamente un resumen por `log_id` (RP-32).
 
-**Valores de `accion`** (ASCII): `crear`, `nueva_version`, `mover`, `borrar` (a la papelera), `restaurar`, `purgar` (borrado definitivo), `proteger`, `desproteger`, `retirar`, `aprobar`, `denegar`, `miembro` (alta, cambio o baja de permisos), `cambio_de_epoca`, `abrir_espacio` y `cerrar_espacio` (volver a compartir la carpeta y dejar de compartirla, `D-89`). **Valores de `resultado`:** `aplicada`, `conflicto`, `rechazada`, `pendiente`, `hecho`. Un valor desconocido que llega de otro equipo se muestra tal cual. Añadir valores exige una capacidad nueva.
+**Valores de `accion`** (ASCII): `crear`, `nueva_version`, `mover`, `borrar` (a la papelera), `restaurar`, `purgar` (borrado definitivo), `proteger`, `desproteger`, `retirar`, `aprobar`, `denegar`, `miembro` (alta, cambio o baja de permisos), `cambio_de_epoca`, `abrir_espacio` y `cerrar_espacio` (volver a compartir la carpeta y dejar de compartirla, `D-89`), `freno` (saltó el freno de seguridad, `D-91`; lo que se decide es un `aprobar`). **Valores de `resultado`:** `aplicada`, `conflicto`, `rechazada`, `pendiente`, `hecho`. Un valor desconocido que llega de otro equipo se muestra tal cual. Añadir valores exige una capacidad nueva.
 
 ```
 resumen(e)      = SHA-256(cuerpo(e))
@@ -1471,3 +1471,4 @@ Lo que no estaba decidido en la arquitectura, o que la cambia. Cada punto lleva 
 | 1.0 | 2026-11-28 | Primera versión (set H, sesión 1). Revisión independiente (sesión 2): 0 críticos, 13 altos, 15 medios, 9 bajos. Corregidos los 13 altos (RP-01 a RP-13) y RP-29 |
 | 1.1 | 2026-11-28 | Decisiones de los autores: `D-64` a `D-68`, P-1 a P-19 (P-6 y P-15 cambiados respecto a la propuesta). Aplicados los hallazgos medios y bajos RP-14 a RP-37 |
 | 1.1 | 2026-12-17 | Aclaración sin cambio de formato: en la fase 1 los puntos de control llevan `catalog_hash` a cero y no se envían (5.3, `D-83`) |
+| 1.1 | 2026-12-25 | Sin cambio de formato: valor `freno` de `accion` (5.3, `D-91`), antes de que exista ningún otro equipo que lo lea |

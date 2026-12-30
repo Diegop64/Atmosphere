@@ -34,13 +34,17 @@ use crate::reglas::{self, Politica, Regla};
 
 mod ajustes;
 mod anadir;
+mod freno;
 mod papelera;
+mod preparados;
 mod proteger;
 mod restaurar;
 pub mod sin_espacio;
+mod volcado;
 
 pub use ajustes::{Ajuste, UMBRAL_GRANDE_MAX, UMBRAL_GRANDE_MIN};
 pub use anadir::{Datos as DatosAnadir, Sustituido, INTENCION_ANADIR};
+pub use freno::Decision;
 pub use papelera::SinRecuperar;
 pub(crate) use restaurar::nombres_en_intenciones;
 pub use restaurar::{
@@ -108,9 +112,15 @@ enum Peticion {
         lotes: Receiver<Lote>,
         respuesta: Sender<Result<ResumenAlta, String>>,
     },
+    /// Parte de un lote de lo preparado: se escribe, pero no se confirma.
     Indexados {
         lote: Vec<Indexado>,
-        respuesta: Sender<Result<HechoLote, String>>,
+        respuesta: Sender<Result<preparados::Escrito, String>>,
+    },
+    /// Confirma lo escrito con [`Peticion::Indexados`]. `forzado`: lo que ya está en el disco.
+    ConfirmarIndexados {
+        forzado: Option<u64>,
+        respuesta: Sender<Result<(), String>>,
     },
     Reglas {
         reglas: Vec<Regla>,
@@ -123,10 +133,17 @@ enum Peticion {
     },
     Disco {
         cambios: Vec<CambioDisco>,
+        /// Lo ha pedido alguien en la ventana y está esperando.
+        usuario: bool,
         respuesta: Sender<Result<ResumenDisco, String>>,
     },
     Sincronia {
         normal: bool,
+    },
+    /// Devolver al disco lo que ocupa el diario de la base ([`volcado`]), si no se ha escrito
+    /// nada desde que se volcó.
+    Recortar {
+        marca: u64,
     },
     Cifras {
         cifras: Vec<(i64, u64, u64)>,
@@ -166,6 +183,156 @@ enum Peticion {
     },
     /// Algo que se hace con el escritor (la papelera, set K): se ejecuta en su hilo.
     Ejecutar(Box<dyn FnOnce(&mut Escritor) + Send>),
+}
+
+impl Peticion {
+    /// Si es trabajo de fondo: lo que pide alguien desde la ventana va delante (`D-94`).
+    fn de_fondo(&self) -> bool {
+        match self {
+            Peticion::AltaInicial { .. }
+            | Peticion::Indexados { .. }
+            | Peticion::ConfirmarIndexados { .. }
+            | Peticion::Incorporar { .. }
+            | Peticion::Sincronia { .. }
+            | Peticion::Recortar { .. }
+            | Peticion::Cifras { .. }
+            | Peticion::Estados { .. }
+            | Peticion::Punto { .. }
+            | Peticion::Recuperar { .. } => true,
+            Peticion::Disco { usuario, .. } => !usuario,
+            Peticion::Reglas { .. }
+            | Peticion::QuitarCarpeta { .. }
+            | Peticion::Restaurar { .. }
+            | Peticion::CancelarRestauracion { .. }
+            | Peticion::Ajuste { .. }
+            | Peticion::Ejecutar(_) => false,
+        }
+    }
+
+    /// Para decir a qué se espera ([`crate::esperas`]).
+    fn nombre(&self) -> &'static str {
+        match self {
+            Peticion::AltaInicial { .. } => "alta",
+            Peticion::Indexados { .. } => "escribir lo preparado",
+            Peticion::ConfirmarIndexados { .. } => "confirmar lo preparado",
+            Peticion::Disco {
+                cambios, usuario, ..
+            } => match (usuario, releible(cambios)) {
+                (true, _) => "organizar",
+                (_, true) => "disco, releíble",
+                _ => "disco, con versiones o borrados",
+            },
+            Peticion::Punto { .. } => "punto firmado",
+            Peticion::Recortar { .. } => "recortar el diario",
+            _ => "otra",
+        }
+    }
+
+    /// Si se puede atender con lo preparado escrito y sin confirmar: no toca los paquetes.
+    fn respeta_lo_escrito(&self) -> bool {
+        match self {
+            Peticion::Indexados { .. }
+            | Peticion::ConfirmarIndexados { .. }
+            | Peticion::Sincronia { .. }
+            | Peticion::Recortar { .. }
+            | Peticion::Cifras { .. }
+            | Peticion::Estados { .. }
+            | Peticion::Ajuste { .. } => true,
+            Peticion::Disco { cambios, .. } => releible(cambios),
+            _ => false,
+        }
+    }
+}
+
+/// Si todo el grupo se puede volver a leer de la carpeta compartida: lo nuevo, lo renombrado o
+/// movido y lo que se sabe del disco. No lo son las versiones (el contenido de antes ya no está)
+/// ni lo borrado. Se confirma sin esperar al disco: si se va la luz, la lectura al abrir lo
+/// vuelve a encontrar (HU-1.44, `D-94`).
+fn releible(cambios: &[CambioDisco]) -> bool {
+    cambios.iter().all(|c| {
+        matches!(
+            c,
+            CambioDisco::Nuevos(_) | CambioDisco::Mover { .. } | CambioDisco::Estado { .. }
+        )
+    })
+}
+
+/// Por dónde llegan las peticiones: las de la ventana y las de fondo. Cada petición manda
+/// también un aviso, después de ella: por cada aviso hay al menos una esperando.
+#[derive(Debug, Clone)]
+struct Buzon {
+    usuario: Sender<Peticion>,
+    fondo: Sender<Peticion>,
+    aviso: Sender<()>,
+}
+
+struct Llegadas {
+    usuario: Receiver<Peticion>,
+    fondo: Receiver<Peticion>,
+    aviso: Receiver<()>,
+}
+
+impl Buzon {
+    fn nuevo() -> (Self, Llegadas) {
+        let (usuario, u) = mpsc::channel();
+        let (fondo, f) = mpsc::channel();
+        let (aviso, a) = mpsc::channel();
+        (
+            Self {
+                usuario,
+                fondo,
+                aviso,
+            },
+            Llegadas {
+                usuario: u,
+                fondo: f,
+                aviso: a,
+            },
+        )
+    }
+
+    fn send(&self, p: Peticion) -> Result<(), ()> {
+        let a = if p.de_fondo() {
+            &self.fondo
+        } else {
+            &self.usuario
+        };
+        a.send(p).map_err(|_| ())?;
+        self.aviso.send(()).map_err(|_| ())
+    }
+}
+
+/// Lo que se está moviendo, hasta que se suelta ([`Cola::organizando`]).
+#[derive(Debug)]
+pub struct Organizando<'a> {
+    cola: &'a Cola,
+    rutas: Vec<String>,
+}
+
+impl Drop for Organizando<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut o) = self.cola.organizando.lock() {
+            for r in &self.rutas {
+                if let Some(i) = o.iter().position(|x| x == r) {
+                    o.swap_remove(i);
+                }
+            }
+        }
+    }
+}
+
+impl Iterator for Llegadas {
+    type Item = Peticion;
+
+    /// La siguiente, con las de la ventana delante. `None` cuando la cola se cierra y no queda
+    /// ninguna.
+    fn next(&mut self) -> Option<Peticion> {
+        self.aviso.recv().ok()?;
+        self.usuario
+            .try_recv()
+            .or_else(|_| self.fondo.try_recv())
+            .ok()
+    }
 }
 
 /// Lo que hizo un grupo de cambios de origen `disco` (set E, `D-78`).
@@ -220,16 +387,41 @@ pub struct CambioReglas {
     pub seq: Option<i64>,
 }
 
+/// Por qué no se anota nada como borrado o desaparecido: la carpeta compartida entera no está
+/// donde estaba (disco desconectado, carpeta movida; HU-1.41, INV-04).
+pub const SIN_RAIZ: &str = "la carpeta compartida no está en su sitio";
+
+/// Dice si la carpeta compartida sigue en su sitio y es la misma.
+#[derive(Default)]
+struct Raiz(std::sync::OnceLock<Box<dyn Fn() -> bool + Send + Sync>>);
+
+impl std::fmt::Debug for Raiz {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Raiz({})", self.0.get().is_some())
+    }
+}
+
 /// La cola de un espacio. Al soltarla, el escritor termina lo que tenga entre manos y se
 /// cierra.
 #[derive(Debug)]
 pub struct Cola {
-    tx: Option<Sender<Peticion>>,
+    tx: Option<Buzon>,
     hilo: Option<JoinHandle<()>>,
+    volcado: Option<volcado::Volcado>,
     carpeta_interna: PathBuf,
     /// Falta espacio en el disco por encima de la reserva (HU-1.40): lo dice la app.
     sin_espacio: std::sync::atomic::AtomicBool,
+    /// Cómo saber si la carpeta compartida sigue en su sitio (HU-1.41): lo dice la app.
+    raiz: Raiz,
+    /// Lo que la app está moviendo ahora mismo ([`Cola::organizando`]).
+    organizando: std::sync::Mutex<Vec<String>>,
+    /// Ver [`Cola::marca`].
+    marca: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
+
+/// Las marcas de cada cola empiezan en un número distinto: nunca se confunden las de una con
+/// las de otra abierta después en la misma carpeta.
+static COLAS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Cola {
     /// Abre el escritor del espacio de `carpeta_interna`. `equipo` es el ID de quien hace las
@@ -246,19 +438,43 @@ impl Cola {
         escritor.recuperar_incorporar()?;
         // Set M: las sustituciones al añadir, cortadas a mitad (HU-1.30).
         escritor.recuperar_anadir()?;
-        let (tx, rx) = mpsc::channel::<Peticion>();
+        let (tx, rx) = Buzon::nuevo();
+        let marca = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(
+            COLAS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) << 40,
+        ));
+        let marca2 = marca.clone();
+        let volcado = {
+            let tx = tx.clone();
+            volcado::Volcado::iniciar(
+                &carpeta_interna.join("space.sqlite"),
+                &marca,
+                move |marca| {
+                    let _ = tx.send(Peticion::Recortar { marca });
+                },
+            )?
+        };
         let hilo = std::thread::Builder::new()
             .name("atm-escritor".into())
             .spawn(move || {
                 for p in rx {
-                    match p {
+                    // Impar mientras escribe (ver `Cola::marca`).
+                    marca2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if !p.respeta_lo_escrito() {
+                        escritor.cerrar_escrito();
+                    }
+                    let que = p.nombre();
+                    crate::esperas::medir(format_args!("escritor: petición «{que}»"), || match p
+                    {
                         Peticion::AltaInicial { lotes, respuesta } => {
                             let r = escritor.alta_inicial(&lotes).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
                         Peticion::Indexados { lote, respuesta } => {
-                            let r = escritor.indexados(lote).map_err(|e| e.to_string());
+                            let r = escritor.escribir_indexados(lote).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
+                        }
+                        Peticion::ConfirmarIndexados { forzado, respuesta } => {
+                            let _ = respuesta.send(escritor.confirmar_indexados(forzado));
                         }
                         Peticion::Reglas { reglas, respuesta } => {
                             let r = escritor.cambiar_reglas(&reglas).map_err(|e| e.to_string());
@@ -274,9 +490,18 @@ impl Cola {
                                 .map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
                         }
-                        Peticion::Disco { cambios, respuesta } => {
+                        Peticion::Disco {
+                            cambios, respuesta, ..
+                        } => {
                             let r = escritor.aplicar_disco(cambios).map_err(|e| e.to_string());
                             let _ = respuesta.send(r);
+                        }
+                        Peticion::Recortar { marca } => {
+                            // La de ahora ya cuenta esta petición.
+                            let ahora = marca2.load(std::sync::atomic::Ordering::SeqCst);
+                            if ahora == marca + 1 {
+                                let _ = volcado::recortar(escritor.alm.conexion());
+                            }
                         }
                         Peticion::Sincronia { normal } => escritor.sincronia_normal = normal,
                         Peticion::Cifras { cifras, respuesta } => {
@@ -328,14 +553,62 @@ impl Cola {
                             let _ = respuesta.send(r);
                         }
                         Peticion::Ejecutar(f) => f(&mut escritor),
-                    }
+                    });
+                    // HU-1.39: lo que se acaba de anotar puede hacer saltar el freno. Un fallo
+                    // aquí no estropea nada: se vuelve a mirar con lo siguiente.
+                    let _ = escritor.mirar_freno();
+                    marca2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
+                escritor.cerrar_escrito();
             })?;
         Ok(Self {
             tx: Some(tx),
             hilo: Some(hilo),
+            volcado: Some(volcado),
             carpeta_interna: carpeta_interna.to_path_buf(),
             sin_espacio: std::sync::atomic::AtomicBool::new(false),
+            raiz: Raiz::default(),
+            organizando: std::sync::Mutex::default(),
+            marca,
+        })
+    }
+
+    /// Cambia cada vez que el escritor hace algo: con la misma marca, y si es par, la base
+    /// está igual (es el único que escribe en ella). Impar: está escribiendo. Sirve para no
+    /// repetir cuentas que recorren toda la lista (HU-1.44, `D-92`).
+    pub fn marca(&self) -> u64 {
+        self.marca.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Cómo saber si la carpeta compartida sigue en su sitio. Sin esto, se da por hecho.
+    pub fn con_raiz(&self, presente: Box<dyn Fn() -> bool + Send + Sync>) {
+        let _ = self.raiz.0.set(presente);
+    }
+
+    /// Si la carpeta compartida sigue en su sitio. Se pregunta después de mirar el disco y
+    /// antes de anotar que algo falta: si no está ella, lo que falta no es un borrado.
+    pub(crate) fn raiz_presente(&self) -> bool {
+        self.raiz.0.get().is_none_or(|f| f())
+    }
+
+    /// Avisa de que la app va a renombrar, mover o quitar esas rutas del disco: mientras vive lo
+    /// que devuelve, quien reconcilia no las toca. Entre el disco y la lista pueden pasar
+    /// segundos si el disco está ocupado, y en ese rato lo que falta en su sitio de antes no se
+    /// ha borrado (HU-1.44, `D-94`).
+    pub fn organizando(&self, rutas: Vec<String>) -> Organizando<'_> {
+        if let Ok(mut o) = self.organizando.lock() {
+            o.extend(rutas.iter().cloned());
+        }
+        Organizando { cola: self, rutas }
+    }
+
+    /// Si la app está moviendo esa ruta, o una carpeta que la contiene.
+    pub(crate) fn se_esta_organizando(&self, ruta: &str) -> bool {
+        self.organizando.lock().is_ok_and(|o| {
+            o.iter().any(|r| {
+                ruta.strip_prefix(r.as_str())
+                    .is_some_and(|x| x.is_empty() || x.starts_with('/'))
+            })
         })
     }
 
@@ -352,22 +625,6 @@ impl Cola {
             .as_ref()
             .ok_or("la cola está cerrada")?
             .send(Peticion::AltaInicial { lotes, respuesta })
-            .map_err(|_| "el escritor del espacio no responde".to_string())?;
-        rx.recv()
-            .map_err(|_| "el escritor del espacio se detuvo".to_string())?
-    }
-}
-
-impl Cola {
-    /// Guarda lo preparado por la indexación (set C): bloques en los paquetes, enlaces
-    /// duros en `whole\` y, en una transacción, el índice, las versiones completadas y el
-    /// estado en disco. Bloquea hasta confirmarlo.
-    pub fn guardar_indexados(&self, lote: Vec<Indexado>) -> Result<HechoLote, String> {
-        let (respuesta, rx) = mpsc::channel();
-        self.tx
-            .as_ref()
-            .ok_or("la cola está cerrada")?
-            .send(Peticion::Indexados { lote, respuesta })
             .map_err(|_| "el escritor del espacio no responde".to_string())?;
         rx.recv()
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
@@ -417,11 +674,37 @@ impl Cola {
     ///
     /// Si el escritor no responde, o los de SQLite y el almacén.
     pub fn aplicar_disco(&self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, String> {
+        self.aplicar_con(cambios, false)
+    }
+
+    /// Como [`Cola::aplicar_disco`], para lo que alguien acaba de hacer en la ventana y está
+    /// esperando (renombrar, mover, carpeta nueva): va delante del trabajo de fondo (`D-94`).
+    ///
+    /// # Errors
+    ///
+    /// Los de [`Cola::aplicar_disco`].
+    pub fn organizar(&self, cambios: Vec<CambioDisco>) -> Result<ResumenDisco, String> {
+        self.aplicar_con(cambios, true)
+    }
+
+    fn aplicar_con(
+        &self,
+        cambios: Vec<CambioDisco>,
+        usuario: bool,
+    ) -> Result<ResumenDisco, String> {
+        // Ni lo que falta es un borrado ni lo distinto es una versión, si es otra carpeta.
+        if !cambios.is_empty() && !self.raiz_presente() {
+            return Err(SIN_RAIZ.into());
+        }
         let (respuesta, rx) = mpsc::channel();
         self.tx
             .as_ref()
             .ok_or("la cola está cerrada")?
-            .send(Peticion::Disco { cambios, respuesta })
+            .send(Peticion::Disco {
+                cambios,
+                usuario,
+                respuesta,
+            })
             .map_err(|_| "el escritor del espacio no responde".to_string())?;
         rx.recv()
             .map_err(|_| "el escritor del espacio se detuvo".to_string())?
@@ -760,25 +1043,57 @@ impl Cola {
         self.ejecutar(move |e| e.archivar(si).map_err(|x| x.to_string()))
     }
 
-    /// Al volver a compartirla: su nombre visible, la ruta donde está ahora y el identificador
-    /// de esa carpeta en el sistema de archivos.
+    /// Al volver a compartirla o al cambiar de sitio: su nombre visible, la ruta donde está
+    /// ahora, el identificador de esa carpeta en el sistema de archivos y el de su disco.
     ///
     /// # Errors
     ///
     /// Si el escritor no responde, o los de SQLite.
-    pub fn situar(&self, nombre: &str, raiz: &Path, fs_id: Option<u64>) -> Result<(), String> {
+    pub fn situar(
+        &self,
+        nombre: &str,
+        raiz: &Path,
+        fs_id: Option<u64>,
+        volumen: Option<&str>,
+    ) -> Result<(), String> {
         let (nombre, raiz) = (nombre.to_string(), raiz.display().to_string());
+        let volumen = volumen.map(str::to_string);
         self.ejecutar(move |e| {
             e.alm
                 .conexion()
                 .execute(
                     "UPDATE space SET name = ?1, root_path_last = ?2,
-                            root_folder_fs_id = coalesce(?3, root_folder_fs_id)",
-                    params![nombre, raiz, fs_id.map(|f| f.to_be_bytes().to_vec())],
+                            root_folder_fs_id = coalesce(?3, root_folder_fs_id),
+                            root_volume_id = coalesce(?4, root_volume_id)",
+                    params![
+                        nombre,
+                        raiz,
+                        fs_id.map(|f| f.to_be_bytes().to_vec()),
+                        volumen
+                    ],
                 )
                 .map(|_| ())
                 .map_err(|x| x.to_string())
         })
+    }
+
+    /// Activa el freno de cambios masivos con `numero` archivos en 5 minutos, contando desde
+    /// `desde_ms`; con 0, lo desactiva (HU-1.39, `D-44`).
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn poner_freno(&self, numero: u32, desde_ms: i64) -> Result<(), String> {
+        self.ejecutar(move |e| e.poner_freno(numero, desde_ms).map_err(|x| x.to_string()))
+    }
+
+    /// Cierra una ráfaga del freno. `false` si ya estaba decidida.
+    ///
+    /// # Errors
+    ///
+    /// Si el escritor no responde, o los de SQLite.
+    pub fn decidir_freno(&self, evento: i64, d: Decision) -> Result<bool, String> {
+        self.ejecutar(move |e| e.decidir_freno(evento, d).map_err(|x| x.to_string()))
     }
 
     /// Con `true`, los cambios de origen disco se confirman con `synchronous=NORMAL`.
@@ -791,6 +1106,8 @@ impl Cola {
 
 impl Drop for Cola {
     fn drop(&mut self) {
+        // Antes que el escritor: así es él quien cierra la base.
+        self.volcado.take();
         self.tx.take();
         if let Some(h) = self.hilo.take() {
             let _ = h.join();
@@ -1071,11 +1388,20 @@ struct Escritor {
     raiz: [u8; 16],
     equipo: [u8; 32],
     device_no: i64,
-    /// `synchronous=NORMAL` para los cambios de origen disco ([`Cola::sincronia_disco_normal`]).
+    /// `synchronous=NORMAL` también para las versiones y lo borrado fuera
+    /// ([`Cola::sincronia_disco_normal`]); lo que se puede volver a leer va siempre así.
     sincronia_normal: bool,
+    /// Lo preparado que está en los paquetes y no en el índice ([`preparados`]).
+    escrito: Option<preparados::EnElAire>,
+    /// Por qué no se pudo confirmar al tener que atender otra cosa: se dice a quien lo preparó.
+    fallo_escrito: Option<String>,
+    escritos: u64,
     /// `versions.origin` de lo que entra: `disco`, o `interfaz` mientras dura
     /// [`Escritor::aplicar_local`] (set M).
     origen_nuevo: &'static str,
+    /// El freno de cambios masivos (set P, HU-1.39); `None`, desactivado.
+    freno: Option<crate::freno::Vigilante>,
+    numero_freno: u32,
 }
 
 /// Un error con su explicación, para devolverlo por el mismo camino que los de SQLite.
@@ -1095,6 +1421,13 @@ fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
 impl Escritor {
     fn nuevo(mut alm: Almacen, equipo: [u8; 32]) -> Result<Self, espacio::ErrorEspacio> {
         let conn = alm.conexion();
+        // Del diario se encarga `volcado`.
+        conn.query_row("PRAGMA wal_autocheckpoint = 0", [], |_| Ok(()))?;
+        conn.query_row(
+            &format!("PRAGMA journal_size_limit = {}", volcado::LIMITE),
+            [],
+            |_| Ok(()),
+        )?;
         let (space_id, raiz): ([u8; 16], [u8; 16]) =
             conn.query_row("SELECT space_id, root_file_id FROM space", [], |r| {
                 Ok((id16(r.get(0)?)?, id16(r.get(1)?)?))
@@ -1124,7 +1457,12 @@ impl Escritor {
             equipo,
             device_no,
             sincronia_normal: false,
+            escrito: None,
+            fallo_escrito: None,
+            escritos: 0,
             origen_nuevo: "disco",
+            freno: None,
+            numero_freno: 0,
         })
     }
 
@@ -1244,158 +1582,6 @@ impl Escritor {
     }
 
     /// Lo preparado por la indexación, en un lote del almacén y una transacción.
-    fn indexados(&mut self, lote: Vec<Indexado>) -> Result<HechoLote, ErrorAlmacen> {
-        struct Fila {
-            file_id: [u8; 16],
-            version_id: i64,
-            huella: [u8; 32],
-            tamano: i64,
-            mtime_ns: i64,
-            categoria: &'static str,
-            mime: String,
-            storage: &'static str,
-        }
-        let whole = self.alm.dir().join("whole");
-        std::fs::create_dir_all(&whole)?;
-        let mut h = HechoLote::default();
-        let mut filas: Vec<Fila> = Vec::new();
-        let mut estados: Vec<([u8; 16], &'static str)> = Vec::new();
-        let a_i64 = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
-        // Qué contenidos ya están, y cómo (un documento con el mismo contenido que un texto
-        // ya guardado por bloques no necesita enlace).
-        let guardado_como =
-            |conn: &rusqlite::Connection, hu: &[u8; 32]| -> rusqlite::Result<Option<String>> {
-                conn.query_row(
-                    "SELECT storage FROM contents WHERE content_hash = ?1",
-                    params![&hu[..]],
-                    |r| r.get(0),
-                )
-                .optional()
-            };
-        let mut existentes: HashMap<[u8; 32], Option<String>> = HashMap::new();
-        for x in &lote {
-            if let Indexado::Hecho {
-                huella,
-                guardar: Guardar::Enlace(_),
-                ..
-            } = x
-            {
-                let g = guardado_como(self.alm.conexion(), huella)?;
-                existentes.insert(*huella, g);
-            }
-        }
-        let mut l = self.alm.lote();
-        for x in lote {
-            match x {
-                Indexado::Hecho {
-                    file_id,
-                    version_id,
-                    huella,
-                    tamano,
-                    mtime_ns,
-                    deteccion,
-                    guardar,
-                } => {
-                    let storage = match &guardar {
-                        Guardar::Bloques(p) => {
-                            let g = l.guardar_preparado(p)?;
-                            h.bytes_en_paquetes += g.bytes_nuevos;
-                            h.textos += 1;
-                            "chunks"
-                        }
-                        Guardar::Enlace(ruta) => match existentes.get(&huella).cloned().flatten() {
-                            Some(s) if s == "chunks" => {
-                                h.enlaces += 1;
-                                "chunks"
-                            }
-                            _ => {
-                                let destino = whole.join(almacen::hex(&huella));
-                                if destino.exists() || std::fs::hard_link(ruta, &destino).is_ok() {
-                                    h.enlaces += 1;
-                                    "whole"
-                                } else {
-                                    h.enlaces_fallidos += 1;
-                                    "none"
-                                }
-                            }
-                        },
-                        Guardar::Nada => {
-                            h.sin_copia += 1;
-                            "none"
-                        }
-                    };
-                    if deteccion.sospechoso {
-                        h.sospechosos += 1;
-                    }
-                    h.archivos += 1;
-                    filas.push(Fila {
-                        file_id,
-                        version_id,
-                        huella,
-                        tamano: a_i64(tamano),
-                        mtime_ns,
-                        categoria: deteccion.categoria.columna(),
-                        mime: if deteccion.sospechoso {
-                            format!("sospechoso:{}", deteccion.tipo)
-                        } else {
-                            deteccion.tipo.to_string()
-                        },
-                        storage,
-                    });
-                }
-                Indexado::Ausente(id) => {
-                    h.con_problemas += 1;
-                    estados.push((id, "ausente"));
-                }
-                Indexado::EnUso(id) => {
-                    h.con_problemas += 1;
-                    estados.push((id, "en_uso"));
-                }
-                Indexado::Error(_, _) => h.con_problemas += 1,
-                Indexado::Cambiando(_) => h.cambiando += 1,
-            }
-        }
-        let ahora = ahora_ms();
-        l.confirmar_con(|tx| {
-            let mut ver = tx.prepare_cached(
-                "UPDATE versions SET content_hash = ?2, size = ?3, category = ?4, storage = ?5,
-                        mime = ?6
-                  WHERE version_id = ?1",
-            )?;
-            let mut ent = tx.prepare_cached(
-                "INSERT OR IGNORE INTO contents
-                     (content_hash, size, storage, chunk_count, manifest, stored_at)
-                 VALUES (?1, ?2, 'whole', 0, NULL, ?3)",
-            )?;
-            let mut dis = tx.prepare_cached(
-                "UPDATE disk_state SET status = 'ok', size = ?2, mtime_ns = ?3, checked_at = ?4
-                  WHERE file_id = ?1",
-            )?;
-            for f in &filas {
-                ver.execute(params![
-                    f.version_id,
-                    &f.huella[..],
-                    f.tamano,
-                    f.categoria,
-                    f.storage,
-                    f.mime
-                ])?;
-                if f.storage == "whole" {
-                    ent.execute(params![&f.huella[..], f.tamano, ahora])?;
-                }
-                dis.execute(params![&f.file_id[..], f.tamano, f.mtime_ns, ahora])?;
-            }
-            let mut est = tx.prepare_cached(
-                "UPDATE disk_state SET status = ?2, checked_at = ?3 WHERE file_id = ?1",
-            )?;
-            for (id, s) in &estados {
-                est.execute(params![&id[..], s, ahora])?;
-            }
-            Ok(())
-        })?;
-        Ok(h)
-    }
-
     /// Todas las entradas activas (sin la raíz): id, padre, ruta, si es carpeta y si está
     /// ignorada.
     fn entradas_con_ruta(&mut self) -> rusqlite::Result<Vec<EntradaConRuta>> {
@@ -1844,7 +2030,7 @@ impl Escritor {
         if cambios.is_empty() {
             return Ok(r);
         }
-        let normal = self.sincronia_normal;
+        let normal = self.sincronia_normal || releible(&cambios);
         if normal {
             self.alm
                 .conexion()
@@ -1872,56 +2058,17 @@ impl Escritor {
             .conexion()
             .query_row("SELECT seq FROM space", [], |f| f.get(0))?;
         let seq = seq_actual + 1;
-        // Primero lo nuevo (con su transacción por lote, como el alta), con la revisión de
-        // este grupo; las versiones y el cierre, después, en una sola transacción.
-        let mut creados: Vec<(String, [u8; 16])> = Vec::new();
+        // Lo nuevo entra en la misma transacción que lo demás (HU-1.44, `D-92`): una sola espera
+        // al disco por grupo, aunque sean 500 archivos sueltos.
+        let mut altas: Vec<Vec<ElementoDisco>> = Vec::new();
+        let mut rutas: HashMap<String, [u8; 16]> = HashMap::new();
+        rutas.insert(String::new(), self.raiz);
         let mut resto = Vec::new();
-        let mut rutas: Option<HashMap<String, [u8; 16]>> = None;
         for c in cambios {
             if let CambioDisco::Nuevos(lote) = c {
-                if lote.is_empty() {
-                    continue;
-                }
-                let rutas = match rutas.as_mut() {
-                    Some(x) => x,
-                    None => rutas.insert(self.rutas_ya_dadas_de_alta()?),
-                };
-                let mut ra = ResumenAlta {
-                    archivos: 0,
-                    carpetas: 0,
-                    bytes: 0,
-                    nombres_repetidos: 0,
-                    seq,
-                    op_id: uuid7(),
-                    lotes: 0,
-                };
-                let top = lote[0].clone();
-                let antes: i64 =
-                    self.alm
-                        .conexion()
-                        .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
-                self.lote_de_alta(&lote, rutas, &mut ra, seq)?;
-                let despues: i64 =
-                    self.alm
-                        .conexion()
-                        .query_row("SELECT count(*) FROM entries", [], |f| f.get(0))?;
-                r.nuevos += u64::try_from(despues - antes).unwrap_or(0);
-                if despues > antes {
-                    if let Some(padre) = rutas.get(top.ruta_padre()).copied() {
-                        let id: Option<Vec<u8>> = self
-                            .alm
-                            .conexion()
-                            .query_row(
-                                "SELECT file_id FROM entries
-                                  WHERE parent_id = ?1 AND name = ?2 AND deleted = 0",
-                                params![&padre[..], top.nombre()],
-                                |f| f.get(0),
-                            )
-                            .optional()?;
-                        if let Some(id) = id {
-                            creados.push((top.ruta.clone(), id16(id)?));
-                        }
-                    }
+                if let Some(top) = lote.first() {
+                    self.ruta_de_carpeta(top.ruta_padre(), &mut rutas)?;
+                    altas.push(lote);
                 }
             } else {
                 resto.push(c);
@@ -2067,21 +2214,40 @@ impl Escritor {
                 }
             }
         }
-        let hay_revision = comparte
-            && (!nuevas.is_empty()
-                || !creados.is_empty()
-                || !movidos.is_empty()
-                || !borrados.is_empty());
+        let hay_mas = !nuevas.is_empty() || !movidos.is_empty() || !borrados.is_empty();
+        let mut con_revision = false;
 
         let raiz = self.raiz;
         let origen = self.origen_nuevo;
         let (space_id, equipo, device_no) = (self.space_id, self.equipo, self.device_no);
         let op_id = uuid7();
+        let mut ra = ResumenAlta {
+            archivos: 0,
+            carpetas: 0,
+            bytes: 0,
+            nombres_repetidos: 0,
+            seq,
+            op_id,
+            lotes: 0,
+        };
         let ahora = ahora_ms();
         let mut borrar_whole: Vec<[u8; 32]> = Vec::new();
         let inicio = std::time::Instant::now();
         l.confirmar_con(|t| {
             let fs = |x: Option<u64>| x.map(|f| f.to_be_bytes().to_vec());
+            // Antes que nada, lo nuevo: lo que se mueve puede ir a una carpeta recién creada.
+            let mut creados: Vec<(&str, [u8; 16])> = Vec::new();
+            for lote in &altas {
+                let (entraron, id) = lote_en(t, device_no, origen, lote, &mut rutas, &mut ra, seq)?;
+                r.nuevos += entraron;
+                if let (Some(id), true) = (id, entraron > 0) {
+                    creados.push((&lote[0].ruta, id));
+                }
+            }
+            // HU-1.44: lo nuevo escrito y sin confirmar: al morir aquí no queda nada a medias.
+            crate::fallos::punto("disco-dentro");
+            let hay_revision = comparte && (hay_mas || !creados.is_empty());
+            con_revision = hay_revision;
             // Primero lo que se movió o renombró (HU-1.22): es el mismo archivo, con su
             // historial; una versión nueva del mismo grupo ya lo encuentra en su sitio.
             for (file_id, desde, hacia, fs_id) in &movidos {
@@ -2359,7 +2525,8 @@ impl Escritor {
             Ok(())
         })?;
         r.us_transaccion = u64::try_from(inicio.elapsed().as_micros()).unwrap_or(u64::MAX);
-        if hay_revision {
+        crate::fallos::punto("disco-confirmado");
+        if con_revision {
             r.seq = Some(seq);
         }
         for h in borrar_whole {
@@ -2397,6 +2564,45 @@ impl Escritor {
         Ok(rutas)
     }
 
+    /// Deja en `rutas` el identificador de una carpeta de la lista (y los de las que la
+    /// contienen), buscándola por su nombre exacto: sin recorrer las demás. Si no está, no la
+    /// pone.
+    fn ruta_de_carpeta(
+        &mut self,
+        ruta: &str,
+        rutas: &mut HashMap<String, [u8; 16]>,
+    ) -> rusqlite::Result<()> {
+        if rutas.contains_key(ruta) {
+            return Ok(());
+        }
+        let mut st = self.alm.conexion().prepare_cached(
+            "SELECT file_id FROM entries
+              WHERE parent_id = ?1 AND name_key = ?3 AND name = ?2 AND kind = 'carpeta'
+                AND deleted = 0",
+        )?;
+        let mut id = self.raiz;
+        let mut hasta = 0;
+        for nombre in ruta.split('/') {
+            hasta += nombre.len() + usize::from(hasta > 0);
+            let parcial = &ruta[..hasta];
+            if let Some(x) = rutas.get(parcial) {
+                id = *x;
+                continue;
+            }
+            let Some(x) = st
+                .query_row(params![&id[..], nombre, nombres::clave(nombre)], |f| {
+                    f.get::<_, Vec<u8>>(0)
+                })
+                .optional()?
+            else {
+                return Ok(());
+            };
+            id = id16(x)?;
+            rutas.insert(parcial.to_string(), id);
+        }
+        Ok(())
+    }
+
     fn lote_de_alta(
         &mut self,
         lote: &[ElementoDisco],
@@ -2404,125 +2610,154 @@ impl Escritor {
         r: &mut ResumenAlta,
         seq: i64,
     ) -> rusqlite::Result<()> {
-        let ahora = ahora_ms();
         let origen = self.origen_nuevo;
+        let device_no = self.device_no;
         let t = self.alm.conexion().transaction()?;
-        {
-            let mut entrada = t.prepare_cached(
-                "INSERT INTO entries (file_id, parent_id, name, name_key, kind, current_version_id,
-                                      shareable, created_seq, changed_seq, excluded, name_problem)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?9 IS NULL, ?7, ?7, ?8, ?9)",
-            )?;
-            let mut version = t.prepare_cached(
-                "INSERT INTO versions (file_id, version_no, size, category, storage, seq,
-                                       author_device_no, origin, created_at)
-                 VALUES (?1, 1, ?2, ?3, 'none', ?6, ?4, ?7, ?5)",
-            )?;
-            let mut rev = t.prepare_cached(
-                "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
-                 VALUES (?1, ?5, ?2, ?3, ?4, ?6)",
-            )?;
-            let mut disco = t.prepare_cached(
-                "INSERT INTO disk_state (file_id, fs_id, size, mtime_ns, checked_at, status)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?;
-            let mut existe = t.prepare_cached(
-                "SELECT 1 FROM entries
-                  WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND shareable = 1",
-            )?;
-            let mut ya = t.prepare_cached(
-                "SELECT file_id FROM entries WHERE parent_id = ?1 AND name = ?2 AND deleted = 0",
-            )?;
-            for e in lote {
-                let Some(padre) = rutas.get(e.ruta_padre()).copied() else {
-                    // El padre no se dio de alta (excluido o ilegible): tampoco su contenido.
-                    continue;
-                };
-                let nombre = e.nombre();
-                // Ya entró antes de un corte: se reconoce y no se duplica.
-                if let Some(id) = ya
-                    .query_row(params![&padre[..], nombre], |f| f.get::<_, Vec<u8>>(0))
-                    .optional()?
-                {
-                    if e.carpeta {
-                        rutas.insert(e.ruta.clone(), id16(id)?);
-                    }
-                    continue;
-                }
-                let file_id = uuid7();
-                let clave = nombres::clave(nombre);
-                // Un nombre que no vale en todos los sistemas, o que choca con otro de la
-                // carpeta (Straße y STRASSE, o dos que solo se distinguen por mayúsculas en
-                // una carpeta que las distingue): se marca y queda solo local (`D-84`).
-                let problema = match nombres::codigo_de_problema(nombre) {
-                    Some(p) => Some(p),
-                    None if existe.exists(params![&padre[..], &clave])? => Some(nombres::CHOQUE),
-                    None => None,
-                };
-                if problema.is_some() {
-                    r.nombres_repetidos += 1;
-                }
-                let tamano = i64::try_from(e.tamano).unwrap_or(i64::MAX);
-                let version_id = if e.carpeta {
-                    None
-                } else {
-                    version.execute(params![
-                        &file_id[..],
-                        tamano,
-                        categoria_por_extension(nombre).columna(),
-                        self.device_no,
-                        ahora,
-                        seq,
-                        origen
-                    ])?;
-                    Some(t.last_insert_rowid())
-                };
-                entrada.execute(params![
-                    &file_id[..],
-                    &padre[..],
-                    nombre,
-                    clave,
-                    if e.carpeta { "carpeta" } else { "archivo" },
-                    version_id,
-                    seq,
-                    i64::from(e.excluida),
-                    problema
-                ])?;
-                // Para los miembros, lo ignorado no existe (una retirada, `D-54`).
-                rev.execute(params![
-                    &file_id[..],
-                    &padre[..],
-                    nombre,
-                    version_id,
-                    seq,
-                    i64::from(e.excluida)
-                ])?;
-                disco.execute(params![
-                    &file_id[..],
-                    e.fs_id.map(|f| f.to_be_bytes().to_vec()),
-                    tamano,
-                    e.mtime_ns,
-                    ahora,
-                    if e.carpeta || e.excluida {
-                        "ok"
-                    } else {
-                        "indexando"
-                    }
-                ])?;
-                if e.excluida {
-                    continue;
-                }
-                if e.carpeta {
-                    rutas.insert(e.ruta.clone(), file_id);
-                    r.carpetas += 1;
-                } else {
-                    r.archivos += 1;
-                    r.bytes += e.tamano;
-                }
-            }
-        }
+        lote_en(&t, device_no, origen, lote, rutas, r, seq)?;
         t.commit()
     }
+}
+
+/// Da de alta un lote (cada carpeta antes que lo suyo) en la transacción `t`. Devuelve cuántas
+/// entradas ha creado y el identificador de la primera del lote, nueva o ya presente.
+fn lote_en(
+    t: &rusqlite::Transaction<'_>,
+    device_no: i64,
+    origen: &'static str,
+    lote: &[ElementoDisco],
+    rutas: &mut HashMap<String, [u8; 16]>,
+    r: &mut ResumenAlta,
+    seq: i64,
+) -> rusqlite::Result<(u64, Option<[u8; 16]>)> {
+    let ahora = ahora_ms();
+    let mut entraron = 0;
+    let mut primera = None;
+    {
+        let mut entrada = t.prepare_cached(
+            "INSERT INTO entries (file_id, parent_id, name, name_key, kind, current_version_id,
+                                      shareable, created_seq, changed_seq, excluded, name_problem)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?9 IS NULL, ?7, ?7, ?8, ?9)",
+        )?;
+        let mut version = t.prepare_cached(
+            "INSERT INTO versions (file_id, version_no, size, category, storage, seq,
+                                       author_device_no, origin, created_at)
+                 VALUES (?1, 1, ?2, ?3, 'none', ?6, ?4, ?7, ?5)",
+        )?;
+        let mut rev = t.prepare_cached(
+            "INSERT INTO entry_revs (file_id, seq_from, parent_id, name, version_id, deleted)
+                 VALUES (?1, ?5, ?2, ?3, ?4, ?6)",
+        )?;
+        let mut disco = t.prepare_cached(
+            "INSERT INTO disk_state (file_id, fs_id, size, mtime_ns, checked_at, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        let mut existe = t.prepare_cached(
+            "SELECT 1 FROM entries
+                  WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0 AND shareable = 1",
+        )?;
+        let mut ya = t.prepare_cached(
+            "SELECT file_id FROM entries
+              WHERE parent_id = ?1 AND name_key = ?3 AND name = ?2 AND deleted = 0",
+        )?;
+        for (i, e) in lote.iter().enumerate() {
+            let Some(padre) = rutas.get(e.ruta_padre()).copied() else {
+                // El padre no se dio de alta (excluido o ilegible): tampoco su contenido.
+                continue;
+            };
+            let nombre = e.nombre();
+            let clave = nombres::clave(nombre);
+            // Ya entró antes de un corte: se reconoce y no se duplica.
+            if let Some(id) = ya
+                .query_row(params![&padre[..], nombre, &clave], |f| {
+                    f.get::<_, Vec<u8>>(0)
+                })
+                .optional()?
+            {
+                let id = id16(id)?;
+                if i == 0 {
+                    primera = Some(id);
+                }
+                if e.carpeta {
+                    rutas.insert(e.ruta.clone(), id);
+                }
+                continue;
+            }
+            let file_id = uuid7();
+            entraron += 1;
+            if i == 0 {
+                primera = Some(file_id);
+            }
+            // Un nombre que no vale en todos los sistemas, o que choca con otro de la
+            // carpeta (Straße y STRASSE, o dos que solo se distinguen por mayúsculas en
+            // una carpeta que las distingue): se marca y queda solo local (`D-84`).
+            let problema = match nombres::codigo_de_problema(nombre) {
+                Some(p) => Some(p),
+                None if existe.exists(params![&padre[..], &clave])? => Some(nombres::CHOQUE),
+                None => None,
+            };
+            if problema.is_some() {
+                r.nombres_repetidos += 1;
+            }
+            let tamano = i64::try_from(e.tamano).unwrap_or(i64::MAX);
+            let version_id = if e.carpeta {
+                None
+            } else {
+                version.execute(params![
+                    &file_id[..],
+                    tamano,
+                    categoria_por_extension(nombre).columna(),
+                    device_no,
+                    ahora,
+                    seq,
+                    origen
+                ])?;
+                Some(t.last_insert_rowid())
+            };
+            entrada.execute(params![
+                &file_id[..],
+                &padre[..],
+                nombre,
+                clave,
+                if e.carpeta { "carpeta" } else { "archivo" },
+                version_id,
+                seq,
+                i64::from(e.excluida),
+                problema
+            ])?;
+            // Para los miembros, lo ignorado no existe (una retirada, `D-54`).
+            rev.execute(params![
+                &file_id[..],
+                &padre[..],
+                nombre,
+                version_id,
+                seq,
+                i64::from(e.excluida)
+            ])?;
+            disco.execute(params![
+                &file_id[..],
+                e.fs_id.map(|f| f.to_be_bytes().to_vec()),
+                tamano,
+                e.mtime_ns,
+                ahora,
+                if e.carpeta || e.excluida {
+                    "ok"
+                } else {
+                    "indexando"
+                }
+            ])?;
+            if e.excluida {
+                continue;
+            }
+            if e.carpeta {
+                rutas.insert(e.ruta.clone(), file_id);
+                r.carpetas += 1;
+            } else {
+                r.archivos += 1;
+                r.bytes += e.tamano;
+            }
+        }
+    }
+    Ok((entraron, primera))
 }
 
 #[cfg(test)]
@@ -2546,5 +2781,51 @@ mod tests {
             ..e
         };
         assert_eq!((r.nombre(), r.ruta_padre()), ("raiz.txt", ""));
+    }
+
+    #[test]
+    fn lo_de_la_ventana_va_delante_del_trabajo_de_fondo() {
+        let (tx, rx) = Buzon::nuevo();
+        let disco = |usuario| {
+            let (respuesta, _) = mpsc::channel();
+            Peticion::Disco {
+                cambios: Vec::new(),
+                usuario,
+                respuesta,
+            }
+        };
+        tx.send(disco(false)).unwrap();
+        tx.send(Peticion::Sincronia { normal: true }).unwrap();
+        tx.send(disco(true)).unwrap();
+        tx.send(Peticion::Ejecutar(Box::new(|_| {}))).unwrap();
+        drop(tx);
+        let orden: Vec<&str> = rx
+            .map(|p| match p {
+                Peticion::Disco { usuario: true, .. } => "renombrar",
+                Peticion::Disco { .. } => "grupo",
+                Peticion::Sincronia { .. } => "sincronía",
+                Peticion::Ejecutar(_) => "papelera",
+                _ => "otra",
+            })
+            .collect();
+        // Y dentro de cada una, en el orden en que llegaron.
+        assert_eq!(orden, ["renombrar", "papelera", "grupo", "sincronía"]);
+    }
+
+    #[test]
+    fn solo_no_espera_al_disco_lo_que_se_puede_volver_a_leer() {
+        let id = [1u8; 16];
+        let mover = || CambioDisco::Mover {
+            file_id: id,
+            desde: "a".into(),
+            hacia: "b".into(),
+            fs_id: None,
+        };
+        let borrado = CambioDisco::Borrado {
+            file_id: id,
+            ruta: "a".into(),
+        };
+        assert!(releible(&[CambioDisco::Nuevos(Vec::new()), mover()]));
+        assert!(!releible(&[mover(), borrado]));
     }
 }

@@ -220,6 +220,10 @@ pub(super) fn borrado_fuera(
     if !papelera::viva(t, file_id)? {
         return Ok((false, None));
     }
+    // Entre que se vio que faltaba y ahora, la app la ha renombrado o movido: no falta.
+    if papelera::ruta_completa(t, file_id)?.as_deref() != Some(ruta) {
+        return Ok((false, None));
+    }
     let carpeta: bool = t.query_row(
         "SELECT kind = 'carpeta' FROM entries WHERE file_id = ?1",
         params![&file_id[..]],

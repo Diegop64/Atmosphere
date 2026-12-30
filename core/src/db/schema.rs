@@ -44,6 +44,18 @@ pub(super) const SPACE: &[Migration] = &[
         version: 7,
         sql: include_str!("../../../docs/esquema/migraciones/space-7.sql"),
     },
+    // Esquema v2.4 (set P de la fase 1): qué parte del registro es cada ráfaga del freno y su
+    // resumen (D-91, HU-1.39).
+    Migration {
+        version: 8,
+        sql: include_str!("../../../docs/esquema/migraciones/space-8.sql"),
+    },
+    // Esquema v2.5 (set Q de la fase 1): encontrar un elemento por su nombre sin repasar su
+    // carpeta (D-92, HU-1.44).
+    Migration {
+        version: 9,
+        sql: include_str!("../../../docs/esquema/migraciones/space-9.sql"),
+    },
 ];
 
 pub(super) const DEVICE: &[Migration] = &[

@@ -49,6 +49,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::{self, DbError, DbKind};
+use crate::esperas;
 
 /// Huella BLAKE3 de 32 bytes.
 pub type Huella = [u8; 32];
@@ -819,7 +820,12 @@ impl Almacen {
             [ahora_ms()],
         )?;
         let id = self.db.last_insert_rowid();
-        self.abrir_paquete(id, 0)
+        // Si ya hay un archivo con ese número, es de un paquete que el índice perdió al irse la
+        // luz (`D-94`): nadie apunta a él, y lo que tenga puede estar a medias.
+        match std::fs::remove_file(self.ruta_paquete(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            _ => self.abrir_paquete(id, 0),
+        }
     }
 
     fn abrir_paquete(&mut self, id: i64, confirmado: u64) -> Result<(), ErrorAlmacen> {
@@ -1197,6 +1203,61 @@ pub struct Lote<'a> {
     confirmado: bool,
 }
 
+/// Un lote apartado: escrito en los paquetes y sin confirmar, para poder forzarlo al disco en
+/// otro hilo mientras el escritor atiende otras cosas (HU-1.44, `D-94`). Hay que devolverlo con
+/// [`Almacen::retomar`] antes de escribir nada más en los paquetes; si no, su contenido no
+/// cuenta (la siguiente apertura lo recorta).
+#[derive(Debug)]
+pub struct LoteApartado {
+    filas_bloques: Vec<(Huella, i64, u64, u64, u64)>,
+    filas_contenidos: Vec<(Huella, u64, u64, Option<Vec<u8>>)>,
+    bloques_pendientes: HashSet<Huella>,
+    contenidos_pendientes: HashSet<Huella>,
+    tocados: Vec<Tocado>,
+}
+
+impl Almacen {
+    /// Sigue con un lote apartado.
+    pub fn retomar(&mut self, l: LoteApartado) -> Lote<'_> {
+        Lote {
+            alm: self,
+            filas_bloques: l.filas_bloques,
+            filas_contenidos: l.filas_contenidos,
+            bloques_pendientes: l.bloques_pendientes,
+            contenidos_pendientes: l.contenidos_pendientes,
+            tocados: l.tocados,
+            confirmado: false,
+        }
+    }
+}
+
+impl Lote<'_> {
+    /// Lo aparta sin confirmarlo ni deshacerlo.
+    pub fn apartar(mut self) -> LoteApartado {
+        self.confirmado = true; // que `drop` no recorte
+        LoteApartado {
+            filas_bloques: std::mem::take(&mut self.filas_bloques),
+            filas_contenidos: std::mem::take(&mut self.filas_contenidos),
+            bloques_pendientes: std::mem::take(&mut self.bloques_pendientes),
+            contenidos_pendientes: std::mem::take(&mut self.contenidos_pendientes),
+            tocados: std::mem::take(&mut self.tocados),
+        }
+    }
+
+    /// Los paquetes que ha tocado, para forzarlos al disco desde otro hilo.
+    pub fn archivos(&self) -> io::Result<Vec<File>> {
+        let mut v = Vec::with_capacity(self.tocados.len());
+        for t in &self.tocados {
+            if let Some(f) = &t.archivo {
+                v.push(f.try_clone()?);
+            } else if let Some(pa) = self.alm.abierto.as_ref().filter(|p| p.id == t.id) {
+                v.push(pa.archivo.try_clone()?);
+            }
+        }
+        Ok(v)
+    }
+}
+
 impl Lote<'_> {
     /// Guarda el archivo de `ruta`, leyéndolo en streaming (memoria constante).
     pub fn guardar_archivo(&mut self, ruta: &Path) -> Result<Guardado, ErrorAlmacen> {
@@ -1383,19 +1444,34 @@ impl Lote<'_> {
     /// Como [`Lote::confirmar`], y en la misma transacción lo que haga `mas` (el escritor
     /// único anota ahí las versiones, el estado en disco y lo demás del mismo lote).
     pub fn confirmar_con(
-        mut self,
+        self,
         mas: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), ErrorAlmacen>,
     ) -> Result<(), ErrorAlmacen> {
+        self.sincronizar()?;
+        self.confirmar_sincronizado(mas)
+    }
+
+    /// Fuerza al disco los paquetes tocados. El índice nunca va por delante de ellos.
+    fn sincronizar(&self) -> Result<(), ErrorAlmacen> {
         for t in &self.tocados {
             match &t.archivo {
-                Some(f) => f.sync_data()?,
+                Some(f) => esperas::medir("escritor: forzar un paquete lleno", || f.sync_data())?,
                 None => {
                     if let Some(pa) = self.alm.abierto.as_ref().filter(|p| p.id == t.id) {
-                        pa.archivo.sync_data()?;
+                        esperas::medir("escritor: forzar el paquete", || pa.archivo.sync_data())?;
                     }
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Como [`Lote::confirmar_con`], cuando los paquetes ya se han forzado al disco después de
+    /// escribir lo último ([`Lote::archivos`]).
+    pub fn confirmar_sincronizado(
+        mut self,
+        mas: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), ErrorAlmacen>,
+    ) -> Result<(), ErrorAlmacen> {
         // HU-1.43: bloques escritos y forzados a disco, sin confirmar en el índice (al abrir,
         // el paquete se recorta a lo confirmado).
         crate::fallos::punto("bloques-escritos");
@@ -1424,7 +1500,7 @@ impl Lote<'_> {
             }
         }
         mas(&tx)?;
-        tx.commit()?;
+        esperas::medir("escritor: confirmar en la base", || tx.commit())?;
         crate::fallos::punto("bloques-confirmados");
         for t in &self.tocados {
             if let Some(pa) = self.alm.abierto.as_mut().filter(|p| p.id == t.id) {

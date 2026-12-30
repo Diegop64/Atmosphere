@@ -434,9 +434,11 @@ fn fase1_set_h2_estilo_modo_oscuro_y_accesibilidad() {
         .map(str::trim)
         .collect();
     assert!(
-        usos.iter()
-            .all(|l| l.starts_with("document.documentElement.style.setProperty(`--ancho-")),
-        "solo las variables de ancho de las zonas: {usos:?}"
+        usos.iter().all(|l| {
+            l.starts_with("document.documentElement.style.setProperty(`--ancho-")
+                || l.starts_with("document.documentElement.style.setProperty(\"--menu-")
+        }),
+        "solo las variables de ancho de las zonas y el sitio del menú contextual: {usos:?}"
     );
     let conf =
         std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))

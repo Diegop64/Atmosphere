@@ -4,7 +4,7 @@ titulo: Abrir archivos desde la app
 fase: 1
 epica: E1.2 Crear y explorar una carpeta compartida
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.12]
 vistas: [V-01, V-02]
 avisos: [A-02]
@@ -31,3 +31,5 @@ avisos: [A-02]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-27, set Q (`D-93`): el archivo real, también los programas; A-02 una vez por archivo al abrir; menú de clic derecho y `Ctrl+Mayús+E`. Código: `platform/src/abrir.rs`, `app/src/nucleo/abrir.rs`.

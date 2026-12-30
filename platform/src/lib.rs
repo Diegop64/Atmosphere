@@ -18,13 +18,19 @@
 //! - [`volumen`]: cifrado de disco (BitLocker, sin administrador) y espacio libre (set A).
 //! - [`sistema`]: rutas de programas y carpetas del sistema preguntadas a Windows, nunca por
 //!   el `PATH` ni por variables de entorno (set A2, HU-1.54).
+//! - [`abrir`]: abrir un archivo con su programa y enseñarlo en el explorador de archivos del
+//!   sistema (set Q, HU-1.53).
+//! - [`discos`]: reconocer un disco y una carpeta aunque cambien de sitio, y enterarse de que
+//!   se quiere expulsar (set P, HU-1.41).
 //!
 //! Las llamadas directas a Windows usan `windows-sys` y van en módulos aparte con `unsafe`
 //! permitido solo allí (D-56).
 
+pub mod abrir;
 pub mod carpetas;
 pub mod claves;
 pub mod defender;
+pub mod discos;
 pub mod enlace;
 pub mod organizar;
 pub mod papelera;

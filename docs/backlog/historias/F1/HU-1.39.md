@@ -4,7 +4,7 @@ titulo: Freno de seguridad ante cambios masivos
 fase: 1
 epica: E1.8 Actividad y protecciones
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.27, HU-1.36]
 vistas: [V-10, V-07]
 avisos: [A-16]
@@ -33,3 +33,5 @@ avisos: [A-16]
 ## Notas de desarrollo
 
 _Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+
+- 2026-12-25, set P (`D-91`): cuenta aparte lo del disco y lo que se borra en la app; límites lentos incluidos. La notificación de Windows, en el set R. Código: `core/src/freno.rs`, `core/src/cola/freno.rs`, `app/src/nucleo/freno.rs`.

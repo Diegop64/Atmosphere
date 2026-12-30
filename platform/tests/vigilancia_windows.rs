@@ -153,3 +153,58 @@ fn un_cambio_justo_despues_de_iniciar_nunca_se_pierde() {
         );
     }
 }
+
+/// Se para enseguida aunque la carpeta ya no esté en su ruta y nadie la toque (set P, HU-1.41):
+/// antes esperaba para siempre a que cambiara algo en ella. En lo que haya ahora en su sitio
+/// no se escribe nada.
+#[test]
+fn se_para_aunque_la_carpeta_se_haya_movido() {
+    let base = carpeta("movida");
+    for otra_en_su_sitio in [false, true] {
+        let casa = base.join("Casa");
+        let fuera = base.join("fuera");
+        std::fs::create_dir_all(&casa).unwrap();
+        let vig = Vigilante::iniciar(&casa, 64 * 1024).unwrap();
+        std::fs::write(casa.join("antes.txt"), b"1").unwrap();
+        std::fs::rename(&casa, &fuera).unwrap();
+        if otra_en_su_sitio {
+            std::fs::create_dir(&casa).unwrap();
+        }
+        // Que recoja lo anterior y se quede esperando.
+        std::thread::sleep(Duration::from_millis(500));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(vig.parar());
+        });
+        let r = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("la vigilancia no se para");
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(
+            r.pendientes.contains(&PathBuf::from("antes.txt")),
+            "{:?}",
+            r.pendientes
+        );
+        if otra_en_su_sitio {
+            assert_eq!(std::fs::read_dir(&casa).unwrap().count(), 0);
+            std::fs::remove_dir(&casa).unwrap();
+        }
+        std::fs::remove_dir_all(&fuera).unwrap();
+    }
+}
+
+/// En su sitio, al parar no se pierde lo último, y se puede parar sin que haya cambiado nada.
+#[test]
+fn al_parar_recoge_lo_ultimo() {
+    let d = carpeta("parar");
+    for i in 0..30 {
+        let vig = Vigilante::iniciar(&d, 64 * 1024).unwrap();
+        let nombre = format!("ultimo-{i}.txt");
+        if i % 3 != 0 {
+            std::fs::write(d.join(&nombre), b"x").unwrap();
+        }
+        let r = vig.parar();
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert_eq!(r.pendientes.contains(&PathBuf::from(&nombre)), i % 3 != 0);
+    }
+}

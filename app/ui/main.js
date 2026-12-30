@@ -2,8 +2,8 @@
 // Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05),
 // el análisis al compartir (HU-1.07, HU-1.08), las reglas de la carpeta (HU-1.09) y el
 // historial y las diferencias (HU-1.14, HU-1.15, HU-1.16), y ver la carpeta como estaba
-// (HU-1.33 a HU-1.35).
-// INTERFAZ 2, V-01, V-02, V-03, V-06, V-07, V-11, V-12, V-13, V-14 y V-15.
+// (HU-1.33 a HU-1.35), el freno de seguridad (HU-1.39) y los discos que faltan (HU-1.41).
+// INTERFAZ 2, V-01, V-02, V-03, V-06, V-07, V-10, V-11, V-12, V-13, V-14 y V-15.
 //
 // ARQ 9.8: todo el texto se pone con textContent (nunca innerHTML) y la ventana solo llama a
 // comandos del núcleo, sin rutas ni acceso al disco.
@@ -145,9 +145,9 @@ function definicionMenus() {
       ["Añadir carpetas…", "", puedeOrganizar() ? () => anadirElegir(true) : undefined],
       ["Nueva carpeta", "Ctrl+Mayús+N", puedeOrganizar() ? nuevaCarpeta : undefined],
       SEP,
-      ["Abrir", "Intro"],
+      ["Abrir", "Intro", filaAccesible() && !filaAccesible().ignorado ? () => abrirFila(filaAccesible()) : undefined],
       ["Abrir para editar", "Ctrl+Intro", PROX],
-      ["Mostrar en el Explorador", "Ctrl+Mayús+E"],
+      [textoMostrar(), "Ctrl+Mayús+E", ventana.vista === "explorador" && exp.espacio ? () => mostrarEnExplorador() : undefined],
       ["Historial", "Ctrl+H", archivoSeleccionado() ? () => abrirHistorial(exp.espacio, exp.seleccion) : undefined],
       SEP,
       ["Descargar una copia…", "", PROX],
@@ -196,7 +196,7 @@ function definicionMenus() {
       SEP,
       ["Papelera de esta carpeta", "", exp.espacio ? () => abrirPapelera(exp.espacio) : undefined],
       ["Actividad de esta carpeta", "", exp.espacio ? () => abrirActividad(exp.espacio, carpetaAbierta()) : undefined],
-      ["Aprobaciones de esta carpeta", ""],
+      ["Aprobaciones de esta carpeta", "", exp.espacio ? () => abrirAprobaciones(exp.espacio) : undefined],
       SEP,
       ["Analizar de nuevo", ""],
       ["Quitar carpeta compartida…", "", exp.espacio ? () => quitarCarpetaCompartida() : undefined],
@@ -212,7 +212,7 @@ function definicionMenus() {
     ["Ir", [
       ["Explorador", "Ctrl+1", () => abrirExplorador()],
       ["Pendientes", "Ctrl+Mayús+P", PROX],
-      ["Aprobaciones", "Ctrl+Mayús+A"],
+      ["Aprobaciones", "Ctrl+Mayús+A", () => abrirAprobaciones()],
       ["Tareas y transferencias", "Ctrl+J", () => abrirTareas()],
       ["Actividad", "Ctrl+Mayús+L", () => abrirActividad()],
       ["Papelera", "Ctrl+Mayús+Supr", () => abrirPapelera()],
@@ -234,6 +234,7 @@ function definicionMenus() {
 let menuAbierto = null;
 
 function cerrarMenus() {
+  cerrarContextual(false);
   for (const m of document.querySelectorAll(".menu.abierto")) {
     m.classList.remove("abierto");
     m.firstChild.setAttribute("aria-expanded", "false");
@@ -317,6 +318,115 @@ function pintarMenus() {
   }
 }
 
+// ── Menú contextual (INTERFAZ 2.4; set Q, D-93) ───────────────────────────
+
+const ctx = { menu: null, antes: null };
+
+function cerrarContextual(devolverFoco) {
+  if (!ctx.menu) return;
+  const { menu, antes } = ctx;
+  ctx.menu = null;
+  ctx.antes = null;
+  menu.remove();
+  if (!devolverFoco) return;
+  // La lista puede haberse repintado mientras tanto.
+  if (antes?.isConnected) antes.focus({ preventScroll: true });
+  else document.querySelector(".lista")?.focus({ preventScroll: true });
+}
+
+/** Abre el menú donde se ha hecho clic o, con el teclado, junto a `ancla`. `entradas`, como en
+ *  los menús de arriba: [texto, atajo, acción]; sin acción no sale. */
+function menuContextual(ev, ancla, titulo, entradas) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  cerrarMenus();
+  const visibles = entradasVisibles(entradas.filter((e) => e === SEP || typeof e[2] === "function"));
+  if (!visibles.length) return;
+  const menu = el("div", { clase: "menu-lista contextual", attrs: { role: "menu", "aria-label": titulo } },
+    ...visibles.map((e) => (e === SEP ? el("hr") : el("button", {
+      type: "button",
+      attrs: { role: "menuitem", tabindex: "-1" },
+      on: { click: (c) => { c.stopPropagation(); cerrarContextual(true); e[2](); } },
+    }, el("span", { texto: e[0] }), el("span", { clase: "atajo", texto: e[1] || "" })))));
+  menu.addEventListener("keydown", (k) => {
+    const b = [...menu.querySelectorAll("button")];
+    const i = b.indexOf(document.activeElement);
+    const a = { ArrowDown: (i + 1) % b.length, ArrowUp: (i <= 0 ? b.length : i) - 1, Home: 0, End: b.length - 1 }[k.key];
+    if (a !== undefined) b[a].focus();
+    else if (k.key === "Escape" || k.key === "Tab") cerrarContextual(true);
+    else return;
+    k.preventDefault();
+    k.stopPropagation();
+  });
+  menu.addEventListener("contextmenu", (c) => c.preventDefault());
+  ctx.antes = document.activeElement;
+  ctx.menu = menu;
+  document.body.append(menu);
+  // Con Mayús+F10 o la tecla de menú no hay sitio del ratón: bajo la fila.
+  const conTeclado = ev.button !== 2;
+  const r = ancla?.getBoundingClientRect();
+  const x = conTeclado && r ? r.left + 40 : ev.clientX;
+  const y = conTeclado && r ? r.bottom : ev.clientY;
+  document.documentElement.style.setProperty("--menu-x", `${Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4))}px`);
+  document.documentElement.style.setProperty("--menu-y", `${Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4))}px`);
+  menu.querySelector("button")?.focus({ preventScroll: true });
+}
+
+/** Clic derecho sobre una fila del explorador (o, sin fila, en la zona vacía). */
+function contextualExplorador(ev, f, ancla) {
+  if (!f || f.aviso) {
+    menuContextual(ev, ancla, "Carpeta abierta", [
+      ["Nueva carpeta", "Ctrl+Mayús+N", puedeOrganizar() ? nuevaCarpeta : null],
+      ["Añadir archivos…", "Ctrl+U", puedeOrganizar() ? () => anadirElegir(false) : null],
+      ["Añadir carpetas…", "", puedeOrganizar() ? () => anadirElegir(true) : null],
+      SEP,
+      ["Pegar", "Ctrl+V", org.cortados && org.cortados.espacio === exp.espacio && puedeOrganizar() ? pegar : null],
+      SEP,
+      [textoMostrar(), "", () => mostrarEnExplorador(exp.espacio, exp.carpeta)],
+      ["Ver como estaba…", "Ctrl+Mayús+H", () => abrirPasado()],
+      SEP,
+      ["Actualizar", "F5", () => recargarLista()],
+    ]);
+    return;
+  }
+  if (f.id !== exp.seleccion) seleccionar(f.id);
+  const puede = !f.ignorado && puedeOrganizar();
+  const { espacio } = exp;
+  menuContextual(ev, ancla, f.nombre, [
+    ["Abrir", "Intro", f.ignorado ? null : () => abrirFila(f)],
+    ["Abrir con…", "", !f.carpeta && !f.ignorado && !esMac() ? () => abrirArchivo(espacio, f.id, true) : null],
+    [textoMostrar(), "Ctrl+Mayús+E", () => mostrarEnExplorador(espacio, f.id)],
+    SEP,
+    ["Historial", "Ctrl+H", !f.carpeta && !f.ignorado ? () => abrirHistorial(espacio, f.id) : null],
+    ["Ver como estaba…", "", f.carpeta && !f.ignorado ? () => abrirPasado(espacio, f.id) : null],
+    SEP,
+    ["Renombrar", "F2", puede ? () => empezarRenombrar() : null],
+    ["Mover a…", "Ctrl+Mayús+M", puede ? moverADialogo : null],
+    ["Cortar", "Ctrl+X", puede ? cortar : null],
+    SEP,
+    [f.protegido ? "Quitar protección" : "Proteger", "", puede ? alternarProteccion : null],
+    SEP,
+    ["Enviar a la papelera", "Supr", puede ? enviarAPapelera : null],
+  ]);
+}
+
+/** Clic derecho sobre una carpeta compartida de la barra lateral. */
+function contextualEspacio(ev, e) {
+  const esta = !e.falta;
+  menuContextual(ev, ev.currentTarget, e.nombre, [
+    ["Abrir", "", () => abrirEspacio(e.id)],
+    [textoMostrar(), "", esta ? () => mostrarEnExplorador(e.id, "") : null],
+    SEP,
+    ["Ajustes…", "", esta ? () => abrirAjustesCarpeta(e.id, "general") : null],
+    SEP,
+    ["Papelera", "", esta ? () => abrirPapelera(e.id) : null],
+    ["Actividad", "", esta ? () => abrirActividad(e.id) : null],
+    ["Ver como estaba…", "", esta ? () => abrirPasado(e.id, "") : null],
+    SEP,
+    ["Quitar carpeta compartida…", "", () => quitarCarpetaCompartida(e.id)],
+  ]);
+}
+
 // ── Atajos de teclado (INTERFAZ 2.5) ───────────────────────────────────────
 
 function atajos(ev) {
@@ -338,6 +448,7 @@ function atajos(ev) {
     else if (ventana.vista === "comparar") abrirComparacion(his.izq, his.der);
     else if (ventana.vista === "actividad") cargarActividad(false);
     else if (ventana.vista === "papelera") cargarPapelera();
+    else if (ventana.vista === "aprobaciones") cargarAprobaciones();
     else if (ventana.vista === "pasado") cargarPasado(0);
     else if (ventana.vista === "momentos") cargarMomentos(0);
     else recargarLista();
@@ -414,7 +525,7 @@ function atajos(ev) {
     j: () => abrirTareas(),
     h: () => { if (archivoSeleccionado()) abrirHistorial(exp.espacio, exp.seleccion); },
   };
-  const conMayus = { o: abrirCrear, l: () => abrirActividad(), h: () => { if (ventana.vista === "explorador") abrirPasado(); } };
+  const conMayus = { e: () => { if (ventana.vista === "explorador") mostrarEnExplorador(); }, o: abrirCrear, a: () => abrirAprobaciones(), l: () => abrirActividad(), h: () => { if (ventana.vista === "explorador") abrirPasado(); } };
   const accion = ev.shiftKey ? conMayus[tecla] : acciones[tecla];
   if (accion) {
     ev.preventDefault();
@@ -473,6 +584,7 @@ function marcarLateral() {
   document.getElementById("ir-ajustes").classList.toggle("activo", ventana.vista === "ajustes");
   document.getElementById("ir-actividad").classList.toggle("activo", ventana.vista === "actividad");
   document.getElementById("ir-papelera").classList.toggle("activo", ventana.vista === "papelera");
+  document.getElementById("ir-aprobaciones").classList.toggle("activo", ventana.vista === "aprobaciones");
   document.getElementById("ir-tareas").classList.toggle("activo", ventana.vista === "tareas");
   for (const b of document.querySelectorAll("#lista-espacios .espacio")) {
     b.classList.toggle("activo", ventana.vista === "explorador" && b.title === infoEspacio(exp.espacio)?.ruta);
@@ -516,12 +628,14 @@ function infoEspacio(id) {
 function estadoCorto(e) {
   // EE-06 (HU-1.40): sin espacio por encima de la reserva, el historial está en pausa.
   if (e.vigilancia?.sin_espacio && e.estado === "listo") return "(!) Poco espacio";
+  // EE-04 (HU-1.39): algo por revisar en Aprobaciones.
+  if (e.freno?.pendientes && e.estado === "listo") return "(!) Freno";
   switch (e.estado) {
     case "leyendo": return `Leyendo… ${e.leidos.toLocaleString("es-ES")}`;
     case "preparando": return `Preparando ${porcentaje(e.preparar)} %`;
     case "en_pausa": return "En pausa";
     case "listo": return "✓";
-    case "no_disponible": return "No encontrada";
+    case "no_disponible": return faltaCorta(e);
     default: return "(!) Error";
   }
 }
@@ -540,8 +654,8 @@ async function actualizarEspacios() {
       attrs: e.vigilancia?.sin_espacio ? { "aria-description": "Historial en pausa: poco espacio en el disco" } : {},
       type: "button",
       title: e.ruta,
-      on: { click: () => abrirEspacio(e.id) },
-    }, el("span", { clase: "nombre-espacio", texto: e.nombre }), el("span", { clase: `marca-espacio ${e.vigilancia?.sin_espacio ? "error" : e.estado}`, texto: estadoCorto(e) }));
+      on: { click: () => abrirEspacio(e.id), contextmenu: (ev) => contextualEspacio(ev, e) },
+    }, el("span", { clase: "nombre-espacio", texto: e.nombre }), el("span", { clase: `marca-espacio ${e.vigilancia?.sin_espacio || e.freno?.pendientes ? "error" : e.estado}`, texto: estadoCorto(e) }));
     // Soltar algo de esta carpeta compartida sobre ella: a su raíz.
     destinoDeArrastre(b, () => "", () => true, e.id);
     return b;
@@ -553,7 +667,7 @@ async function actualizarEspacios() {
   const t = leyendo[0];
   const anadiendo = exp.espacios.find((e) => e.anadir?.en_curso);
   document.getElementById("estado-tarea").textContent = anadiendo ? `Añadiendo a «${anadiendo.nombre}»: ${porcentajeAnadir(anadiendo.anadir)} %`
-    : !t ? ""
+    : !t ? textoTanda(exp.espacios.find((e) => tandaDe(e)))
     : t.estado === "leyendo" ? `Leyendo «${t.nombre}»… ${t.leidos.toLocaleString("es-ES")} elementos`
     : t.estado === "en_pausa" ? `Preparando «${t.nombre}»: en pausa`
     : `Preparando «${t.nombre}»: ${porcentaje(t.preparar)} %`;
@@ -569,6 +683,8 @@ async function actualizarEspacios() {
   document.getElementById("indicador-tareas").setAttribute("aria-label", `Tareas y transferencias: ${cuantos(activas, "en curso", "en curso")}`);
   pintarOcupacion();
   revisarAvisosA15();
+  revisarFreno();
+  revisarFaltan();
   await revisarAnadidos();
   if (ventana.vista === "tareas") pintarTareas();
   // En Reglas, al terminar de leer la carpeta se desbloquean.
@@ -585,9 +701,14 @@ async function actualizarEspacios() {
     : "";
   const cambio = exp.marcaVigilancia !== undefined && marca !== exp.marcaVigilancia;
   exp.marcaVigilancia = marca;
-  if (cambio && ventana.vista === "explorador" && !leyendo.length) {
+  // En una avalancha cambia en cada vuelta: si repintar cuesta, se espacia (HU-1.44).
+  if (cambio) exp.porRecargar = true;
+  if (exp.porRecargar && ventana.vista === "explorador" && !leyendo.length && performance.now() >= (exp.recargarDesde || 0)) {
+    exp.porRecargar = false;
+    const antes = performance.now();
     await recargarLista(true);
     pintarPanel();
+    exp.recargarDesde = performance.now() + 5 * (performance.now() - antes);
   }
   // Con la papelera abierta, lo borrado fuera aparece (HU-1.27).
   if (cambio && ventana.vista === "papelera" && !pap.ocupado) cargarPapelera();
@@ -624,7 +745,7 @@ async function actualizarEspacios() {
     if (ventana.vista === "explorador" && exp.espacio && exp.vista && infoEspacio(exp.espacio)) {
       pintarFranjaCarpeta();
     }
-    if (vigilando) exp.sondeo = setTimeout(actualizarEspacios, 2000);
+    if (vigilando || exp.espacios.some((e) => e.falta)) exp.sondeo = setTimeout(actualizarEspacios, 2000);
   }
 }
 
@@ -706,6 +827,12 @@ function subir() {
 /** Pide una página. `desde` 0 sustituye; si no, añade al final. */
 async function cargarPagina(desde) {
   if (!exp.espacio || exp.cargando) return;
+  if (infoEspacio(exp.espacio)?.falta) {
+    exp.vista = null;
+    exp.filas = [];
+    pintarFalta(infoEspacio(exp.espacio));
+    return;
+  }
   exp.cargando = true;
   try {
     const v = await invocar("listar", {
@@ -733,16 +860,27 @@ async function cargarPagina(desde) {
  *  perder la posición ni la selección. */
 async function recargarLista(quieto = false) {
   if (ventana.vista !== "explorador" || !exp.espacio || exp.cargando) return;
+  if (infoEspacio(exp.espacio)?.falta) {
+    pintarFalta(infoEspacio(exp.espacio));
+    return;
+  }
   // Con un nombre a medio escribir, la lista no se repinta sola.
   if (quieto && org.renombrando) return;
   const scroll = document.querySelector(".lista")?.scrollTop || 0;
   const cuantos = Math.max(POR_PAGINA, exp.filas.length);
   exp.cargando = true;
   try {
-    const v = await invocar("listar", {
-      espacio: exp.espacio, carpeta: exp.carpeta, orden: exp.orden, descendente: exp.desc, desde: 0, cuantos,
+    const pedir = (desde, n) => invocar("listar", {
+      espacio: exp.espacio, carpeta: exp.carpeta, orden: exp.orden, descendente: exp.desc, desde, cuantos: n,
       ignorados: exp.ignorados,
     });
+    const v = await pedir(0, Math.min(cuantos, 1000));
+    // Con más de 1.000 filas ya cargadas, todas: que la lista no se encoja al refrescarse.
+    while (v.filas.length < Math.min(cuantos, v.total)) {
+      const mas = await pedir(v.filas.length, Math.min(cuantos - v.filas.length, 1000));
+      if (!mas.filas.length) break;
+      v.filas.push(...mas.filas);
+    }
     exp.vista = v;
     exp.filas = v.filas;
     await recargarAbiertas();
@@ -824,12 +962,27 @@ function pintarFranjaCarpeta() {
       boton("Cancelar", () => cancelarAnadir(e.id), "boton-texto"));
     return;
   }
+  if (e?.freno?.pendientes && e.estado === "listo") {
+    // EE-04 (HU-1.39).
+    f.hidden = false;
+    f.className = "franja-carpeta aviso";
+    f.replaceChildren("(!) Freno de seguridad: se han detectado muchos cambios seguidos. ",
+      boton("Revisar", () => abrirAprobaciones(e.id), "boton-texto"));
+    return;
+  }
   if (e?.vigilancia?.sin_espacio && e.estado === "listo") {
     // EE-06 (HU-1.40): no se cierra mientras dure.
     f.hidden = false;
     f.className = "franja-carpeta aviso";
     f.replaceChildren(`(!) Historial en pausa: queda poco espacio en el disco (${tamano(e.vigilancia.libre ?? 0)} libres). Los cambios se registran sin copia. `,
       boton("Ver qué ocupa espacio", () => abrirAjustes("estado"), "boton-texto"));
+    return;
+  }
+  if (e?.estado !== "leyendo" && tandaDe(e)) {
+    // HU-1.44: muchos cambios seguidos (descomprimir, copiar una carpeta grande).
+    f.hidden = false;
+    f.className = "franja-carpeta";
+    f.replaceChildren(`${textoTanda(e)} `, boton("Ver detalle", () => abrirTareas(), "boton-texto"));
     return;
   }
   if (!e || e.estado === "listo" || e.estado === "no_disponible" && !e.error) {
@@ -848,6 +1001,18 @@ function pintarFranjaCarpeta() {
   } else {
     f.replaceChildren(`No se puede leer esta carpeta: ${e.error || "motivo desconocido"}`);
   }
+}
+
+/** La tanda de cambios en marcha si es grande ([mirados, total]), o `null`. */
+function tandaDe(e) {
+  const t = e?.vigilancia?.tanda;
+  return t && t[1] >= 500 ? t : null;
+}
+
+function textoTanda(e) {
+  if (!e) return "";
+  const [hechos, total] = tandaDe(e);
+  return `Recogiendo los cambios de «${e.nombre}»: ${hechos.toLocaleString("es-ES")} de ${total.toLocaleString("es-ES")}`;
 }
 
 /** Cabecera común de cada vista (D-82): título, una línea de dónde estás y las acciones a la
@@ -908,6 +1073,11 @@ function pintarLista() {
     }
   });
   cuerpo.addEventListener("keydown", teclaLista);
+  // Con el teclado (Mayús+F10) el aviso llega a la lista: es para lo seleccionado.
+  cuerpo.addEventListener("contextmenu", (ev) => {
+    const f = ev.button === 2 ? null : filaAccesible();
+    contextualExplorador(ev, f, f ? cuerpo.querySelector(`[data-id="${f.id}"]`) : cuerpo);
+  });
   const e = infoEspacio(exp.espacio);
   const titulo = v.camino.length ? v.camino[v.camino.length - 1].nombre : (e?.nombre || "");
   document.getElementById("central").replaceChildren(
@@ -993,6 +1163,7 @@ function filaDeLista(f, nivel) {
     on: {
       click: () => { if (!arr.soltado) seleccionar(f.id); },
       dblclick: () => abrirFila(f),
+      contextmenu: (ev) => contextualExplorador(ev, f, fila),
     },
   },
     el("span", { clase: "celda col-nombre" }, flecha, el("span", { clase: "nombre-fila", texto: f.nombre }),
@@ -1116,8 +1287,59 @@ function seleccionar(id) {
 }
 
 function abrirFila(f) {
-  if (f.carpeta && !f.ignorado) ir(exp.espacio, f.id);
-  // Abrir un archivo con su programa llega con las acciones sobre archivos (set F).
+  if (f.ignorado) return;
+  if (f.carpeta) ir(exp.espacio, f.id);
+  else abrirArchivo(exp.espacio, f.id);
+}
+
+// ── Abrir archivos (set Q; HU-1.53, ARQ 6.16, D-93) ─────────────────────────
+
+function esMac() {
+  return /Mac/i.test(navigator.platform || navigator.userAgent || "");
+}
+
+function textoMostrar() {
+  return esMac() ? "Mostrar en el Finder" : "Mostrar en el Explorador";
+}
+
+/** Lo seleccionado en el explorador, también lo ignorado (se puede mostrar, no abrir). */
+function filaAccesible() {
+  const f = ventana.vista === "explorador" && exp.seleccion ? filaPorId(exp.seleccion) : null;
+  return f && !f.aviso ? f : null;
+}
+
+/** Abre el archivo real con su programa (`con`: eligiendo programa). Si es grande y no tiene
+ *  copia previa, la primera vez se avisa antes (A-02). */
+async function abrirArchivo(espacio, id, con = false) {
+  document.getElementById("fallo").hidden = true;
+  try {
+    let r = await invocar("abrir_archivo", { espacio, id, con, visto: false, noVolver: false });
+    if (r.grande) {
+      const no = el("input", { attrs: { type: "checkbox", id: "a02-abrir-no-volver" } });
+      const g = r.grande;
+      const si = await elegirEn("Archivo grande sin copia previa", [
+        el("p", {}, el("strong", { texto: `${r.nombre} (${tamano(g.tamano)}) pasa de ${infoUmbral(infoEspacio(espacio))}.` })),
+        el("p", { texto: explicacionGrande(new Set([g.tipo]), false) }),
+        el("label", { clase: "casilla" }, no, " No volver a avisar en esta carpeta"),
+      ], [[null, "Cancelar"], [true, "Abrir", "primario"]]);
+      if (!si) return;
+      r = await invocar("abrir_archivo", { espacio, id, con, visto: true, noVolver: no.checked });
+    }
+    document.getElementById("estado-tarea").textContent = `Abierto «${r.nombre}» con su programa.`;
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+}
+
+/** Su carpeta en el explorador de archivos del sistema, con el elemento seleccionado. Sin
+ *  decir cuál: lo seleccionado o, si no hay nada, la carpeta abierta. */
+async function mostrarEnExplorador(espacio = exp.espacio, id = filaAccesible()?.id ?? exp.carpeta) {
+  if (!espacio) return;
+  try {
+    await invocar("mostrar_en_el_explorador", { espacio, id: id || "" });
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
 }
 
 function teclaLista(ev) {
@@ -1144,7 +1366,8 @@ function teclaLista(ev) {
       }
     }
   } else if (ev.key === "Enter" && actual) {
-    abrirFila(actual.f);
+    ev.preventDefault();
+    if (!ev.repeat) abrirFila(actual.f);
   } else if (ev.key === "Backspace") {
     ev.preventDefault();
     subir();
@@ -1807,6 +2030,11 @@ async function pintarPanel() {
     return;
   }
   const n = ++pidiendoDetalle;
+  if (e.falta) {
+    p.replaceChildren(el("h2", { clase: "titulo-panel", texto: e.nombre }),
+      el("p", { clase: "tenue", texto: "Carpeta compartida · No disponible" }), linea("Última ubicación", e.ruta));
+    return;
+  }
   const id = exp.seleccion || "";
   let d;
   try {
@@ -1842,7 +2070,9 @@ async function pintarPanel() {
   if (!d.carpeta) {
     partes.push(el("p", { clase: "tenue", texto: `${d.tipo}${d.version_actual ? ` · Versión ${d.version_actual}` : ""} · ${d.estado}` }));
     partes.push(el("div", { clase: "acciones-panel" },
-      boton("Historial", () => abrirHistorial(e.id, d.id), "primario", { title: "Ver el historial de versiones (Ctrl+H)" })));
+      boton("Abrir", () => abrirArchivo(e.id, d.id), "primario", { title: "Abrir con su programa (Intro)" }),
+      boton("Historial", () => abrirHistorial(e.id, d.id), "secundario", { title: "Ver el historial de versiones (Ctrl+H)" }),
+      boton(textoMostrar(), () => mostrarEnExplorador(e.id, d.id), "secundario", { title: "Ver dónde está (Ctrl+Mayús+E)" })));
     if (d.sospechoso) partes.push(el("p", { clase: "marca-aviso", texto: "El contenido no coincide con la extensión: se trata como documento." }));
     partes.push(
       linea("Tamaño", tamano(d.tamano)),
@@ -1862,6 +2092,9 @@ async function pintarPanel() {
   } else if (id) {
     partes.push(
       el("p", { clase: "tenue", texto: "Carpeta" }),
+      el("div", { clase: "acciones-panel" },
+        boton("Abrir", () => ir(e.id, d.id), "primario", { title: "Entrar en la carpeta (Intro)" }),
+        boton(textoMostrar(), () => mostrarEnExplorador(e.id, d.id), "secundario", { title: "Ver dónde está (Ctrl+Mayús+E)" })),
       linea("Dentro", `${(d.archivos || 0).toLocaleString("es-ES")} archivos y ${(d.carpetas || 0).toLocaleString("es-ES")} carpetas`),
       linea("Tamaño", tamano(d.tamano)),
       linea("Modificada", fecha(d.fecha_ms)),
@@ -1873,6 +2106,7 @@ async function pintarPanel() {
       el("p", { clase: "tenue", texto: `Carpeta compartida · ${({ leyendo: "Leyendo la carpeta", preparando: "Preparando el historial", en_pausa: "En pausa", listo: "Al día", error: "Con problemas", no_disponible: "No encontrada" })[e.estado] || e.estado}` }),
       linea("Guardada en", "Este equipo"),
       linea("Ubicación", e.ruta),
+      el("div", { clase: "acciones-panel" }, boton(textoMostrar(), () => mostrarEnExplorador(e.id, ""), "secundario")),
       linea("Dentro", `${e.archivos.toLocaleString("es-ES")} archivos y ${e.carpetas.toLocaleString("es-ES")} carpetas`),
       el("h3", { texto: "Espacio ocupado" }),
       barraOcupacion(o),
@@ -3269,7 +3503,9 @@ function listaDeTareas() {
       const grupo = e.preparar.terminada ? "terminadas" : "en_curso";
       v.push({ e, tipo: "Preparando el historial", grupo });
     }
-    if (e.error) v.push({ e, tipo: "Leyendo la carpeta", grupo: "con_error" });
+    if (e.error && !e.falta) v.push({ e, tipo: "Leyendo la carpeta", grupo: "con_error" });
+    if (e.falta) v.push({ e, tipo: faltaCorta(e), grupo: "en_espera" });
+    if (e.freno?.restaurando) v.push({ e, tipo: "Restaurando lo eliminado", grupo: "en_curso" });
     const vg = e.vigilancia;
     if (vg && (vg.pendientes > 0 || vg.error)) {
       v.push({ e, tipo: "Cambios en el disco", grupo: vg.error && !vg.pendientes ? "con_error" : "en_curso" });
@@ -3320,6 +3556,15 @@ function pintarTareas() {
           his.espacio = e.id;
           cancelarRestauracion(restauracion.id, restauracion.ruta);
         }, "secundario"));
+    } else if (e.falta) {
+      partes.push(el("p", { texto: `${e.falta.titulo} ${e.falta.texto}` }),
+        el("div", { clase: "tarea-acciones" }, boton("Ver", () => ir(e.id, "", true))));
+    } else if (tipo === "Restaurando lo eliminado") {
+      const [hechos, total] = e.freno.restaurando;
+      const pc = total ? Math.floor((100 * hechos) / total) : 0;
+      partes.push(el("div", { clase: "barra", attrs: { role: "progressbar", "aria-valuenow": String(pc), "aria-valuemin": "0", "aria-valuemax": "100" } },
+        el("div", { clase: `barra-relleno p${Math.round(pc / 5) * 5}` })),
+        el("p", { texto: `${hechos.toLocaleString("es-ES")} de ${cuantos(total, "elemento", "elementos")}` }));
     } else if (tipo === "Añadiendo archivos") {
       const a = e.anadir;
       if (a.en_curso) {
@@ -3354,7 +3599,13 @@ function pintarTareas() {
       partes.push(...lineaAntivirus(e.antivirus));
     } else if (tipo === "Cambios en el disco") {
       const vg = e.vigilancia;
-      if (vg.pendientes) partes.push(el("p", { texto: `${cuantos(vg.pendientes, "cambio", "cambios")} por guardar (se espera a que cada archivo lleve 2 s sin cambiar).` }));
+      const tanda = tandaDe(e);
+      if (tanda) {
+        const pc = Math.floor((100 * tanda[0]) / tanda[1]);
+        partes.push(el("div", { clase: "barra", attrs: { role: "progressbar", "aria-valuenow": String(pc), "aria-valuemin": "0", "aria-valuemax": "100" } },
+          el("div", { clase: `barra-relleno p${Math.round(pc / 5) * 5}` })),
+          el("p", { texto: `${tanda[0].toLocaleString("es-ES")} de ${tanda[1].toLocaleString("es-ES")} cambios. Si se siguen copiando archivos, el total crece.` }));
+      } else if (vg.pendientes) partes.push(el("p", { texto: `${cuantos(vg.pendientes, "cambio", "cambios")} por guardar (se espera a que cada archivo lleve 2 s sin cambiar).` }));
       partes.push(el("p", { clase: "tenue", texto: `Desde que se abrió: ${cuantos(vg.versiones, "versión guardada", "versiones guardadas")}, ${cuantos(vg.sin_cambios, "guardado sin cambios", "guardados sin cambios")}, ${cuantos(vg.nuevos, "elemento nuevo", "elementos nuevos")}.` }));
       if (vg.error) partes.push(el("p", { clase: "mensaje-error", texto: vg.error }));
     } else if (tipo === "Leyendo la carpeta" && e.estado === "leyendo") {
@@ -3428,6 +3679,8 @@ const TIPOS_ACTIVIDAD = [
   ["desprotegido", "Dejan de estar protegidos"],
   ["dejada", "Dejar de compartir"],
   ["reanudada", "Volver a compartir"],
+  ["freno", "Freno de seguridad"],
+  ["freno_decidido", "Decisiones del freno"],
 ];
 
 /** La ruta de la carpeta abierta en el explorador («» en la raíz). */
@@ -3451,6 +3704,8 @@ function accionEnPalabras(e) {
     case "desprotegido": return "Quitó la protección";
     case "dejada": return "Dejó de compartir la carpeta";
     case "reanudada": return "Volvió a compartir la carpeta";
+    case "freno": return "Freno de seguridad activado";
+    case "freno_decidido": return "Revisó el freno de seguridad";
     case "purgada": return `Dejó de conservar la ${v} (límite de versiones)`;
     case "restauracion": {
       const [de, a] = (e.marca || "").split(" → ");
@@ -3479,6 +3734,9 @@ function explicacionAviso(e) {
   }
   if (e.tipo === "duplicado") {
     return `Alguien copió fuera de Atmosphere un archivo que ya estaba: tiene el mismo contenido que ${e.duplicado_de?.ruta}. Si sobra uno, puedes enviarlo a la papelera.`;
+  }
+  if (e.tipo === "freno") {
+    return "Se borraron o cambiaron muchos archivos seguidos. En Aprobaciones puedes ver cuáles y restaurar lo eliminado.";
   }
   if (e.tipo === "version_sin_copia") {
     return "Cuando cambió, en el disco quedaba menos espacio libre que la reserva. Atmosphere registró el cambio, pero no pudo guardar su copia. Si el archivo sigue igual cuando vuelva a haber espacio, la copia se guarda sola; si cambia antes, esta versión no se podrá recuperar.";
@@ -4412,7 +4670,7 @@ async function abrirAjustes(seccion) {
   // D-82: pestañas, como en los ajustes de la carpeta. Caché y enviados, Actualizaciones,
   // Integración y General (todavía sin ninguna opción que funcione) no se muestran hasta que
   // funcionen.
-  const secciones = [["estado", "Estado"], ["este_equipo", "Este equipo"]];
+  const secciones = [["estado", "Estado"], ["proteccion", "Protección"], ["este_equipo", "Este equipo"]];
   if (!secciones.some(([id]) => id === ventana.seccion)) ventana.seccion = "estado";
   const barra = el("div", { clase: "pestanas pestanas-ajustes", attrs: { role: "tablist" } },
     ...secciones.map(([id, nombre]) => el("button", {
@@ -4423,6 +4681,7 @@ async function abrirAjustes(seccion) {
     })));
   const contenido = el("section", { clase: "ajustes-contenido" });
   if (ventana.seccion === "este_equipo") pintarEsteEquipo(contenido, datos);
+  else if (ventana.seccion === "proteccion") pintarProteccion(contenido, datos);
   else pintarEstado(contenido, datos);
   central.replaceChildren(el("div", { clase: "ajustes-carpeta" },
     cabeceraVista("Ajustes y estado", null), barra, contenido));
@@ -4437,6 +4696,8 @@ function problemas(datos) {
     if (v.poco_espacio) lista.push(`Queda poco espacio en el disco ${v.raiz} y el historial está en pausa.`);
   }
   for (const e of exp.espacios) {
+    if (e.falta && e.falta.tipo !== "soltado") lista.push(e.falta.titulo);
+    if (e.freno?.pendientes) lista.push(`${e.nombre}: el freno de seguridad ha detectado muchos cambios seguidos. Revísalo en Aprobaciones.`);
     const u = e.registro?.ultima;
     if (u && !u.correcta) lista.push(`El registro de ${e.nombre} se ha modificado fuera de Atmosphere.`);
     else if (e.registro?.error) lista.push(`${e.nombre}: ${e.registro.error}`);
@@ -4591,6 +4852,43 @@ function pintarEstado(c, datos) {
   }));
 }
 
+/** V-13: el número del freno de seguridad (HU-1.39, D-44). */
+function pintarProteccion(c, datos) {
+  c.append(el("h2", { texto: "Freno de seguridad" }),
+    el("p", { texto: "Avisa cuando se borran o modifican muchos archivos seguidos, por si es un virus o un descuido, y te deja recuperar lo eliminado. No impide los cambios." }));
+  const n = el("input", { type: "number", clase: "numero", attrs: { id: "numero-freno", min: "0", max: "100000", step: "1" } });
+  n.value = String(datos.freno);
+  const estado = el("p", { attrs: { "aria-live": "polite", id: "estado-freno" } });
+  const explicar = (v) => {
+    estado.className = v ? "tenue" : "marca-aviso";
+    estado.textContent = v
+      ? `Activado: avisa con más de ${v.toLocaleString("es-ES")} archivos en 5 minutos. Si van más despacio, con más de ${(5 * v).toLocaleString("es-ES")} en un día o ${(20 * v).toLocaleString("es-ES")} en una semana.`
+      : "(!) Desactivado: Atmosphere no avisará aunque se borren todos los archivos.";
+  };
+  explicar(datos.freno);
+  const mensaje = el("p", { attrs: { role: "status" } });
+  const guardar = async () => {
+    const v = n.value.trim() === "" ? NaN : Number(n.value);
+    if (!Number.isInteger(v) || v < 0 || v > 100000) {
+      mensaje.className = "mensaje-error";
+      mensaje.textContent = "Pon un número entre 0 y 100.000.";
+      return;
+    }
+    try {
+      explicar(await invocar("cambiar_numero_freno", { numero: v }));
+      mensaje.className = "mensaje-bien";
+      mensaje.textContent = "Guardado. Vale desde ahora en todas las carpetas.";
+    } catch (e) {
+      mensaje.className = "mensaje-error";
+      mensaje.textContent = String(e);
+    }
+  };
+  n.addEventListener("keydown", (ev) => { if (ev.key === "Enter") guardar(); });
+  c.append(el("div", { clase: "fila-umbral" },
+    el("label", { texto: "Archivos en 5 minutos:", attrs: { for: "numero-freno" } }), n, boton("Guardar", guardar)),
+  estado, el("p", { clase: "tenue", texto: "Con 0 se desactiva. Los archivos nuevos no cuentan." }), mensaje);
+}
+
 function pintarEsteEquipo(c, datos) {
   const i = datos.identidad;
   if (!i) {
@@ -4671,6 +4969,7 @@ async function actualizarAvisos() {
   }
   if (a.ayuda_cifrado) partes.push(boton("Cómo activarlo", ayudaCifrado));
   if (a.ver_espacio) partes.push(boton("Ver qué ocupa espacio", () => abrirAjustes("estado")));
+  if (a.ver_carpeta) partes.push(boton("Ver", () => ir(a.ver_carpeta, "", true)));
   if (a.ver_lista) partes.push(boton("Ver la lista", () => abrirAjustesCarpeta(a.ver_lista, "general")));
   if (a.posponer) {
     partes.push(boton(a.texto_posponer || "Recordármelo más tarde", async () => {
@@ -5265,7 +5564,7 @@ const pap = {
 
 /** Lo que el sistema llama a su papelera (A-15, V-04-E05). */
 function papeleraDelSistema() {
-  return /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "la Papelera" : "la Papelera de Windows";
+  return esMac() ? "la Papelera" : "la Papelera de Windows";
 }
 
 async function abrirPapelera(espacio = "") {
@@ -5585,6 +5884,267 @@ function revisarAvisosA15() {
   org.temporizador = setTimeout(() => { n.hidden = true; }, 12000);
 }
 
+// ── Disco desconectado o carpeta movida (HU-1.41; EE-08, A-17) ──────────────
+
+function faltaCorta(e) {
+  switch (e.falta?.tipo) {
+    case "disco": return "Disco no encontrado";
+    case "soltado": return "Disco soltado";
+    case "movida": return "Ha cambiado de sitio";
+    default: return "No encontrada";
+  }
+}
+
+/** La zona central cuando la carpeta compartida no está: qué pasa y qué se puede hacer. */
+function pintarFalta(e) {
+  const f = e.falta;
+  pintarRuta([]);
+  document.getElementById("ruta").textContent = e.nombre;
+  pintarNavegacion();
+  document.getElementById("estado-elementos").textContent = "";
+  const clave = `${e.id}/${f.tipo}/${f.ruta_nueva || ""}`;
+  // No se repinta lo mismo en cada sondeo: el foco se quedaría sin sitio.
+  if (document.querySelector(".falta")?.dataset.clave === clave) return;
+  const mensaje = el("p", { attrs: { role: "status" } });
+  const hacer = (b, que) => async () => {
+    b().disabled = true;
+    mensaje.className = "tenue";
+    mensaje.textContent = "Buscando…";
+    try {
+      await que();
+      mensaje.textContent = "Sigue sin aparecer.";
+      await actualizarEspacios();
+      actualizarAvisos();
+      if (!infoEspacio(e.id)?.falta) ir(e.id, "", false);
+    } catch (err) {
+      mensaje.className = "mensaje-error";
+      mensaje.textContent = String(err);
+    }
+    b().disabled = false;
+  };
+  const buscar = boton("Buscar otra vez", null, "secundario");
+  buscar.addEventListener("click", hacer(() => buscar, () => invocar("buscar_carpetas")));
+  const actualizar = f.ruta_nueva ? boton(f.tipo === "movida" ? "Actualizar la ruta" : "Usar esta carpeta", null, "primario") : null;
+  actualizar?.addEventListener("click", hacer(() => actualizar, () => invocar("actualizar_ruta", { espacio: e.id })));
+  const caja = el("div", { clase: "vacio-central falta", attrs: { "data-clave": clave } },
+    el("h1", { texto: f.titulo }),
+    el("p", { clase: "tenue", texto: f.texto }),
+    el("div", { clase: "acciones-panel" }, actualizar, f.tipo === "soltado" ? null : buscar,
+      boton("Quitar carpeta compartida…", () => quitarCarpetaCompartida(e.id), "secundario")),
+    mensaje);
+  document.getElementById("central").replaceChildren(caja);
+  pintarPanel();
+}
+
+/** Si una carpeta deja de estar o vuelve, se ve al momento. */
+function revisarFaltan() {
+  const ahora = exp.espacios.map((e) => `${e.id}/${e.falta?.tipo || ""}/${e.falta?.ruta_nueva || ""}`).join("|");
+  const antes = exp.marcaFaltan;
+  exp.marcaFaltan = ahora;
+  if (antes === undefined || antes === ahora) return;
+  actualizarAvisos();
+  actualizarEstado();
+  const e = infoEspacio(exp.espacio);
+  if (!e) return;
+  const suya = ["explorador", "historial", "comparar", "pasado", "momentos", "carpeta"].includes(ventana.vista);
+  const estaba = antes.split("|").some((x) => x.startsWith(`${e.id}//`));
+  if (e.falta && suya) ir(e.id, "", false);
+  else if (!e.falta && !estaba && ventana.vista === "explorador") ir(e.id, "", false);
+}
+
+// ── Aprobaciones y freno de seguridad (V-10; HU-1.39; A-16) ─────────────────
+
+const apr = { espacio: "", datos: null, abiertas: new Map(), ocupada: null, error: null };
+const frenosVistos = new Map(); // espacio → último evento del que ya se avisó
+
+async function abrirAprobaciones(espacio = "") {
+  apr.espacio = espacio || "";
+  // El aviso que lleva aquí ya no hace falta.
+  document.getElementById("notificacion").hidden = true;
+  ventana.vista = "aprobaciones";
+  marcarLateral();
+  document.getElementById("ruta").textContent = "Aprobaciones";
+  pintarNavegacion();
+  await cargarAprobaciones();
+}
+
+async function cargarAprobaciones() {
+  try {
+    apr.datos = await invocar("aprobaciones");
+    apr.error = null;
+    for (const k of [...apr.abiertas.keys()]) {
+      const [espacio, evento] = k.split("/");
+      apr.abiertas.set(k, await invocar("cambios_del_freno", { espacio, evento: Number(evento) }));
+    }
+  } catch (e) {
+    apr.error = String(e);
+  }
+  pintarAprobaciones();
+}
+
+/** «Se han eliminado 150 archivos y modificado 12 en 2 minutos.» */
+function resumenFreno(t) {
+  const partes = [];
+  if (t.eliminados) partes.push(`eliminado ${cuantos(t.eliminados, "archivo", "archivos")}`);
+  if (t.modificados) partes.push(`modificado ${t.eliminados ? t.modificados.toLocaleString("es-ES") : cuantos(t.modificados, "archivo", "archivos")}`);
+  const s = Math.max(1, Math.round((t.hasta_ms - t.desde_ms) / 1000));
+  const tiempo = s >= 172800 ? cuantos(Math.round(s / 86400), "día", "días")
+    : s >= 7200 ? cuantos(Math.round(s / 3600), "hora", "horas")
+    : s >= 60 ? cuantos(Math.round(s / 60), "minuto", "minutos") : cuantos(s, "segundo", "segundos");
+  return `Se han ${partes.join(" y ")} en ${tiempo}.`;
+}
+
+function tarjetaFreno(t) {
+  const k = `${t.espacio}/${t.evento}`;
+  const abierta = apr.abiertas.get(k);
+  const activa = t.estado === "activo";
+  const donde = t.origen === "disco" ? "fuera de Atmosphere" : "desde Atmosphere";
+  const partes = [
+    el("h3", { texto: `${activa ? "(!) " : ""}${t.carpeta} · ${fecha(t.desde_ms)} · ${donde}` }),
+    el("p", { texto: resumenFreno(t) }),
+  ];
+  if (!activa) {
+    partes.push(el("p", { clase: "tenue", texto: t.estado === "aceptado" ? `Aceptado · ${fecha(t.decidido_ms)}`
+      : `Restaurado · ${fecha(t.decidido_ms)} (${cuantos(t.recuperados ?? 0, "recuperado", "recuperados")}, ${cuantos(t.no_recuperables ?? 0, "no recuperable", "no recuperables")})` }));
+  }
+  const ocupada = apr.ocupada === k;
+  const acciones = [boton(abierta ? "Ocultar los cambios" : "Ver los cambios", () => verCambiosFreno(t), "secundario", { attrs: { "aria-expanded": String(!!abierta) } })];
+  if (activa) {
+    if (t.eliminados) acciones.push(boton(ocupada ? "Restaurando…" : "Restaurar lo eliminado…", () => restaurarFreno(t), "primario", { disabled: !!apr.ocupada }));
+    acciones.push(boton("Entendido", () => aceptarFreno(t), "secundario", { disabled: !!apr.ocupada }));
+  }
+  partes.push(el("div", { clase: "acciones-panel" }, ...acciones));
+  if (abierta) partes.push(tablaFreno(abierta));
+  return el("section", { clase: `apr-tarjeta${activa ? " activa" : ""}`, attrs: { "data-evento": k, "aria-label": `Freno de seguridad en ${t.carpeta}` } }, ...partes);
+}
+
+function tablaFreno(c) {
+  const palabra = (f) => {
+    if (f.tipo === "eliminado") return f.vivo ? "Ya está en la carpeta" : f.recuperable ? "Sí" : `No: no había copia. Búscalo en ${papeleraDelSistema()}`;
+    return f.recuperable ? "Sí, en su historial" : "No: la versión anterior no se guardó";
+  };
+  return el("div", { clase: "tabla-simple apr-cambios", attrs: { role: "table", "aria-label": "Cambios" } },
+    el("div", { clase: "ts-fila cabecera", attrs: { role: "row" } }, ...["Archivo", "Cambio", "¿Se puede recuperar?"].map((t) => el("span", { texto: t, attrs: { role: "columnheader" } }))),
+    ...c.filas.map((f) => el("div", { clase: "ts-fila", attrs: { role: "row" } },
+      el("span", { clase: "ruta-larga", texto: f.ruta, title: f.ruta, attrs: { role: "cell" } }),
+      el("span", { texto: f.tipo === "eliminado" ? "Eliminado" : "Modificado", attrs: { role: "cell" } }),
+      el("span", { clase: f.recuperable || (f.tipo === "eliminado" && f.vivo) ? "" : "marca-aviso", texto: palabra(f), attrs: { role: "cell" } }))),
+    c.total > c.filas.length ? el("p", { clase: "tenue", texto: `y ${(c.total - c.filas.length).toLocaleString("es-ES")} más` }) : null);
+}
+
+function pintarAprobaciones() {
+  if (ventana.vista !== "aprobaciones") return;
+  const carpeta = el("select", { attrs: { "aria-label": "Carpeta compartida" } },
+    el("option", { texto: "Todas las carpetas compartidas", attrs: { value: "" } }),
+    ...exp.espacios.map((x) => el("option", { texto: x.nombre, attrs: { value: x.id } })));
+  carpeta.value = apr.espacio;
+  carpeta.addEventListener("change", () => abrirAprobaciones(carpeta.value));
+  const partes = [cabeceraVista("Aprobaciones", "Freno de seguridad: muchos archivos borrados o modificados seguidos"),
+    el("div", { clase: "act-filtros" }, carpeta)];
+  const d = apr.datos;
+  if (apr.error) partes.push(el("p", { clase: "mensaje-error relleno", texto: apr.error }));
+  else if (d) {
+    const mias = (v) => v.filter((t) => !apr.espacio || t.espacio === apr.espacio);
+    const [pendientes, resueltas] = [mias(d.pendientes), mias(d.resueltas)];
+    if (!d.numero) {
+      partes.push(el("p", { clase: "relleno" }, el("span", { clase: "marca-aviso", texto: "(!) El freno está desactivado. " }),
+        boton("Cambiarlo en Ajustes", () => abrirAjustes("proteccion"), "boton-texto")));
+    }
+    if (!pendientes.length) partes.push(el("p", { clase: "relleno tenue", texto: "Nada espera tu decisión." }));
+    partes.push(...pendientes.map(tarjetaFreno));
+    if (resueltas.length) {
+      const des = el("details", { clase: "apr-resueltas" }, el("summary", { texto: `Resueltas (${resueltas.length})` }), ...resueltas.map(tarjetaFreno));
+      des.open = !!apr.verResueltas;
+      des.addEventListener("toggle", () => { apr.verResueltas = des.open; });
+      partes.push(des);
+    }
+  }
+  document.getElementById("central").replaceChildren(el("div", { clase: "aprobaciones" }, ...partes));
+}
+
+async function verCambiosFreno(t) {
+  const k = `${t.espacio}/${t.evento}`;
+  if (apr.abiertas.has(k)) apr.abiertas.delete(k);
+  else {
+    try {
+      apr.abiertas.set(k, await invocar("cambios_del_freno", { espacio: t.espacio, evento: t.evento }));
+    } catch (e) {
+      mostrarFallo(String(e));
+      return;
+    }
+  }
+  pintarAprobaciones();
+}
+
+async function aceptarFreno(t) {
+  try {
+    await invocar("aceptar_freno", { espacio: t.espacio, evento: t.evento });
+    apr.abiertas.delete(`${t.espacio}/${t.evento}`);
+  } catch (e) {
+    mostrarFallo(String(e));
+  }
+  await actualizarEspacios();
+  actualizarEstado();
+  await cargarAprobaciones();
+}
+
+async function restaurarFreno(t) {
+  let c;
+  try {
+    c = await invocar("cambios_del_freno", { espacio: t.espacio, evento: t.evento });
+  } catch (e) {
+    mostrarFallo(String(e));
+    return;
+  }
+  const si = await elegirEn("Restaurar lo eliminado", [
+    el("p", { texto: c.por_recuperar ? `Volverán a su sitio ${cuantos(c.por_recuperar, "archivo", "archivos")}.` : "No hay nada que se pueda recuperar desde Atmosphere." }),
+    c.no_recuperables ? el("p", { clase: "marca-aviso", texto: `${cuantos(c.no_recuperables, "archivo no se puede recuperar", "archivos no se pueden recuperar")}: no había copia. Búscalos en ${papeleraDelSistema()}.` }) : null,
+    t.modificados ? el("p", { clase: "tenue", texto: "Lo modificado se queda como está. Para volver atrás, usa el historial de cada archivo." }) : null,
+  ].filter((x) => x), c.por_recuperar ? [[null, "Cancelar"], [true, "Restaurar", "primario"]] : [[null, "Cerrar", "primario"]]);
+  if (!si) return;
+  apr.ocupada = `${t.espacio}/${t.evento}`;
+  pintarAprobaciones();
+  setTimeout(actualizarEspacios, 300);
+  try {
+    const r = await invocar("restaurar_freno", { espacio: t.espacio, evento: t.evento });
+    apr.ocupada = null;
+    if (r.lista.length || r.error) {
+      dialogo("Restaurar lo eliminado", ...[el("p", { texto: `${r.aviso}.` }),
+        r.error ? el("p", { clase: "mensaje-error", texto: `Algo no se ha podido restaurar: ${r.error} Puedes volver a intentarlo.` }) : null,
+        ...(r.lista.length ? [el("p", { texto: `No se han recuperado (búscalos en ${papeleraDelSistema()}):` }), listaCorta(r.lista, r.no_recuperables, 100)] : [])].filter((x) => x));
+    } else notificar(r.aviso, false);
+  } catch (e) {
+    apr.ocupada = null;
+    mostrarFallo(String(e));
+  }
+  await actualizarEspacios();
+  actualizarEstado();
+  await cargarAprobaciones();
+}
+
+/** El número de la barra lateral y A-16 cuando salta uno nuevo. */
+function revisarFreno() {
+  const n = exp.espacios.reduce((s, e) => s + (e.freno?.pendientes || 0), 0);
+  const c = document.getElementById("aprobaciones-cuenta");
+  c.textContent = String(n);
+  c.hidden = n === 0;
+  document.getElementById("ir-aprobaciones").setAttribute("aria-label", n ? `Aprobaciones: ${cuantos(n, "pendiente", "pendientes")}` : "Aprobaciones");
+  const nuevos = exp.espacios.filter((e) => e.freno?.pendientes && e.freno.ultimo > (frenosVistos.get(e.id) ?? 0));
+  for (const e of nuevos) frenosVistos.set(e.id, e.freno.ultimo);
+  if (ventana.vista === "aprobaciones" && !apr.ocupada && (nuevos.length || exp.marcaFreno !== n || n)) cargarAprobaciones();
+  if (exp.marcaFreno !== n) actualizarEstado();
+  exp.marcaFreno = n;
+  if (!nuevos.length || ventana.vista === "aprobaciones") return;
+  const nota = document.getElementById("notificacion");
+  clearTimeout(org.temporizador);
+  nota.replaceChildren(
+    el("span", { clase: "notificacion-texto", texto: `Freno de seguridad en ${nuevos.map((e) => e.nombre).join(" y ")}: se han eliminado o cambiado muchos archivos seguidos. Revisa si es lo que querías.` }),
+    boton("Revisar", () => { nota.hidden = true; abrirAprobaciones(nuevos.length === 1 ? nuevos[0].id : ""); }, "boton-texto"),
+    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: () => { nota.hidden = true; } } }));
+  nota.hidden = false;
+  org.temporizador = setTimeout(() => { nota.hidden = true; }, 20000);
+}
+
 // ── Arranque ───────────────────────────────────────────────────────────────
 
 async function arrancar() {
@@ -5596,6 +6156,13 @@ async function arrancar() {
   prepararSeparadores();
   document.addEventListener("keydown", atajos);
   document.addEventListener("click", () => cerrarMenus());
+  // El menú de la vista web (Atrás, Recargar…) no pinta nada aquí; en los campos, sí el suyo.
+  document.addEventListener("contextmenu", (ev) => {
+    cerrarMenus();
+    if (!(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement)) ev.preventDefault();
+  });
+  window.addEventListener("blur", () => cerrarContextual(false));
+  window.addEventListener("resize", () => cerrarContextual(false));
   document.addEventListener("pointermove", moverArrastre);
   document.addEventListener("pointerup", soltarArrastre);
   document.addEventListener("pointercancel", acabarArrastre);
@@ -5610,6 +6177,7 @@ async function arrancar() {
   document.getElementById("nav-subir").addEventListener("click", subir);
   document.getElementById("ir-tareas").addEventListener("click", () => abrirTareas());
   document.getElementById("ir-actividad").addEventListener("click", () => abrirActividad());
+  document.getElementById("ir-aprobaciones").addEventListener("click", () => abrirAprobaciones());
   document.getElementById("ir-papelera").addEventListener("click", () => abrirPapelera());
   document.getElementById("indicador-tareas").addEventListener("click", () => abrirTareas());
   document.getElementById("estado-ocupacion").addEventListener("click", () => {

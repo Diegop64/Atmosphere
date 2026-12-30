@@ -133,12 +133,35 @@ pub fn explicar(codigo: i32) -> &'static str {
         0x8009_0030 => "NTE_DEVICE_NOT_READY: el dispositivo no está listo",
         0x8009_0036 => "NTE_USER_CANCELLED: el usuario canceló",
         0x8028_400F => "TBS_E_TPM_NOT_FOUND: no hay TPM compatible",
+        0x8028_4001 => "TBS_E_INTERNAL_ERROR: error interno del servicio del TPM",
+        0x8028_4002 => "TBS_E_BAD_PARAMETER: el servicio del TPM no aceptó la petición",
         0x8028_4008 => "TBS_E_SERVICE_NOT_RUNNING: el servicio del TPM no está en marcha",
         0xC000_A000 => "STATUS_INVALID_SIGNATURE: la firma no es válida",
         0x8007_0005 => "E_ACCESSDENIED: acceso denegado",
         c if c & 0xFFFF_F000 == 0x8028_0000 => "error del TPM (TPM_E_…)",
         _ => "sin descripción",
     }
+}
+
+/// Si un error del TPM puede ser solo de ese momento: su servicio está ocupado, arrancando o sin
+/// recursos, o pide que se repita. En el PC de pruebas, `TBS_E_BAD_PARAMETER` al crear una clave
+/// justo después de borrar otra, y nunca más (2026-12-27). No lo son que no haya TPM, que esté
+/// apagado o los errores de la propia clave.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn pasajero(codigo: i32) -> bool {
+    matches!(
+        codigo as u32,
+        0x8028_4001 // TBS_E_INTERNAL_ERROR
+            | 0x8028_4002 // TBS_E_BAD_PARAMETER
+            | 0x8028_4004 // TBS_E_INVALID_CONTEXT
+            | 0x8028_4006 // TBS_E_IOERROR
+            | 0x8028_4009 // TBS_E_TOO_MANY_TBS_CONTEXTS
+            | 0x8028_400A // TBS_E_TOO_MANY_RESOURCES
+            | 0x8028_400B // TBS_E_SERVICE_START_PENDING
+            | 0x8028_400D // TBS_E_COMMAND_CANCELED
+            | 0x8028_0800 // TPM_E_RETRY
+            | 0x8028_0922 // TPM_20_E_RETRY
+    )
 }
 
 /// Resumen de los tiempos de una serie de operaciones.
@@ -250,12 +273,30 @@ mod tests {
     }
 
     #[test]
+    fn solo_se_repite_lo_que_puede_ser_de_un_momento() {
+        for c in [0x8028_4002_u32, 0x8028_4001, 0x8028_0922] {
+            assert!(pasajero(c as i32), "{c:#x}");
+        }
+        // Sin TPM, apagado, ya existe, no existe, sin permiso.
+        for c in [
+            0x8028_400F_u32,
+            0x8028_4010,
+            0x8009_000F,
+            0x8009_0016,
+            0x8009_0010,
+        ] {
+            assert!(!pasajero(c as i32), "{c:#x}");
+        }
+    }
+
+    #[test]
     fn los_codigos_conocidos_se_explican() {
         assert!(explicar(0x8009_0029_u32 as i32).starts_with("NTE_NOT_SUPPORTED"));
         // Lo que devuelve el TPM al pedirle la clave privada (PC de pruebas, 2026-11-18).
         assert!(explicar(0x8009_000A_u32 as i32).starts_with("NTE_BAD_TYPE"));
         assert!(explicar(0x8028_400F_u32 as i32).starts_with("TBS_E_TPM_NOT_FOUND"));
         assert!(explicar(0x8028_0101_u32 as i32).contains("TPM"));
+        assert!(explicar(0x8028_4002_u32 as i32).starts_with("TBS_E_BAD_PARAMETER"));
         assert_eq!(explicar(1), "sin descripción");
         let e = ErrorClaves::Windows {
             que: "exportar",

@@ -25,6 +25,7 @@ libc = "0.2.191"
 [target.'cfg(windows)'.dependencies]
 zeroize = "1.9"                         # set A2: borrar de verdad lo que nunca debió salir del chip
 windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",  # set P de la fase 1: «Quitar hardware con seguridad»
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",  # set B de la fase 1: permisos de la carpeta interna
@@ -34,6 +35,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Ioctl",
     "Win32_System_Threading",
     "Win32_System_TpmBaseServices",  # set E: ¿hay TPM y de qué versión?
+    "Win32_UI_WindowsAndMessaging",  # set P: GUID_IO_VOLUME_LOCK
     "Wdk_Storage_FileSystem",        # set J: NtSetInformationFile para renombrar por manejador
 ] }
 # Set E: Windows Hello (KeyCredentialManager) es una API WinRT, que windows-sys no cubre.
@@ -47,6 +49,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",                 # set A de la fase 1: COM para leer propiedades del shell
     "Win32_System_SystemInformation",   # set A2: GetSystemWindowsDirectoryW
     "Win32_UI_Shell",                   # set A de la fase 1: BitLocker sin administrador (IShellItem2)
+    "Win32_System_Registry",            # set Q: SHELLEXECUTEINFOW (abrir un archivo) lo menciona
+    "Win32_UI_Shell_Common",            # set Q: «Mostrar en el Explorador»
+    "Win32_UI_WindowsAndMessaging",     # set Q: SW_SHOWNORMAL
     "Win32_UI_Shell_PropertiesSystem",  # set A de la fase 1: System.Volume.BitLockerProtection
 ] }
 

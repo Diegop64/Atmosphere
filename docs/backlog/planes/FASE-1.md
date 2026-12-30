@@ -462,7 +462,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-30, junto con el set Q, en `pruebas-2026-12-29_225427` (`.\pruebas -Suave -Completas 1`: 408 de 408, las 19 baterías de la fase 1 y las de administrador, ningún paso saltado). Batería P, 14 pasos: el freno avisa con la lista exacta y restaura lo eliminado; una carpeta que falta, se mueve o la sustituye otra nunca cuenta como borrado. La de administrador, 5 pasos con un disco virtual NTFS que se desconecta, vuelve en otra letra y se expulsa. Arreglos encontrados por el camino: la vigilancia no se podía parar si la carpeta se había movido, un borrado falso al quitar y poner la carpeta muy deprisa, y «No se encuentra» con la carpeta ya de vuelta. Sin confirmar por el usuario: la revisión en la app y un disco externo de verdad. Sin probar en el Mac. Decisiones en `D-90` y `D-91`. |
 | **Historias** | [HU-1.39](../historias/F1/HU-1.39.md) Freno de seguridad ante cambios masivos (M) · [HU-1.41](../historias/F1/HU-1.41.md) Disco desconectado o carpeta movida (M) — 4 puntos |
 | **Necesita de vosotros** | Un disco externo para desconectar |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.5, 6.7 · `INTERFAZ.md`, solo las fichas V-01, V-07, V-10 |
@@ -484,7 +485,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-30, junto con el set P, en `pruebas-2026-12-29_225427` (408 de 408). Batería Q, 11 pasos: 50 000 archivos (1 GB) en la lista 2,3 s después de terminar la copia; mientras tanto, lo que pide la ventana responde en 0,21 s como mucho (p95) y la pausa más larga es de 1,67 s; con 102 000 cambios seguidos, lista y disco coinciden y no se pierde ningún aviso; seis muertes a mitad, sin faltar ni sobrar nada; abrir archivos y «Mostrar en el Explorador», de verdad en Windows. Límite aceptado por el usuario: con esos 102 000 cambios seguidos la ventana se para a veces unos 4 s (4,12 s en esta pasada), y ahí la batería solo falla con 10 s o más (`D-94`). Sin confirmar por el usuario: un zip grande y abrir un texto, una foto y un vídeo en la app. Sin probar en el Mac. Decisiones en `D-92`, `D-93` y `D-94`. |
 | **Historias** | [HU-1.44](../historias/F1/HU-1.44.md) Aguantar una avalancha de cambios (L) · [HU-1.53](../historias/F1/HU-1.53.md) Abrir archivos desde la app (S) — 4 puntos |
 | **Necesita de vosotros** | Tiempo de máquina y unos 2 GB libres |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.4.1, 6.16 · `INTERFAZ.md`, solo las fichas V-01, V-02, V-12 |

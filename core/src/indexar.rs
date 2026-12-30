@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::almacen::{self, Parametros, Preparado};
 use crate::categoria::{self, Deteccion, CABEZA};
@@ -170,76 +170,100 @@ fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
     })
 }
 
+/// Ruta relativa de una carpeta de la lista (`""` la raíz), recordando las que ya se han mirado.
+/// `None` si no cuelga de la raíz.
+fn ruta_de_carpeta(
+    madre: &mut rusqlite::CachedStatement<'_>,
+    vistas: &mut HashMap<[u8; 16], Option<String>>,
+    id: [u8; 16],
+) -> rusqlite::Result<Option<String>> {
+    // Hacia arriba hasta la raíz o una ya vista; después, hacia abajo apuntándolas.
+    let mut camino: Vec<([u8; 16], String)> = Vec::new();
+    let mut actual = id;
+    let mut ruta = loop {
+        if let Some(r) = vistas.get(&actual) {
+            break r.clone();
+        }
+        let fila: Option<(Option<Vec<u8>>, String)> = madre
+            .query_row(rusqlite::params![&actual[..]], |f| {
+                Ok((f.get(0)?, f.get(1)?))
+            })
+            .optional()?;
+        match fila {
+            Some((Some(p), nombre)) if camino.len() < 4096 => {
+                camino.push((actual, nombre));
+                actual = id16(p)?;
+            }
+            Some((None, _)) => {
+                vistas.insert(actual, Some(String::new()));
+                break Some(String::new());
+            }
+            _ => break None,
+        }
+    };
+    for (c, nombre) in camino.into_iter().rev() {
+        ruta = ruta.map(|r| {
+            if r.is_empty() {
+                nombre
+            } else {
+                format!("{r}/{nombre}")
+            }
+        });
+        vistas.insert(c, ruta.clone());
+    }
+    Ok(ruta)
+}
+
 /// Los archivos en `indexando`, con su ruta bajo `raiz`, en el orden de sus carpetas (para
 /// leer el disco con algo de orden).
 pub fn pendientes(conn: &Connection, raiz: &Path) -> rusqlite::Result<Vec<Pendiente>> {
-    let mut nombres: HashMap<[u8; 16], (Option<[u8; 16]>, String)> = HashMap::new();
-    let mut st = conn.prepare("SELECT file_id, parent_id, name FROM entries WHERE deleted = 0")?;
-    let filas = st.query_map([], |r| {
-        let padre: Option<Vec<u8>> = r.get(1)?;
-        Ok((
-            id16(r.get(0)?)?,
-            padre.map(id16).transpose()?,
-            r.get::<_, String>(2)?,
-        ))
-    })?;
-    for f in filas {
-        let (id, padre, nombre) = f?;
-        nombres.insert(id, (padre, nombre));
-    }
     let reglas = crate::espacio::reglas_de(conn).unwrap_or_default();
-    let ruta_de = |id: [u8; 16]| -> Option<(PathBuf, String)> {
-        let mut partes = Vec::new();
-        let mut actual = id;
-        for _ in 0..4096 {
-            let (padre, nombre) = nombres.get(&actual)?;
-            match padre {
-                Some(p) => {
-                    partes.push(nombre.as_str());
-                    actual = *p;
-                }
-                None => {
-                    let rel: Vec<&str> = partes.iter().rev().copied().collect();
-                    let rel = rel.join("/");
-                    return Some((crate::nombres::ruta_en_disco(raiz, &rel), rel));
-                }
-            }
-        }
-        None
-    };
     let mut st = conn.prepare(&format!(
         "{}
-             SELECT e.file_id, e.name, v.version_id, v.size
+             SELECT e.file_id, e.name, v.version_id, v.size, e.parent_id
                FROM disk_state d
                JOIN entries e ON e.file_id = d.file_id AND e.excluded = 0
                JOIN versions v ON v.version_id = e.current_version_id
               WHERE d.status = 'indexando' AND e.file_id NOT IN ocultas",
         crate::papelera::VIVAS
     ))?;
-    let mut v: Vec<Pendiente> = st
+    let filas = st
         .query_map([], |r| {
             Ok((
                 id16(r.get(0)?)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, i64>(2)?,
                 r.get::<_, i64>(3)?,
+                r.get::<_, Option<Vec<u8>>>(4)?.map(id16).transpose()?,
             ))
         })?
-        .filter_map(|f| {
-            f.ok().and_then(|(file_id, nombre, version_id, tamano)| {
-                let (ruta, rel) = ruta_de(file_id)?;
-                Some(Pendiente {
-                    file_id,
-                    version_id,
-                    ruta,
-                    nombre,
-                    tamano: u64::try_from(tamano).unwrap_or(0),
-                    sin_historial: crate::reglas::politica(&reglas, &rel, false).0
-                        == crate::reglas::Politica::SinHistorial,
-                })
-            })
-        })
-        .collect();
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // La ruta de cada carpeta, una vez: lo que cuesta depende de lo que falta por preparar, no
+    // de lo grande que sea la carpeta compartida (HU-1.44).
+    let mut carpetas: HashMap<[u8; 16], Option<String>> = HashMap::new();
+    let mut madre = conn
+        .prepare_cached("SELECT parent_id, name FROM entries WHERE file_id = ?1 AND deleted = 0")?;
+    let mut v = Vec::with_capacity(filas.len());
+    for (file_id, nombre, version_id, tamano, padre) in filas {
+        let Some(padre) = padre else { continue };
+        let Some(base) = ruta_de_carpeta(&mut madre, &mut carpetas, padre)? else {
+            continue;
+        };
+        let rel = if base.is_empty() {
+            nombre.clone()
+        } else {
+            format!("{base}/{nombre}")
+        };
+        v.push(Pendiente {
+            file_id,
+            version_id,
+            ruta: crate::nombres::ruta_en_disco(raiz, &rel),
+            sin_historial: crate::reglas::politica(&reglas, &rel, false).0
+                == crate::reglas::Politica::SinHistorial,
+            nombre,
+            tamano: u64::try_from(tamano).unwrap_or(0),
+        });
+    }
     v.sort_by(|a, b| a.ruta.cmp(&b.ruta));
     Ok(v)
 }

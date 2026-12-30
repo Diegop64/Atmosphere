@@ -18,13 +18,17 @@ use atmosphere_platform::claves::identidad::{self as clave_identidad};
 use atmosphere_platform::volumen::{self, Cifrado, EstadoVolumen};
 use serde::Serialize;
 
+mod abrir;
 mod actividad;
 mod anadir;
 mod analisis;
 mod arranque;
 mod coherencia;
 mod compartir;
+mod discos;
 mod espacios;
+mod fondo;
+mod freno;
 mod grandes;
 mod historial;
 mod organizar;
@@ -36,6 +40,7 @@ mod restaurar;
 mod ritmo;
 mod vigilancia;
 
+pub use abrir::{AbiertoVista, ComoAbrir};
 pub use actividad::{ActividadVista, EntradaVista, FiltroVista, UbicacionVista};
 pub use anadir::{
     ChoqueVista, CorregidoVista, InfoAnadir, LadoChoque, OmitidoVista, PlanVista, ResultadoAnadir,
@@ -45,9 +50,13 @@ pub use analisis::{
 };
 pub use coherencia::{DanadaVista, DiferenciaVista, InfoCoherencia, ResultadoCoherencia};
 pub use compartir::ReanudarVista;
+pub use discos::FaltaVista;
 pub use espacios::{
     AvisoNombre, Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo,
     Vista, MAX_PAGINA, POR_LOTE,
+};
+pub use freno::{
+    AprobacionesVista, CambioFreno, CambiosFreno, InfoFreno, RestauradoFreno, TarjetaFreno,
 };
 pub use grandes::{AjustesVista, CambioAjustes, GrandeVista};
 pub use historial::{
@@ -182,6 +191,8 @@ pub struct Ajustes {
     pub identidad: Option<InfoIdentidad>,
     /// Volúmenes comprobados.
     pub volumenes: Vec<InfoVolumen>,
+    /// El número del freno de cambios masivos (0: desactivado; HU-1.39).
+    pub freno: u32,
     /// Error al arrancar, si lo hubo.
     pub error: Option<String>,
 }
@@ -207,6 +218,8 @@ pub struct Aviso {
     pub ver_espacio: bool,
     /// Si lleva «Ver la lista» (A-39), y de qué carpeta.
     pub ver_lista: Option<String>,
+    /// Lleva a esta carpeta compartida (A-17).
+    pub ver_carpeta: Option<String>,
 }
 
 // ── El núcleo ───────────────────────────────────────────────────────────────────────────
@@ -219,6 +232,10 @@ pub struct Nucleo {
     equipo: Mutex<Option<Equipo>>,
     /// Compartida con el hilo que firma los puntos de control (set I).
     identidad: puntos::Identidad,
+    /// El identificador de este equipo, ya leído.
+    device_id: std::sync::OnceLock<[u8; 32]>,
+    /// Lo que enseña la ventana cada segundo de `device.sqlite`, ya leído.
+    comprobaciones: Comprobaciones,
     /// Error al arrancar (no se pudo abrir `device.sqlite`, o la clave del chip falta o no
     /// coincide). Se muestra en la franja de aviso y en Ajustes.
     error_inicio: Mutex<Option<String>>,
@@ -236,6 +253,40 @@ pub struct Nucleo {
     deshacer: organizar::Deshacer,
     /// Lo que se va a añadir, a la espera de las respuestas (set M).
     anadir: anadir::Espera,
+    /// Discos desconectados y carpetas que cambian de sitio (HU-1.41).
+    guardian: Arc<discos::Guardian>,
+    /// A-17: de qué carpetas que faltan se ha dicho «Entendido», y por qué faltaban.
+    falta_vista: Mutex<Vec<(String, &'static str)>>,
+}
+
+/// La última comprobación de cada carpeta (del registro o de la carpeta), como se guarda en
+/// `device.sqlite`. Leerla allí puede esperar al disco si a la vez se está firmando (`D-94`).
+type Comprobaciones =
+    Arc<Mutex<std::collections::HashMap<(&'static str, [u8; 16]), Option<String>>>>;
+
+impl Nucleo {
+    /// La guardada o, la primera vez, la que da `leer`.
+    fn comprobacion(
+        &self,
+        cual: &'static str,
+        id: &[u8; 16],
+        leer: impl FnOnce(&Equipo) -> Resultado<Option<String>>,
+    ) -> Option<String> {
+        if let Some(x) = self
+            .comprobaciones
+            .lock()
+            .ok()
+            .and_then(|c| c.get(&(cual, *id)).cloned())
+        {
+            return x;
+        }
+        let x = self.con_equipo(leer).ok()?;
+        if let Ok(mut c) = self.comprobaciones.lock() {
+            // Si mientras se leía se ha guardado una, vale esa.
+            return c.entry((cual, *id)).or_insert(x).clone();
+        }
+        x
+    }
 }
 
 impl Drop for Nucleo {
@@ -266,24 +317,38 @@ impl Nucleo {
                 Some(format!("No se pueden abrir los datos de este equipo: {e}")),
             ),
         };
+        let espacios = espacios::Espacios::default();
+        let guardian = Arc::new(discos::Guardian::nuevo(
+            espacios.lista.clone(),
+            carpeta.to_path_buf(),
+            espacios.cerrando.clone(),
+            Arc::default(),
+            Arc::default(),
+        ));
         let n = Nucleo {
             carpeta: carpeta.to_path_buf(),
             nombre_clave: nombre_clave.to_string(),
             equipo: Mutex::new(equipo),
             identidad: Arc::new(Mutex::new(None)),
+            device_id: std::sync::OnceLock::new(),
+            comprobaciones: Arc::default(),
             error_inicio: Mutex::new(error),
             cifrado_pospuesto: AtomicBool::new(false),
             espacio_pospuesto: AtomicBool::new(false),
             danado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
-            espacios: espacios::Espacios::default(),
+            espacios,
             deshacer: organizar::Deshacer::default(),
             anadir: anadir::Espera::default(),
+            guardian,
+            falta_vista: Mutex::default(),
         };
         n.comprobar_identidad_guardada();
         n.limpiar_abiertas();
+        n.cargar_freno();
         n.abrir_espacios();
         n.empezar_puntos();
+        n.empezar_discos();
         n
     }
 
@@ -294,6 +359,7 @@ impl Nucleo {
             self.identidad.clone(),
             self.carpeta.clone(),
             self.espacios.cerrando.clone(),
+            self.guardian.vueltas_puntos.clone(),
         ) {
             Ok(h) => {
                 if let Ok(mut x) = self.espacios.puntos.lock() {
@@ -308,25 +374,53 @@ impl Nucleo {
         }
     }
 
+    /// Arranca el hilo que mira los discos (HU-1.41).
+    fn empezar_discos(&self) {
+        match discos::empezar(self.guardian.clone()) {
+            Ok(h) => {
+                if let Ok(mut x) = self.espacios.discos.lock() {
+                    *x = Some(h);
+                }
+            }
+            Err(e) => {
+                if let Ok(mut err) = self.error_inicio.lock() {
+                    *err = Some(format!("No se ha podido empezar a mirar los discos: {e}"));
+                }
+            }
+        }
+    }
+
     /// La identidad, compartida con el hilo de los puntos.
     pub(super) fn identidad_compartida(&self) -> &puntos::Identidad {
         &self.identidad
     }
 
     fn sin_datos(error: String) -> Self {
+        let espacios = espacios::Espacios::default();
+        let guardian = Arc::new(discos::Guardian::nuevo(
+            espacios.lista.clone(),
+            PathBuf::new(),
+            espacios.cerrando.clone(),
+            Arc::default(),
+            Arc::default(),
+        ));
         Nucleo {
             carpeta: PathBuf::new(),
             nombre_clave: clave_identidad::NOMBRE_CLAVE.to_string(),
             equipo: Mutex::new(None),
             identidad: Arc::new(Mutex::new(None)),
+            device_id: std::sync::OnceLock::new(),
+            comprobaciones: Arc::default(),
             error_inicio: Mutex::new(Some(error)),
             cifrado_pospuesto: AtomicBool::new(false),
             espacio_pospuesto: AtomicBool::new(false),
             danado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
-            espacios: espacios::Espacios::default(),
+            espacios,
             deshacer: organizar::Deshacer::default(),
             anadir: anadir::Espera::default(),
+            guardian,
+            falta_vista: Mutex::default(),
         }
     }
 
@@ -507,6 +601,7 @@ impl Nucleo {
             },
             identidad: identidad.as_ref().map(InfoIdentidad::from),
             volumenes: self.volumenes(),
+            freno: self.numero_freno(),
             error: self.error(),
         }
     }
@@ -530,6 +625,7 @@ impl Nucleo {
                 texto_posponer: "",
                 ver_espacio: false,
                 ver_lista: None,
+                ver_carpeta: None,
             });
         }
         if !self.cifrado_pospuesto.load(Ordering::Relaxed) {
@@ -564,6 +660,7 @@ impl Nucleo {
                     texto_posponer: "Recordármelo más tarde",
                     ver_espacio: false,
                     ver_lista: None,
+                    ver_carpeta: None,
                 });
             }
         }
@@ -591,10 +688,28 @@ impl Nucleo {
                     texto_posponer: "Entendido",
                     ver_espacio: true,
                     ver_lista: None,
+                    ver_carpeta: None,
                 };
                 let i = usize::from(lista.first().is_some_and(|a| a.id == "error"));
                 lista.insert(i, aviso);
             }
+        }
+        // A-17 (HU-1.41): el disco o la carpeta de una carpeta compartida no está.
+        for (id, f) in self.faltan() {
+            let aviso = Aviso {
+                id: "A-17",
+                nivel: "peligro",
+                titulo: f.titulo,
+                texto: f.texto,
+                ayuda_cifrado: false,
+                posponer: true,
+                texto_posponer: "Entendido",
+                ver_espacio: false,
+                ver_lista: None,
+                ver_carpeta: Some(id),
+            };
+            let i = usize::from(lista.first().is_some_and(|a| a.id == "error"));
+            lista.insert(i, aviso);
         }
         // A-39 (HU-1.42): la última comprobación encontró versiones que no se pueden
         // recuperar. Peligro, detrás de los errores.
@@ -615,6 +730,7 @@ impl Nucleo {
                     texto_posponer: "Entendido",
                     ver_espacio: false,
                     ver_lista: Some(id),
+                    ver_carpeta: None,
                 };
                 let i = usize::from(lista.first().is_some_and(|a| a.id == "error"));
                 lista.insert(i, aviso);
@@ -656,6 +772,8 @@ impl Nucleo {
             // «Entendido» en A-11: hasta que vuelva a faltar espacio otra vez.
             "A-11" => self.espacio_pospuesto.store(true, Ordering::Relaxed),
             // «Entendido» en A-39: en esta sesión (la lista sigue en Ajustes de la carpeta).
+            // «Entendido» en A-17: mientras falten por lo mismo.
+            "A-17" => self.entendido_que_faltan(),
             "A-39" => self.danado_pospuesto.store(true, Ordering::Relaxed),
             _ => {}
         }

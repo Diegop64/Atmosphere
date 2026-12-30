@@ -21,7 +21,7 @@ use atmosphere_core::espacio::Lector;
 use atmosphere_platform::carpetas::Volumen;
 use serde::Serialize;
 
-use super::espacios::{hex, ubicar, InfoEspacio};
+use super::espacios::{hex, InfoEspacio};
 use super::{texto, Nucleo, Resultado};
 
 /// Cuánto se espera a que quien esté usando la carpeta la suelte.
@@ -62,7 +62,7 @@ impl Nucleo {
         vol: &Volumen,
     ) -> Option<(EspacioRegistrado, ReanudarVista)> {
         let equipo = self.id_del_equipo().ok()?;
-        let fs_id = atmosphere_platform::usn::id_archivo(ruta).ok();
+        let fs_id = atmosphere_platform::discos::id_de_carpeta(ruta).ok();
         self.con_equipo(|e| e.espacios().map_err(texto))
             .ok()?
             .into_iter()
@@ -107,6 +107,9 @@ impl Nucleo {
     pub fn dejar_de_compartir(&self, espacio: &str) -> Resultado<String> {
         let a = self.abierto(espacio)?;
         let sid = a.space_id();
+        // Que nadie la abra ni la cierre por su cuenta mientras tanto (HU-1.41).
+        let turno = self.guardian.turno.lock().map_err(texto)?;
+        let a = self.abierto(espacio).unwrap_or(a);
         let registrada = self
             .con_equipo(|e| e.espacios().map_err(texto))?
             .into_iter()
@@ -141,12 +144,13 @@ impl Nucleo {
         a.soltar_cola(ESPERA);
         if let Err(e) = hecho {
             // Como estaba: se vuelve a abrir.
-            if let Ok(i) = ubicar(&registrada) {
-                if let Ok(c) = Cola::abrir(&i, equipo) {
+            if let Ok(s) = super::discos::localizar(&registrada, Some(equipo), false) {
+                if let Ok(c) = Cola::abrir(&s.interna, equipo) {
                     let _ = c.archivar(false);
                 }
             }
             self.abrir_registrada(registrada, Some(equipo));
+            drop(turno);
             return Err(format!("No se ha podido dejar de compartir: {e}"));
         }
         Ok(format!(
@@ -193,7 +197,8 @@ impl Nucleo {
             c.situar(
                 &nombre,
                 &ruta,
-                atmosphere_platform::usn::id_archivo(&ruta).ok(),
+                atmosphere_platform::discos::id_de_carpeta(&ruta).ok(),
+                Some(&vol.id),
             )?;
             c.archivar(false)?;
         }
@@ -211,17 +216,19 @@ impl Nucleo {
 
 impl super::espacios::Abierto {
     /// Cierra su escritor, esperando como mucho `espera` a quien aún lo use.
-    fn soltar_cola(&self, espera: Duration) {
+    /// `false` si alguien la sigue usando.
+    pub(super) fn soltar_cola(&self, espera: Duration) -> bool {
         let Some(c) = self.quitar_cola() else {
-            return;
+            return true;
         };
         let limite = Instant::now() + espera;
         while Arc::strong_count(&c) > 1 && Instant::now() < limite {
             std::thread::sleep(Duration::from_millis(20));
         }
+        Arc::strong_count(&c) == 1
     }
 
-    /// Si se ha dejado de compartir o se está cerrando la app.
+    /// Si se ha dejado de compartir, ya no está disponible o se está cerrando la app.
     pub(super) fn parada(&self) -> bool {
         self.parar().load(Ordering::SeqCst)
     }

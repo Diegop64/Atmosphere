@@ -19,13 +19,14 @@ use atmosphere_core::equipo::Ventana;
 use std::collections::BTreeMap;
 
 use nucleo::{
-    ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista, Aviso, CambioAjustes,
-    CambioVista, Candidatura, CarpetaPasadoVista, ComoEstabaVista, ComparacionVista,
-    ComprobacionVista, Cuando, DetalleVista, DiferenciasVista, FilaPapelera, FiltroVista,
-    GrandeVista, HistorialVista, InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
-    LineaDelTiempoVista, NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar,
-    PasadoVista, PlanVista, PreviaVista, ProtegidoVista, ReglasVista, RestauracionVista,
-    RestauradoVista, Resultado, UbicacionVista, Vista,
+    AbiertoVista, ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista,
+    AprobacionesVista, Aviso, CambioAjustes, CambioVista, CambiosFreno, Candidatura,
+    CarpetaPasadoVista, ComoAbrir, ComoEstabaVista, ComparacionVista, ComprobacionVista, Cuando,
+    DetalleVista, DiferenciasVista, FilaPapelera, FiltroVista, GrandeVista, HistorialVista,
+    InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, LineaDelTiempoVista,
+    NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar, PasadoVista, PlanVista,
+    PreviaVista, ProtegidoVista, ReglasVista, RestauracionVista, RestauradoFreno, RestauradoVista,
+    Resultado, UbicacionVista, Vista,
 };
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
@@ -446,16 +447,38 @@ async fn abrir_version(app: AppHandle, espacio: String, id: String, version: i64
     abrir_copia(&copia)
 }
 
-/// Abre una copia de solo lectura con su programa (el Explorador de la carpeta de Windows).
+/// Abre una copia de solo lectura con su programa.
 fn abrir_copia(copia: &std::path::Path) -> Resultado<()> {
-    use atmosphere_platform::sistema::{programa_de_windows, EXPLORADOR};
-    let explorador = programa_de_windows(EXPLORADOR)
-        .ok_or_else(|| "No se encuentra el Explorador de Windows.".to_string())?;
-    std::process::Command::new(explorador)
-        .arg(copia)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("No se pudo abrir la copia: {e}"))
+    atmosphere_platform::abrir::abrir(copia).map_err(|e| format!("No se pudo abrir la copia: {e}"))
+}
+
+/// V-01 «Abrir» (`con`: «Abrir con…»): el archivo real con su programa (HU-1.53). Si antes hay
+/// que avisar de que es grande y no tiene copia previa (A-02), vuelve sin abrirlo.
+#[tauri::command]
+async fn abrir_archivo(
+    app: AppHandle,
+    espacio: String,
+    id: String,
+    con: bool,
+    visto: bool,
+    no_volver: bool,
+) -> Resultado<AbiertoVista> {
+    let modo = if con {
+        ComoAbrir::Con
+    } else {
+        ComoAbrir::Abrir
+    };
+    en_segundo_plano(app, move |n| {
+        n.abrir_archivo(&espacio, &id, modo, visto, no_volver)
+    })
+    .await?
+}
+
+/// «Mostrar en el Explorador»: su carpeta con el elemento seleccionado (`id` vacío: la carpeta
+/// compartida).
+#[tauri::command]
+async fn mostrar_en_el_explorador(app: AppHandle, espacio: String, id: String) -> Resultado<()> {
+    en_segundo_plano(app, move |n| n.mostrar_en_el_explorador(&espacio, &id)).await?
 }
 
 /// V-03-E06 «Guardar una copia…»: el diálogo de guardar de Windows, abierto **desde aquí**
@@ -707,6 +730,58 @@ async fn quitar_carpeta_compartida(app: AppHandle, espacio: String) -> Resultado
 #[tauri::command]
 async fn reanudar_carpeta_compartida(app: AppHandle, nombre: String) -> Resultado<InfoEspacio> {
     en_segundo_plano(app, move |n| n.reanudar_carpeta_compartida(&nombre)).await?
+}
+
+/// A-17 «Buscar otra vez»: mira ya dónde están las carpetas que faltan (HU-1.41).
+#[tauri::command]
+async fn buscar_carpetas(app: AppHandle) -> Resultado<()> {
+    en_segundo_plano(app, Nucleo::buscar_carpetas).await
+}
+
+/// A-17 «Actualizar la ruta»: sigue con la carpeta donde está ahora (HU-1.41).
+#[tauri::command]
+async fn actualizar_ruta(app: AppHandle, espacio: String) -> Resultado<InfoEspacio> {
+    en_segundo_plano(app, move |n| n.actualizar_ruta(&espacio)).await?
+}
+
+// ── Aprobaciones y freno de seguridad (set P; V-10, HU-1.39) ────────────────────────────
+
+/// V-10: lo que espera una decisión y lo último resuelto.
+#[tauri::command]
+async fn aprobaciones(app: AppHandle) -> Resultado<AprobacionesVista> {
+    en_segundo_plano(app, Nucleo::aprobaciones).await
+}
+
+/// V-10-E03 «Ver los cambios».
+#[tauri::command]
+async fn cambios_del_freno(
+    app: AppHandle,
+    espacio: String,
+    evento: i64,
+) -> Resultado<CambiosFreno> {
+    en_segundo_plano(app, move |n| n.cambios_del_freno(&espacio, evento)).await?
+}
+
+/// V-10-E04 «Entendido».
+#[tauri::command]
+async fn aceptar_freno(app: AppHandle, espacio: String, evento: i64) -> Resultado<()> {
+    en_segundo_plano(app, move |n| n.aceptar_freno(&espacio, evento)).await?
+}
+
+/// V-10-E04 «Restaurar lo eliminado».
+#[tauri::command]
+async fn restaurar_freno(
+    app: AppHandle,
+    espacio: String,
+    evento: i64,
+) -> Resultado<RestauradoFreno> {
+    en_segundo_plano(app, move |n| n.restaurar_freno(&espacio, evento)).await?
+}
+
+/// V-13: cambia el número del freno (0: desactivado).
+#[tauri::command]
+async fn cambiar_numero_freno(app: AppHandle, numero: u32) -> Resultado<u32> {
+    en_segundo_plano(app, move |n| n.cambiar_numero_freno(numero)).await?
 }
 
 /// `Ctrl+Z`: deshace la última acción de organizar de esta sesión.
@@ -1032,6 +1107,13 @@ pub fn run() {
             restaurar_carpeta_como_estaba,
             quitar_carpeta_compartida,
             reanudar_carpeta_compartida,
+            buscar_carpetas,
+            actualizar_ruta,
+            aprobaciones,
+            cambios_del_freno,
+            aceptar_freno,
+            restaurar_freno,
+            cambiar_numero_freno,
             deshacer,
             para_enviar,
             enviar_a_papelera,
@@ -1042,6 +1124,8 @@ pub fn run() {
             cambiar_ajustes_carpeta,
             grandes,
             grandes_vistos,
+            abrir_archivo,
+            mostrar_en_el_explorador,
             actividad,
             ubicar,
             comprobar_registro,

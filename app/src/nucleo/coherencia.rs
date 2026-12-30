@@ -380,11 +380,14 @@ impl Abierto {
 
 impl Nucleo {
     fn guardar_coherencia(&self) -> Guardar {
-        let carpeta = self.carpeta.clone();
+        let (carpeta, guardadas) = (self.carpeta.clone(), self.comprobaciones.clone());
         Arc::new(move |id: &[u8; 16], json: &str| {
             // Una conexión propia: el hilo no comparte la del núcleo.
             if let Ok(e) = atmosphere_core::equipo::Equipo::abrir(&carpeta) {
                 let _ = e.guardar_comprobacion_coherencia(id, json);
+            }
+            if let Ok(mut x) = guardadas.lock() {
+                x.insert(("carpeta", *id), Some(json.to_string()));
             }
         })
     }
@@ -434,10 +437,10 @@ impl Nucleo {
 
     /// La última comprobación guardada de una carpeta.
     pub(super) fn ultima_coherencia(&self, space_id: &[u8; 16]) -> Option<ResultadoCoherencia> {
-        self.con_equipo(|e| e.comprobacion_coherencia(space_id).map_err(texto))
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
+        self.comprobacion("carpeta", space_id, |e| {
+            e.comprobacion_coherencia(space_id).map_err(texto)
+        })
+        .and_then(|j| serde_json::from_str(&j).ok())
     }
 
     /// La comprobación de una carpeta: si va, cómo va, y la última.

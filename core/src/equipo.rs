@@ -24,6 +24,9 @@ pub const MAX_NOMBRE: usize = 64;
 
 const AJUSTE_PASO: &str = "asistente_paso";
 const AJUSTE_VENTANA: &str = "ventana";
+/// El número del freno (`D-44`) y desde cuándo está activado (ms).
+const AJUSTE_FRENO: &str = "brake_count";
+const AJUSTE_FRENO_DESDE: &str = "brake_since";
 
 /// Errores de este módulo.
 #[derive(Debug, thiserror::Error)]
@@ -718,12 +721,69 @@ impl Equipo {
         )? > 0)
     }
 
+    /// Dónde está ahora una carpeta compartida (cambió la letra del disco, o se movió;
+    /// HU-1.41). `false` si no está registrada.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn situar_espacio(
+        &self,
+        space_id: &[u8; 16],
+        raiz: &Path,
+        volumen_id: &str,
+    ) -> Result<bool, ErrorEquipo> {
+        Ok(self.conn.execute(
+            "UPDATE hosted_spaces SET root_path_last = ?2, volume_id = ?3 WHERE space_id = ?1",
+            params![&space_id[..], raiz.display().to_string(), volumen_id],
+        )? > 0)
+    }
+
     /// Quita el registro de una carpeta compartida. No toca el disco.
     pub fn quitar_espacio(&self, space_id: &[u8; 16]) -> Result<bool, ErrorEquipo> {
         Ok(self.conn.execute(
             "DELETE FROM hosted_spaces WHERE space_id = ?1",
             params![&space_id[..]],
         )? > 0)
+    }
+
+    // ── Freno de cambios masivos (HU-1.39) ───────────────────────────────────
+
+    /// El número del freno (archivos en 5 minutos; 0, desactivado) y desde cuándo cuenta. La
+    /// primera vez, desde `ahora_ms`: lo que pasó antes de tener freno no lo hace saltar.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn freno(&self, ahora_ms: i64) -> Result<(u32, i64), ErrorEquipo> {
+        let numero = self
+            .ajuste(AJUSTE_FRENO)?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(crate::freno::POR_DEFECTO);
+        let desde = match self
+            .ajuste(AJUSTE_FRENO_DESDE)?
+            .and_then(|v| v.parse().ok())
+        {
+            Some(d) => d,
+            None => {
+                self.poner_ajuste(AJUSTE_FRENO_DESDE, &ahora_ms.to_string())?;
+                ahora_ms
+            }
+        };
+        Ok((numero, desde))
+    }
+
+    /// Cambia el número del freno. Al activarlo cuenta desde `ahora_ms`.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn poner_freno(&self, numero: u32, ahora_ms: i64) -> Result<(u32, i64), ErrorEquipo> {
+        let (antes, desde) = self.freno(ahora_ms)?;
+        let desde = if antes == 0 { ahora_ms } else { desde };
+        self.poner_ajuste(AJUSTE_FRENO_DESDE, &desde.to_string())?;
+        self.poner_ajuste(AJUSTE_FRENO, &numero.to_string())?;
+        Ok((numero, desde))
     }
 
     // ── Ventana ──────────────────────────────────────────────────────────────

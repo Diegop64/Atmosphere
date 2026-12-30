@@ -115,6 +115,6 @@ El mismo análisis, sin el antivirus, se puede repetir desde la ficha del espaci
 
 **Abrir nunca crea una copia que se quede.**
 
-- **En el equipo que guarda la carpeta**, "Abrir" lanza el archivo real con su programa. Si es un texto o un documento y se guarda, la vigilancia de la carpeta registra la versión nueva (6.5). No hay copias de trabajo en este equipo.
+- **En el equipo que guarda la carpeta**, "Abrir" lanza el archivo real con su programa. Los programas, también, como en el Explorador (`D-93`). Si es un texto o un documento y se guarda, la vigilancia de la carpeta registra la versión nueva (6.5). No hay copias de trabajo en este equipo.
 - **Fotos, vídeos, audio, imágenes de disco y comprimidos se tratan como no editables**: están o no están. La app solo ofrece "Abrir", nunca "Abrir para editar". No generan versiones ni cambios pendientes. Si un programa llega a modificarlos, queda registrado como sustitución sin contenido anterior (6.5); para cambiar uno a propósito se añade el archivo nuevo (6.9).
 - **En otro equipo**, "Abrir" descarga el archivo a la caché, que es temporal y se desaloja sola (8.2). "Abrir para editar" solo existe para textos y documentos, y su copia de trabajo desaparece en cuanto el cambio se ha entregado (8.3).

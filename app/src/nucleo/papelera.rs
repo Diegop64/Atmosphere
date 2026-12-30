@@ -437,6 +437,8 @@ pub(super) fn enviar(
             solo_altos.push((e, r));
         }
     }
+    // Hasta que esté en la lista, que no parezca borrado fuera de Atmosphere.
+    let _organizando = cola.organizando(solo_altos.iter().map(|(_, r)| r.clone()).collect());
     let mut hechos: Vec<([u8; 16], String)> = Vec::new();
     let mut enlazados = Vec::new();
     let mut error = None;

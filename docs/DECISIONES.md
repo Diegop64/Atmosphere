@@ -1178,7 +1178,7 @@ Además, decidido al hacerlo:
 - **«Sin historial»:** versión con su huella y sin contenido. Cierra la casilla pendiente de HU-1.09.
 - **Registro:** una entrada `nueva_version` por versión y una `crear` por cada entrada nueva más alta.
 - **Un cambio que no se deja leer** (en uso, o cambiando mientras se lee) se reintenta cada 2 s, hasta 30 veces. El estado «en uso» o «no deja de cambiar» en la ventana es de HU-1.25.
-- **`synchronous` para los cambios de origen disco: se queda `FULL`** (usuario, 2026-12-15). Medido en el PC con 5.000 cambios a la vez (`pruebas-2026-12-14_213956`): con `FULL`, interfaz p95 39 ms y máximo 114 ms, todo guardado en 4,6 s; con `NORMAL`, p95 57 ms y máximo 344 ms, en 5,0 s. No aparecieron las pausas de varios segundos de TT-0.11, y `NORMAL` puede perder los últimos grupos si se va la luz. El escritor conserva la opción (`Cola::sincronia_disco_normal`), apagada.
+- **`synchronous` para los cambios de origen disco: se queda `FULL`** (usuario, 2026-12-15; lo cambia `D-94` para lo nuevo y lo renombrado). Medido en el PC con 5.000 cambios a la vez (`pruebas-2026-12-14_213956`): con `FULL`, interfaz p95 39 ms y máximo 114 ms, todo guardado en 4,6 s; con `NORMAL`, p95 57 ms y máximo 344 ms, en 5,0 s. No aparecieron las pausas de varios segundos de TT-0.11, y `NORMAL` puede perder los últimos grupos si se va la luz. El escritor conserva la opción (`Cola::sincronia_disco_normal`), apagada.
 
 **Lo que cuesta.** Un hilo por carpeta compartida y una lectura completa al abrir la app (en el set H se medirá con 100.000 archivos). Las versiones de documentos reescritos en su sitio se pierden; es la limitación conocida de los enlaces duros (D-58).
 
@@ -1560,6 +1560,126 @@ Además, decidido al hacerlo:
 
 **Revisar si**: en la fase 4, las aprobaciones de otros equipos deben usar la misma regla para «mover».
 
+### D-90 — El disco que se quita y la carpeta que cambia de sitio · Decidido (set P de la fase 1, 2026-12-25)
+
+**Problema.** ARQ 6.5 dice que la carpeta se reconoce por su volumen y su identificador, y que una ausencia nunca es un borrado (`PA-10`). Hasta este set la app miraba solo la ruta: si la carpeta cambiaba de nombre con la app abierta, podía anotar todo su contenido como borrado. Faltaba también decidir qué hace Atmosphere cuando Windows pide expulsar el disco, porque la vigilancia y la base de datos lo tienen abierto y Windows contesta que está en uso.
+
+**Elegido.**
+
+1. **Expulsar el disco: Atmosphere lo suelta solo** (2026-12-25, elegido por el usuario). Al recibir el aviso de Windows guarda lo pendiente y cierra todo lo que tiene abierto en ese disco. Si al final no se quita, vuelve a usarlo solo, en unos segundos.
+2. **La carpeta es la que tiene el mismo identificador en el mismo volumen**, no la que está en la ruta. Se comprueba al abrirla, cada 2 segundos y **antes de anotar cada grupo de cambios**: si la raíz no es la misma, no se anota nada.
+3. **Si solo cambia la letra**, se actualiza sola. **Si la carpeta cambió de sitio dentro del disco**, se dice dónde está y se ofrece «Actualizar la ruta»: es el usuario quien la movió y quien decide.
+4. **Otra carpeta en el mismo sitio** (una copia, por ejemplo) no se toma por la buena. Se avisa y se puede elegir «Usar esta carpeta», sabiendo que lo distinto se anotará como cambios.
+5. **En la papelera del sistema** no cuenta como movida: se dice que está allí.
+6. **Al volver**, lectura completa: lo que cambió mientras tanto se recoge entonces, sin versiones intermedias.
+7. **Antes de anotar un borrado se vuelve a mirar el archivo**, con la carpeta en su sitio justo antes y justo después. Sin esto, algo visto mientras la carpeta faltaba un instante podía anotarse como borrado al volver ella.
+
+**Encontrado al probar (2026-12-27).** La vigilancia de Windows solo se podía parar si algo cambiaba en la carpeta, y para eso escribía un archivo en su ruta. Con la carpeta movida, ese archivo no llegaba y la app se quedaba esperando. Ahora, si la carpeta no está en su ruta, se cancela la espera; y nunca se escribe en otra carpeta que ocupe su sitio.
+
+**Lo que cuesta.**
+
+- Mientras no está, la carpeta no se puede abrir ni se ve su historial: está en el mismo disco.
+- Una carpeta llevada a **otro** disco no se encuentra: allí tiene otro identificador. Se dice que falta y se conserva su historial.
+- En macOS, expulsar el disco todavía no lo suelta solo: hay que cerrar antes la app. Lo demás funciona igual.
+
+**Alternativas descartadas.** Un botón «Soltar el disco» (hay que acordarse de él y Windows seguiría diciendo que está en uso). Cambiar la ruta sola al mover la carpeta (podría ser un error y no se notaría).
+
+### D-91 — Cómo cuenta el freno de seguridad · Decidido (set P de la fase 1, 2026-12-25)
+
+**Problema.** `D-44` fija el número (100 en 5 minutos) y ARQ 6.7 qué cuenta. Quedaba sin decidir si salta también con lo que se borra en la propia app, si los límites lentos entran ya, qué pasa con lo que cambia con la app cerrada y cómo no confundir una copia que se termina de escribir con una modificación.
+
+**Elegido.**
+
+1. **También salta con lo que se borra desde Atmosphere** (2026-12-25, elegido por el usuario). Cuenta aparte del disco: 60 de cada uno no hacen 120.
+2. **Los límites lentos entran ya** (elegido por el usuario): 5 veces el número en un día y 20 veces en una semana. Solo avisan, como el rápido.
+3. **Se cuentan archivos distintos**, no cambios: guardar cien veces el mismo es uno. Borrar una carpeta cuenta los archivos que tenía.
+4. **No cuentan** los nuevos, lo restaurado, los renombrados que conservan la extensión ni los cambios de un archivo que entró hace menos de 5 minutos (es la copia, que se está terminando de escribir). Un texto que pasa a ser binario cuenta por diez.
+5. **También con la app cerrada**: lo que cambió se recoge al abrir y, si pasa del número, avisa entonces.
+6. **Una activación acaba** cuando pasan 5 minutos sin cambios o cuando el usuario decide. Lo que venga después empieza de cero.
+7. **Cambiar el número** vale al momento y para todas las carpetas. Volver a activarlo no mira hacia atrás.
+8. **«Restaurar lo eliminado»** se puede repetir: si algo falla o la app se cierra a mitad, la tarjeta sigue pendiente y la segunda vez sigue con lo que falta. Lo modificado no se toca: cada archivo tiene su historial.
+
+**Lo que cuesta.**
+
+- Ordenar muchos archivos a mano (borrar una carpeta grande) también avisa. Se quita con «Entendido».
+- El freno no impide nada en el disco: avisa después (ARQ 6.7).
+- La notificación de Windows con la ventana cerrada llega en el set R; hasta entonces se ve dentro de la app.
+
+**Revisar si**: en la fase 4, cada equipo será un origen más y sus cambios quedarán retenidos (`D-41`).
+
+### D-92 — Aguantar una avalancha de cambios · Decidido (set Q de la fase 1, 2026-12-27)
+
+**Problema.** Descomprimir 50 000 archivos tiene que dejar la lista al día en menos de 3 minutos y la ventana respondiendo (ARQ 6.4.1, HU-1.44). Al medirlo con la app entera, cuatro cosas costaban más cuanto más grande era ya la carpeta:
+
+- cada archivo nuevo iba en su propia transacción, con su espera al disco, y contaba la lista entera dos veces;
+- cada grupo con algo nuevo volvía a leer la ruta de todas las carpetas;
+- buscar un elemento por su nombre repasaba todos sus hermanos: el índice por nombre solo tiene lo compartible desde la migración 7;
+- la ventana repetía cada segundo unas cuentas que recorren toda la lista, y la preparación del historial cargaba todos los nombres en cada vuelta.
+
+**Elegido.**
+
+1. **Un grupo, una transacción**: lo nuevo, las versiones, lo movido y lo borrado se confirman juntos. Si el proceso muere, el grupo está entero o no está.
+2. **Un índice** por carpeta y nombre que incluye también lo marcado, y otro con lo que falta por preparar (migración 9).
+3. **Las cuentas de la ventana no se repiten si el escritor no ha hecho nada.** Mientras no para de escribir, en una carpeta grande se repiten de vez en cuando.
+4. **Se ve el avance**: «Recogiendo los cambios de «Casa»: 12.000 de 50.000», a partir de 500 cambios.
+
+**Medido** (entorno de Claude, Linux): un grupo de 500 archivos nuevos en una carpeta de 500 000 pasa de 5,5 s a 0,07 s, y ya no depende del tamaño de la carpeta. En Windows lo mide la batería del set Q.
+
+**Lo que cuesta.**
+
+- En una carpeta muy grande, durante una avalancha, el número de archivos y el espacio ocupado que se ven pueden ir hasta 3 segundos por detrás. La lista de archivos, no.
+- El índice por nombre ocupa algo más por entrada en `space.sqlite`.
+
+**Alternativas descartadas.** Contadores guardados en la base (habría que mantenerlos bien en cada operación). Dejar la copia del historial para después de la avalancha (no hace falta: van a la vez y se cumple el objetivo).
+
+### D-93 — Abrir archivos desde la app · Decidido (set Q de la fase 1, 2026-12-27)
+
+**Problema.** `D-51` dice que «Abrir» lanza el archivo real, sin copias. Quedaba por decidir qué pasa con los programas, cuándo se avisa de un archivo grande sin copia previa (A-02) y dónde va el menú de clic derecho, que INTERFAZ 2.4 describe y no estaba en ningún set.
+
+**Elegido** (por el usuario, 2026-12-27).
+
+1. **Un programa o un script se abre como en el Explorador**, sin preguntas de Atmosphere. Windows sigue mostrando sus propios avisos. Es coherente con `D-28`.
+2. **El aviso de archivo grande, una vez por archivo** al abrirlo desde la app, con «No volver a avisar en esta carpeta». Cuenta aparte del aviso de cuando apareció, que puede ser uno para muchos a la vez.
+3. **El menú de clic derecho entra en este set**: archivos, carpetas, la zona vacía de la lista y las carpetas compartidas de la barra lateral. También con `Mayús+F10`.
+
+Además, decidido al hacerlo:
+
+- **La ruta se le da a Windows como dato, no en una línea de órdenes** (`ShellExecuteEx`): las comas, los espacios y `&` del nombre no confunden a nadie. Las versiones anteriores se abren ahora igual.
+- **En Windows no se abre algo que se llame `CON.txt` o «informe.»**: Windows abriría otra cosa. Se dice y se propone renombrarlo.
+- **Si el archivo ya no está**, se dice y la lista se pone al día.
+- «Abrir con…» usa el cuadro de Windows. En el Mac no existe y no sale.
+
+**Lo que cuesta.** «Abrir con…» y «Mostrar en el Explorador» dependen de Windows: con una ruta de más de 259 caracteres pueden no funcionar.
+
+**Revisar si**: en la fase 4 alguien de otro equipo puede poner programas en la carpeta (`D-28`, ARQ 15).
+
+---
+
+### D-94 — Qué espera al disco durante una avalancha · Decidido (set Q de la fase 1, 2026-12-28)
+
+**Problema.** En el PC, descomprimiendo 50 000 archivos, renombrar otro tardaba 3,0-3,6 s (p95) y había pausas sueltas de hasta 5 s al navegar (`pruebas-2026-12-27_231206` y `_233245`). HU-1.44 pide menos de 1 s y ninguna pausa de varios segundos. Medido aparte con 20 000 archivos (`diagnostico-avalancha.txt`): **forzar algo al disco (`fsync`) mientras otro programa copia tarda hasta 6 s**, sea la base o un paquete, y quien va a leer o escribir ese mismo archivo también espera. Pasar solo a `synchronous=NORMAL` no lo arregla: queda el volcado del diario (WAL), que lo fuerza igual. `-Suave` no era la causa.
+
+**Elegido** (por el usuario, 2026-12-28; cambia lo que decía `D-78`). **No espera al disco lo que se puede volver a leer de la carpeta**: lo nuevo, con la preparación de su historial, y lo renombrado o movido. Las versiones, lo borrado, la papelera, los ajustes y lo demás siguen confirmándose siempre (`FULL`).
+
+Además, decidido al hacerlo:
+
+- **Lo que pide alguien en la ventana va delante** del trabajo de fondo en la cola del escritor. Dentro de cada una, en orden.
+- **El escritor no fuerza los paquetes al preparar el historial.** Los escribe por partes de 64 archivos, los fuerza quien los preparó y después el escritor anota el índice. Entre medias atiende lo que no toca los paquetes; si llega algo que sí, termina él antes. El índice nunca va por delante de los paquetes.
+- **El diario se vuelca en otro hilo**, cuando el escritor lleva 1 s quieto (10 s si antes ha habido más de 5 s de trabajo seguido), o si pasa de 384 MB (50 000 archivos nuevos son unos 260 MB). Desde ese volcado, lo confirmado sin esperar también aguanta un corte de luz. **La base se fuerza cada 256 KB**, descansando lo mismo que tarde: en el PC, forzarla de una vez tardó 39,5 s y en ese rato nadie podía abrirla (`pruebas-2026-12-28_164538`). Medido allí con 100 000 cambios a la vez, forzar 256 KB tarda 0,04 s, y 0,9 s como mucho (`diagnostico2.txt`). `NtFlushBuffersFileEx` y escribir directo no mejoran.
+- **Las versiones y los borrados se confirman de 100 en 100**, aunque lleguen 500 juntos. Cada confirmación espera al disco (`FULL`) y la ventana no puede colarse en medio: con grupos de hasta 500, en el PC tardaba 3-4 s (`pruebas-2026-12-29_093931`).
+- **Mientras la app renombra, mueve o borra algo, la vigilancia no lo toca** (`Cola::organizando`). Entre hacerlo en el disco y anotarlo pueden pasar segundos si el disco está ocupado, y en ese rato lo que falta en su sitio de antes parecía borrado: el elemento quedaba en la papelera de la lista, con el archivo intacto en la carpeta. Se mira después. Además, un borrado decidido antes y anotado después no cuenta si el elemento ya está en otro sitio.
+- **La ventana no espera a contar toda la lista** (archivos, bytes, lo que ocupa) más de 0,25 s, ni otro tanto a leer lo demás de cada carpeta: si tarda, enseña lo anterior, y no dice que la carpeta ha terminado hasta tener las del final. Tampoco vuelve a leer de `device.sqlite` lo que ya sabe: allí se apunta cada firma del registro, y también se fuerza al disco.
+- **El punto de control firmado sigue siendo `FULL`**: `device.sqlite` apunta el último, y si el espacio lo perdiera en un corte, parecería que alguien ha tocado el registro.
+- **Un paquete que el índice perdió** (su número se vuelve a usar) se borra antes de crear el nuevo.
+
+**Lo que cuesta.** Si se va la luz antes de que la app quede quieta 1 s (10 s después de una avalancha), al abrir se vuelve a leer lo que falte: puede verse como un cambio hecho fuera. **Si un archivo nuevo se cambia y se va la luz en ese rato, puede perderse su primera versión** (nunca el archivo). Un cierre o un fallo de la app no pierde nada: solo un corte de luz o de Windows. El diario puede ocupar hasta unos 400 MB mientras dura la avalancha.
+
+**Comprobado.** `core/tests/corte_de_luz.rs` devuelve la base a como estaba antes y deja los archivos y los paquetes como quedaron. Con un disco lento fingido en Linux (cada `fsync`, 0,12 s y uno de cada seis, 1,8 s), renombrar pasa de 3,8 s a 0,9 ms (p95), y la batería Q entera pasa. En el PC (`pruebas-2026-12-28_100555`), renombrar durante la copia bajó a 0,11 s (p95) y 0,54 s (máximo); quedaba una pausa de 2,04 s al pedir las carpetas compartidas, que es lo que arregla lo de contar. El 29 (`pruebas-2026-12-29_093931`), la copia ya cumple (0,07 s de p95, 0,53 s de máximo) y quedaban pausas de unos 3 s con 102 000 cambios seguidos, que es lo que arreglan los grupos de 100: con el disco del PC imitado en Linux, 0,62 s de p95 y 0,87 s de máximo. Allí no bastó.
+
+**Límite que se acepta (usuario, 2026-12-29).** Con más de 100 000 cambios seguidos, la ventana puede pararse unos 4 s alguna vez; no se pierde nada. Se probaron en el PC otras seis formas de guardar el diario (sin forzarlo, en trozos, con una copia en otro archivo y las tres con el sitio reservado de antemano) y ninguna lo mejora: el disco está al 100 % con unos 10 MB/s, y sin la app crear un archivo llega a 2,3 s y renombrarlo a 1,9 s. HU-1.44 pide el tiempo de respuesta con 50 000 archivos copiados, y eso se cumple (cinco pasadas en el PC entre el 29 y el 30: renombrar, 1,37 s la pausa más larga); con 200 000 avisos pide que lista y disco coincidan. La batería exigía también menos de 2 s en ese caso, algo que no estaba en la historia: ahora enseña los tiempos y falla con una pausa de 10 s o más. Si algún día molesta, lo que queda es que la ventana enseñe el cambio al momento y lo termine por detrás. Con un disco mucho más lento (5 MB/s forzando), en Linux, la copia también tiene alguna pausa de más de 10 s.
+
+**Revisar si**: en la fase 3 un número de revisión sale a otro equipo. Antes de decirlo, esa revisión tiene que estar forzada al disco: si no, tras un corte se volvería a usar para otra cosa.
+
 ---
 
 ## Índice de decisiones
@@ -1655,3 +1775,8 @@ Además, decidido al hacerlo:
 | D-87 | Añadir archivos y carpetas desde la app | Decidido (usuario, set M de la fase 1) | 12 |
 | D-88 | Ver como estaba y comparar dos momentos | Decidido (sets N y O de la fase 1) | 12 |
 | D-89 | Protegidos, duplicados y dejar de compartir | Decidido (set O de la fase 1) | 12 |
+| D-90 | El disco que se quita y la carpeta que cambia de sitio | Decidido (set P de la fase 1) | 12 |
+| D-91 | Cómo cuenta el freno de seguridad | Decidido (set P de la fase 1) | 12 |
+| D-92 | Aguantar una avalancha de cambios | Decidido (set Q de la fase 1) | 12 |
+| D-93 | Abrir archivos desde la app | Decidido (set Q de la fase 1) | 12 |
+| D-94 | Qué espera al disco durante una avalancha | Decidido (set Q de la fase 1) | 3 |

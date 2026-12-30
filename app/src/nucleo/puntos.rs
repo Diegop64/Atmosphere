@@ -143,6 +143,7 @@ pub(super) fn empezar(
     identidad: Identidad,
     carpeta: PathBuf,
     cerrando: Arc<AtomicBool>,
+    vueltas: Arc<AtomicU64>,
 ) -> std::io::Result<Hilo> {
     let fin = Arc::new(AtomicBool::new(false));
     let fin2 = fin.clone();
@@ -165,6 +166,7 @@ pub(super) fn empezar(
                     &mut esperar,
                     false,
                 );
+                vueltas.fetch_add(1, Ordering::SeqCst);
             }
             esperar.clear();
             pasada(
@@ -206,7 +208,12 @@ fn pasada(
     let abiertas: Vec<Arc<Abierto>> = lista.lock().map(|l| l.clone()).unwrap_or_default();
     let ahora = Instant::now();
     // De las que se dejaron de compartir no se queda nada abierto (HU-1.11).
-    lectores.retain(|id, _| abiertas.iter().any(|a| a.space_id() == *id));
+    // Tampoco de las que no están disponibles: su disco se tiene que poder quitar (HU-1.41).
+    lectores.retain(|id, _| {
+        abiertas
+            .iter()
+            .any(|a| a.space_id() == *id && a.interna().is_some())
+    });
     for a in abiertas {
         let Some(interna) = a.interna() else {
             continue;
@@ -284,7 +291,9 @@ fn hacer(
     p.creado = ahora_ms();
     let cola: Arc<Cola> = a.cola(id)?;
     let signed_bytes = p.signed_bytes();
-    let firma = firmante.firmar(&signed_bytes).map_err(texto)?;
+    let firma =
+        atmosphere_core::esperas::medir("firmar con el chip", || firmante.firmar(&signed_bytes))
+            .map_err(texto)?;
     let (log_id, log_head) = (p.log_id, p.log_head);
     cola.guardar_punto(PuntoFirmado {
         punto: p,
@@ -407,6 +416,9 @@ impl Nucleo {
                 e.guardar_comprobacion_registro(&a.space_id(), &json)
                     .map_err(texto)
             })?;
+            if let Ok(mut x) = self.comprobaciones.lock() {
+                x.insert(("registro", a.space_id()), Some(json));
+            }
             out.push(ComprobacionVista {
                 id: hex(&a.space_id()),
                 nombre: a.nombre().to_string(),
@@ -418,9 +430,9 @@ impl Nucleo {
 
     /// La última comprobación guardada de una carpeta.
     pub(super) fn ultima_comprobacion(&self, space_id: &[u8; 16]) -> Option<Comprobacion> {
-        self.con_equipo(|e| e.comprobacion_registro(space_id).map_err(texto))
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
+        self.comprobacion("registro", space_id, |e| {
+            e.comprobacion_registro(space_id).map_err(texto)
+        })
+        .and_then(|j| serde_json::from_str(&j).ok())
     }
 }

@@ -27,6 +27,8 @@
 //! | `duplicado` | `crear` de un multimedia aparecido en el disco igual que otro que ya estaba (HU-1.32, ARQ 6.9) | Sí |
 //! | `protegido`, `desprotegido` | `proteger`, `desproteger` (HU-1.38) | |
 //! | `dejada`, `reanudada` | `cerrar_espacio` y `abrir_espacio`: dejó de compartirse y se volvió a compartir (HU-1.11) | |
+//! | `freno` | `freno`: saltó el freno de seguridad (HU-1.39, ARQ 6.7) | Sí |
+//! | `freno_decidido` | `aprobar` «freno de seguridad: …»: se aceptó o se restauró lo eliminado (HU-1.39) | |
 //! | `deshecha` | `borrar` «(deshecha)»: una carpeta nueva que se deshizo (HU-1.23) | |
 //!
 //! Lo que no está en la tabla (de otros equipos, o de fases posteriores) sale con su acción
@@ -83,6 +85,8 @@ pub const TIPOS: &[&str] = &[
     "desprotegido",
     "dejada",
     "reanudada",
+    "freno",
+    "freno_decidido",
 ];
 
 /// Entradas por página.
@@ -184,6 +188,8 @@ fn condicion(tipo: &str) -> Option<String> {
         }
         "protegido" => "(l.action = 'proteger')",
         "desprotegido" => "(l.action = 'desproteger')",
+        "freno" => "(l.action = 'freno')",
+        "freno_decidido" => "(l.action = 'aprobar' AND l.target LIKE 'freno de seguridad: %')",
         "dejada" => "(l.action = 'cerrar_espacio')",
         "reanudada" => "(l.action = 'abrir_espacio')",
         "version" => {
@@ -284,6 +290,7 @@ pub fn tipo(accion: &str, es_raiz: bool, marca: Option<&str>) -> String {
         "desproteger" => "desprotegido",
         "cerrar_espacio" => "dejada",
         "abrir_espacio" => "reanudada",
+        "aprobar" => "freno_decidido",
         otra => otra,
     };
     t.to_string()
@@ -310,7 +317,7 @@ pub fn tipo_de(accion: &str, es_raiz: bool, elemento: &str, marca: Option<&str>)
 pub fn es_aviso(tipo: &str) -> bool {
     matches!(
         tipo,
-        "version_sin_copia" | "sobrescrita" | "eliminado_sin_copia" | "duplicado"
+        "version_sin_copia" | "sobrescrita" | "eliminado_sin_copia" | "duplicado" | "freno"
     )
 }
 

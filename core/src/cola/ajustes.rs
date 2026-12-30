@@ -25,6 +25,8 @@ pub enum Ajuste {
     UmbralGrande(u64),
     /// Archivos grandes de los que ya se avisó (`file_id`, tamaño): no se vuelve a avisar.
     GrandesAvisados(Vec<([u8; 16], u64)>),
+    /// Se avisó de un archivo grande al abrirlo desde la app (`D-93`): su `file_id` y tamaño.
+    GrandeAbierto([u8; 16], u64),
     /// Avisar de los archivos grandes (`false`: «No volver a avisar» en esta carpeta).
     AvisarGrandes(bool),
     /// Hasta dónde está recogido el diario USN: su identificador y el USN siguiente.
@@ -93,6 +95,14 @@ impl Escritor {
                         ahora
                     ])?;
                 }
+            }
+            Ajuste::GrandeAbierto(id, tam) => {
+                t.execute(
+                    "INSERT INTO large_notified (file_id, size, notified_at, opened_at)
+                     SELECT ?1, ?2, ?3, ?3 WHERE EXISTS (SELECT 1 FROM entries WHERE file_id = ?1)
+                     ON CONFLICT (file_id) DO UPDATE SET opened_at = ?3",
+                    params![&id[..], i64::try_from(*tam).unwrap_or(i64::MAX), ahora_ms()],
+                )?;
             }
             Ajuste::AvisarGrandes(s) => {
                 t.execute(

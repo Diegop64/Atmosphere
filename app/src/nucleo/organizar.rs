@@ -17,6 +17,7 @@ use std::sync::Mutex;
 
 use atmosphere_core::cola::{Cola, ElementoDisco};
 use atmosphere_core::espacio::{Lector, NoSePuede};
+use atmosphere_core::esperas::medir;
 use atmosphere_core::reconciliar::CambioDisco;
 use atmosphere_platform::organizar::{self as disco, ErrorOrganizar};
 use serde::Serialize;
@@ -192,7 +193,7 @@ impl Nucleo {
         atmosphere_core::fallos::punto("carpeta-creada");
         let d = super::vigilancia::en_disco(&raiz, &ruta)
             .ok_or_else(|| "La carpeta nueva no aparece en el disco.".to_string())?;
-        cola.aplicar_disco(vec![CambioDisco::Nuevos(vec![ElementoDisco {
+        cola.organizar(vec![CambioDisco::Nuevos(vec![ElementoDisco {
             ruta: ruta.clone(),
             carpeta: true,
             tamano: 0,
@@ -503,9 +504,17 @@ pub(super) fn mover(
         plan.push((*e, desde, hacia));
     }
     drop(l);
+    // Hasta que esté en la lista, que nadie tome lo que falta en su sitio de antes por borrado.
+    let _organizando = cola.organizando(
+        plan.iter()
+            .flat_map(|(_, desde, hacia)| [desde.clone(), hacia.clone()])
+            .collect(),
+    );
     let mut hechos: Vec<([u8; 16], String, String)> = Vec::new();
     for (e, desde, hacia) in &plan {
-        if let Err(x) = disco::renombrar(raiz, desde, hacia) {
+        if let Err(x) = medir("renombrar: en el disco", || {
+            disco::renombrar(raiz, desde, hacia)
+        }) {
             // Todo o nada: lo ya movido vuelve.
             for (_, d, h) in hechos.iter().rev() {
                 let _ = disco::renombrar(raiz, h, d);
@@ -524,9 +533,11 @@ pub(super) fn mover(
             file_id: *e,
             desde: desde.clone(),
             hacia: hacia.clone(),
-            fs_id: super::vigilancia::en_disco(raiz, hacia).and_then(|d| d.fs_id),
+            fs_id: medir("renombrar: mirar cómo queda", || {
+                super::vigilancia::en_disco(raiz, hacia).and_then(|d| d.fs_id)
+            }),
         })
         .collect();
-    cola.aplicar_disco(cambios)?;
+    medir("renombrar: en la lista", || cola.organizar(cambios))?;
     Ok(hechos)
 }

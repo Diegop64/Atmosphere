@@ -153,7 +153,7 @@ impl Nucleo {
                 nombre,
             }),
             Restauracion::EnUso => {
-                self.reintentar_restauraciones(&a, equipo);
+                reintentar_restauraciones(&a, equipo);
                 Ok(RestauracionVista {
                     estado: "en_uso",
                     version: None,
@@ -176,81 +176,81 @@ impl Nucleo {
         let cola = a.cola(self.id_del_equipo()?)?;
         cola.cancelar_restauracion(id(id_elemento)?)
     }
+}
 
-    /// Si hay restauraciones pendientes en la carpeta y nadie las está reintentando, lanza el
-    /// hilo que lo hace (al abrir la app y cuando una se queda en uso).
-    pub(super) fn reintentar_restauraciones(&self, a: &Arc<Abierto>, equipo: [u8; 32]) {
-        let Some(interna) = a.interna().map(Path::to_path_buf) else {
-            return;
-        };
-        let hay = Lector::abrir(&interna)
-            .and_then(|l| l.restauraciones_pendientes())
-            .is_ok_and(|p| !p.is_empty());
-        if !hay
-            || a.restaurando
-                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                .is_err()
-        {
-            return;
-        }
-        let Ok(cola) = a.cola(equipo) else {
-            a.restaurando.store(false, Ordering::SeqCst);
-            return;
-        };
-        let (a2, cerrando) = (a.clone(), a.parar().clone());
-        let hilo = std::thread::Builder::new()
-            .name("atm-restaurar".into())
-            .spawn(move || {
-                let a = a2;
-                let mut espera = Duration::from_secs(1);
-                'fuera: loop {
-                    let mut pasado = Duration::ZERO;
-                    while pasado < espera {
-                        if cerrando.load(Ordering::SeqCst) {
-                            break 'fuera;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
-                        pasado += Duration::from_millis(100);
+/// Si hay restauraciones pendientes en la carpeta y nadie las está reintentando, lanza el
+/// hilo que lo hace (al abrir la app y cuando una se queda en uso).
+pub(super) fn reintentar_restauraciones(a: &Arc<Abierto>, equipo: [u8; 32]) {
+    let Some(interna) = a.interna().map(Path::to_path_buf) else {
+        return;
+    };
+    let hay = Lector::abrir(&interna)
+        .and_then(|l| l.restauraciones_pendientes())
+        .is_ok_and(|p| !p.is_empty());
+    if !hay
+        || a.restaurando
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+    {
+        return;
+    }
+    let Ok(cola) = a.cola(equipo) else {
+        a.restaurando.store(false, Ordering::SeqCst);
+        return;
+    };
+    let (a2, cerrando) = (a.clone(), a.parar().clone());
+    let hilo = std::thread::Builder::new()
+        .name("atm-restaurar".into())
+        .spawn(move || {
+            let a = a2;
+            let mut espera = Duration::from_secs(1);
+            'fuera: loop {
+                let mut pasado = Duration::ZERO;
+                while pasado < espera {
+                    if cerrando.load(Ordering::SeqCst) {
+                        break 'fuera;
                     }
-                    let pendientes = Lector::abrir(&interna)
-                        .and_then(|l| l.restauraciones_pendientes())
-                        .unwrap_or_default();
-                    if pendientes.is_empty() {
-                        break;
-                    }
-                    let mut alguna = false;
-                    for p in pendientes {
-                        if cerrando.load(Ordering::SeqCst) {
-                            break 'fuera;
-                        }
-                        match intentar(a.raiz(), &interna, &cola, p.file_id, p.desde) {
-                            Ok(Restauracion::Hecha { .. }) => {
-                                a.restauradas.fetch_add(1, Ordering::SeqCst);
-                                alguna = true;
-                            }
-                            Ok(_) => {}
-                            Err(e) => {
-                                // No se podrá nunca (la versión ya no se conserva, el archivo
-                                // ya no está): se anula y se dice.
-                                let _ = cola.cancelar_restauracion(p.file_id);
-                                a.vigilancia().apuntar_error(format!(
-                                    "No se ha podido restaurar {} (v{}): {e}",
-                                    p.ruta, p.desde
-                                ));
-                            }
-                        }
-                    }
-                    espera = if alguna {
-                        Duration::from_secs(1)
-                    } else {
-                        (espera * 2).min(ESPERA_MAX)
-                    };
+                    std::thread::sleep(Duration::from_millis(100));
+                    pasado += Duration::from_millis(100);
                 }
-                a.restaurando.store(false, Ordering::SeqCst);
-            });
-        match hilo {
-            Ok(h) => a.apuntar_hilo(h),
-            Err(_) => a.restaurando.store(false, Ordering::SeqCst),
-        }
+                let pendientes = Lector::abrir(&interna)
+                    .and_then(|l| l.restauraciones_pendientes())
+                    .unwrap_or_default();
+                if pendientes.is_empty() {
+                    break;
+                }
+                let mut alguna = false;
+                for p in pendientes {
+                    if cerrando.load(Ordering::SeqCst) {
+                        break 'fuera;
+                    }
+                    match intentar(a.raiz(), &interna, &cola, p.file_id, p.desde) {
+                        Ok(Restauracion::Hecha { .. }) => {
+                            a.restauradas.fetch_add(1, Ordering::SeqCst);
+                            alguna = true;
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            // No se podrá nunca (la versión ya no se conserva, el archivo
+                            // ya no está): se anula y se dice.
+                            let _ = cola.cancelar_restauracion(p.file_id);
+                            a.vigilancia().apuntar_error(format!(
+                                "No se ha podido restaurar {} (v{}): {e}",
+                                p.ruta, p.desde
+                            ));
+                        }
+                    }
+                }
+                espera = if alguna {
+                    Duration::from_secs(1)
+                } else {
+                    (espera * 2).min(ESPERA_MAX)
+                };
+            }
+            a.restaurando.store(false, Ordering::SeqCst);
+        });
+    match hilo {
+        Ok(h) => a.apuntar_hilo(h),
+        Err(_) => a.restaurando.store(false, Ordering::SeqCst),
     }
 }

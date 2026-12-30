@@ -1,18 +1,18 @@
 # Atmosphere — Tablero de avance
 
-Generado el 2026-12-25 con `python tablero.py`. **No edites este archivo a mano.**
+Generado el 2026-12-30 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 43 %
+## Avance global: 46 %
 
-`█████████████████░░░░░░░░░░░░░░░░░░░░░░░` 103 de 239 puntos · 56 de 126 historias
+`██████████████████░░░░░░░░░░░░░░░░░░░░░░` 111 de 239 puntos · 60 de 126 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 55 | 43 | 77/100 | `███████████████░░░░░` 77 % |
+| 1 · Motor local (Windows) | 55 | 47 | 85/100 | `█████████████████░░░` 85 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -26,14 +26,14 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
 | E1.1 Esqueleto de la app | 11 | 5 | `█████░░░░░` 48 % |
-| E1.2 Crear y explorar una carpeta compartida | 10 | 8 | `████████░░` 83 % |
+| E1.2 Crear y explorar una carpeta compartida | 10 | 9 | `█████████░` 89 % |
 | E1.3 Versiones | 10 | 10 | `██████████` 100 % |
 | E1.4 Organizar | 5 | 4 | `████████░░` 75 % |
 | E1.5 Borrar y recuperar | 3 | 3 | `██████████` 100 % |
 | E1.6 Fotos y archivos pesados | 4 | 4 | `██████████` 100 % |
 | E1.7 Viaje en el tiempo | 3 | 3 | `██████████` 100 % |
-| E1.8 Actividad y protecciones | 6 | 4 | `██████░░░░` 60 % |
-| E1.9 Robustez | 3 | 2 | `██████░░░░` 62 % |
+| E1.8 Actividad y protecciones | 6 | 6 | `██████████` 100 % |
+| E1.9 Robustez | 3 | 3 | `██████████` 100 % |
 | E2.1 macOS | 2 | 0 | `░░░░░░░░░░` 0 % |
 | E2.2 Emparejar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
 | E2.3 Gestionar equipos | 6 | 0 | `░░░░░░░░░░` 0 % |
@@ -61,13 +61,10 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | M | E1.8 Actividad y protecciones |
-| [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | M | E1.8 Actividad y protecciones |
-| [HU-1.44](historias/F1/HU-1.44.md) | Aguantar una avalancha de cambios | L | E1.9 Robustez |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | M | E1.2 Crear y explorar una carpeta compartida |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | M | E1.1 Esqueleto de la app |
 | [HU-1.50](historias/F1/HU-1.50.md) | Usar la app con el teclado | M | E1.1 Esqueleto de la app |
-| [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | S | E1.2 Crear y explorar una carpeta compartida |
+| [HU-2.01](historias/F2/HU-2.01.md) | La app en macOS: crear una carpeta compartida y versionar | L | E2.1 macOS |
 | [HU-5.02](historias/F5/HU-5.02.md) | Verificación periódica del historial | M | E5.1 Endurecimiento |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
 
@@ -133,12 +130,12 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 36. [x] [HU-1.36](historias/F1/HU-1.36.md) Registro de actividad (M)
 37. [x] [HU-1.37](historias/F1/HU-1.37.md) Verificar que el registro no se ha manipulado (M)
 38. [x] [HU-1.38](historias/F1/HU-1.38.md) Marcar archivos y carpetas como protegidos (S)
-39. [ ] [HU-1.39](historias/F1/HU-1.39.md) Freno de seguridad ante cambios masivos (M)
+39. [x] [HU-1.39](historias/F1/HU-1.39.md) Freno de seguridad ante cambios masivos (M)
 40. [x] [HU-1.40](historias/F1/HU-1.40.md) Aviso de poco espacio libre (S)
-41. [ ] [HU-1.41](historias/F1/HU-1.41.md) Disco desconectado o carpeta movida (M)
+41. [x] [HU-1.41](historias/F1/HU-1.41.md) Disco desconectado o carpeta movida (M)
 42. [x] [HU-1.42](historias/F1/HU-1.42.md) Comprobar la coherencia de una carpeta compartida (M)
 43. [x] [HU-1.43](historias/F1/HU-1.43.md) Recuperarse de un cierre inesperado (L)
-44. [ ] [HU-1.44](historias/F1/HU-1.44.md) Aguantar una avalancha de cambios (L)
+44. [x] [HU-1.44](historias/F1/HU-1.44.md) Aguantar una avalancha de cambios (L)
 45. [ ] [HU-1.45](historias/F1/HU-1.45.md) Buscar por nombre (M)
 46. [ ] [HU-1.46](historias/F1/HU-1.46.md) Notificaciones, barra de estado e indicadores (M)
 47. [ ] [HU-1.47](historias/F1/HU-1.47.md) Deshacer la última acción (M)
@@ -147,7 +144,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 50. [ ] [HU-1.50](historias/F1/HU-1.50.md) Usar la app con el teclado (M)
 51. [ ] [HU-1.51](historias/F1/HU-1.51.md) Lector de pantalla, contraste y tamaño de texto (M)
 52. [ ] [HU-1.52](historias/F1/HU-1.52.md) Ayuda dentro de la app (S)
-53. [ ] [HU-1.53](historias/F1/HU-1.53.md) Abrir archivos desde la app (S)
+53. [x] [HU-1.53](historias/F1/HU-1.53.md) Abrir archivos desde la app (S)
 54. [x] [HU-1.54](historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M)
 55. [x] [HU-1.55](historias/F1/HU-1.55.md) Refactorización visual de la app, con modo oscuro y guía de estilo (L)
 
@@ -263,12 +260,12 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.36](historias/F1/HU-1.36.md) | Registro de actividad | 1 | M | Hecha | HU-1.12 |
 | [HU-1.37](historias/F1/HU-1.37.md) | Verificar que el registro no se ha manipulado | 1 | M | Hecha | HU-1.36 |
 | [HU-1.38](historias/F1/HU-1.38.md) | Marcar archivos y carpetas como protegidos | 1 | S | Hecha | HU-1.26 |
-| [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | 1 | M | Pendiente | HU-1.27, HU-1.36 |
+| [HU-1.39](historias/F1/HU-1.39.md) | Freno de seguridad ante cambios masivos | 1 | M | Hecha | HU-1.27, HU-1.36 |
 | [HU-1.40](historias/F1/HU-1.40.md) | Aviso de poco espacio libre | 1 | S | Hecha | HU-1.12 |
-| [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | 1 | M | Pendiente | HU-1.21 |
+| [HU-1.41](historias/F1/HU-1.41.md) | Disco desconectado o carpeta movida | 1 | M | Hecha | HU-1.21 |
 | [HU-1.42](historias/F1/HU-1.42.md) | Comprobar la coherencia de una carpeta compartida | 1 | M | Hecha | HU-1.17, HU-1.26 |
 | [HU-1.43](historias/F1/HU-1.43.md) | Recuperarse de un cierre inesperado | 1 | L | Hecha | HU-1.42 |
-| [HU-1.44](historias/F1/HU-1.44.md) | Aguantar una avalancha de cambios | 1 | L | Pendiente | HU-1.42, TT-0.11 |
+| [HU-1.44](historias/F1/HU-1.44.md) | Aguantar una avalancha de cambios | 1 | L | Hecha | HU-1.42, TT-0.11 |
 | [HU-1.45](historias/F1/HU-1.45.md) | Buscar por nombre | 1 | M | Pendiente | HU-1.05 |
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | 1 | M | Pendiente | HU-1.10 |
 | [HU-1.47](historias/F1/HU-1.47.md) | Deshacer la última acción | 1 | M | Pendiente | HU-1.23, HU-1.26, HU-1.46 |
@@ -277,7 +274,7 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.50](historias/F1/HU-1.50.md) | Usar la app con el teclado | 1 | M | Pendiente | HU-1.17, HU-1.26 |
 | [HU-1.51](historias/F1/HU-1.51.md) | Lector de pantalla, contraste y tamaño de texto | 1 | M | Pendiente | HU-1.50 |
 | [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | 1 | S | Pendiente | HU-1.46 |
-| [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | 1 | S | Pendiente | HU-1.12 |
+| [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | 1 | S | Hecha | HU-1.12 |
 | [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | 1 | M | Hecha | HU-1.03 |
 | [HU-1.55](historias/F1/HU-1.55.md) | Refactorización visual de la app, con modo oscuro y guía de estilo | 1 | L | Hecha | HU-1.03, HU-1.20, HU-1.21 |
 | [HU-2.01](historias/F2/HU-2.01.md) | La app en macOS: crear una carpeta compartida y versionar | 2 | L | Pendiente | HU-1.44 |

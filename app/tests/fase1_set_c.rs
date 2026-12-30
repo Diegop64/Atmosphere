@@ -656,6 +656,21 @@ fn fase1_set_c_preparar_el_historial() {
     r.paso("D-70: lo que dice la app frente a lo que ocupa de verdad");
     // Una conexión abierta mientras se compara: si la app cerrara la última, SQLite pasaría
     // el diario (-wal) a la base y lo borraría entre la cifra y la medida.
+    // Y sin nada pendiente: un segundo después de quedarse quieta, la app vacía ese diario
+    // (`D-94`), y podría hacerlo entre la cifra y la medida.
+    let mut ocupaba = medir_interna(&interna);
+    let mut desde = Instant::now();
+    while desde.elapsed() < Duration::from_secs(3) {
+        assert!(
+            t0.elapsed() < Duration::from_secs(900),
+            "no se queda quieta"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        let ahora = medir_interna(&interna);
+        if ahora != ocupaba {
+            (ocupaba, desde) = (ahora, Instant::now());
+        }
+    }
     let guarda = Lector::abrir(&interna).unwrap();
     let o = info(&n, &e.id).ocupacion;
     let medido = medir_interna(&interna);

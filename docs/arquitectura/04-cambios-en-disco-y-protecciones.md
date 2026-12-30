@@ -46,8 +46,9 @@ El árbol real se puede tocar con el Explorador o con cualquier programa (`S-02`
 **Raíz del espacio movida o disco desconectado (DUD-26):**
 
 - La raíz se identifica por volumen e identificador de la carpeta, no por su ruta; la ruta es solo el último valor conocido.
-- Si la raíz no está o no es la misma carpeta, el espacio pasa a **"no disponible"**. Nunca se interpretan como borrados. Los miembros lo ven así y sus propuestas se retienen.
+- Si la raíz no está o no es la misma carpeta, el espacio pasa a **"no disponible"**. Nunca se interpretan como borrados: se comprueba otra vez antes de anotar cada grupo de cambios (`D-90`). Los miembros lo ven así y sus propuestas se retienen.
 - Si la carpeta aparece en otra ruta del mismo volumen, se ofrece actualizar la ruta. Si solo cambia la letra de unidad, se actualiza sola.
+- Cuando el sistema pide expulsar el disco, la app guarda lo pendiente y lo suelta sola; si no se quita, vuelve a usarlo (`D-90`; en macOS, pendiente).
 - Al volver: escaneo completo antes de admitir propuestas.
 - Un disco con `.atmosphere` conectado a **otro** equipo no se abre como anfitrión (lo delata el identificador del anfitrión guardado).
 
@@ -101,10 +102,10 @@ Las propuestas en espera de aprobación aparecen en una **bandeja de aprobacione
 **Freno de cambios masivos, en detalle (`D-44`, SEC-14, DUD-35):**
 
 - **Origen:** cada dispositivo autor es un origen; el disco del anfitrión es otro; la interfaz local, otro.
-- **Qué cuenta:** borrados y cambios de contenido. Las altas no cuentan. Los renombrados cuentan solo si cambian la extensión. Una versión cuyo tipo deja de casar con su extensión cuenta por diez.
+- **Qué cuenta:** borrados y cambios de contenido, en archivos distintos. Las altas no cuentan, ni los cambios de un archivo en sus primeros 5 minutos (`D-91`). Los renombrados cuentan solo si cambian la extensión. Una versión cuyo tipo deja de casar con su extensión cuenta por diez.
 - **Umbral (`D-44`):** más de **100** entradas borradas o modificadas en 5 minutos por un mismo origen. El número es un ajuste de la app, modificable; con 0 el freno queda desactivado. En el uso previsto no se modifican tantos archivos de golpe, así que un valor bajo apenas molesta.
-- **Umbrales lentos:** contadores diario y semanal derivados del mismo número (5 y 20 veces), para un ransomware que cifra despacio.
-- **Al saltar, en la fase 1** (cambios hechos en el disco del propio equipo): aviso con el recuento y la lista, y dos acciones: **"Entendido"** y **"Restaurar lo eliminado"**, que recupera de la papelera lo recuperable y lista lo que no.
+- **Umbrales lentos:** contadores diario y semanal derivados del mismo número (5 y 20 veces), para un ransomware que cifra despacio. Solo avisan.
+- **Al saltar, en la fase 1** (cambios hechos en el disco del propio equipo o desde su interfaz, `D-91`): aviso con el recuento y la lista, y dos acciones: **"Entendido"** y **"Restaurar lo eliminado"**, que recupera de la papelera lo recuperable y lista lo que no.
 - **Al saltar, desde la fase 4** (cambios de otro equipo): las operaciones siguientes de ese origen quedan retenidas, y **"Deshacer estos cambios"** restaura cada entrada cambiada por ese origen desde el inicio de la ráfaga a su versión anterior, también las modificaciones, como operaciones nuevas (`D-07`).
 
 **Bandeja de aprobaciones (SEC-16):**

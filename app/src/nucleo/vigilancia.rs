@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use atmosphere_core::cola::{Ajuste, Cola, ElementoDisco};
+use atmosphere_core::cola::{self, Ajuste, Cola, ElementoDisco};
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::reconciliar::{self, EnDisco, Observado};
 use atmosphere_core::reglas::{self, Politica, Regla};
@@ -116,6 +116,11 @@ pub struct Estado {
     pub leer_ya: AtomicBool,
     /// Rutas que hay que mirar cuanto antes, sin esperar avisos («Arreglar», HU-1.42).
     pub mirar_ya: Mutex<Vec<String>>,
+    /// La tanda de cambios en marcha: cuántos se han mirado ya y cuántos son por ahora
+    /// (V-12-E03). Se pone a cero al no quedar ninguno.
+    pub tanda_hechas: AtomicU64,
+    /// Ver [`Estado::tanda_hechas`].
+    pub tanda_total: AtomicU64,
     /// Vueltas del bucle (para saber que lo de [`Estado::pendientes`] ya es de después de
     /// una lectura).
     pub vueltas: AtomicU64,
@@ -168,6 +173,9 @@ pub struct InfoVigilancia {
     pub activa: bool,
     /// Cambios esperando.
     pub pendientes: u64,
+    /// La tanda de cambios en marcha (V-12-E03): mirados y total por ahora, que crece mientras
+    /// se siguen copiando archivos. `None` si no hay ninguna.
+    pub tanda: Option<(u64, u64)>,
     /// Versiones guardadas desde que se abrió la app.
     pub versiones: u64,
     /// Guardados sin cambios (sin versión).
@@ -210,6 +218,11 @@ impl Estado {
         InfoVigilancia {
             activa: self.activa.load(Ordering::SeqCst),
             pendientes: self.pendientes.load(Ordering::SeqCst),
+            tanda: {
+                let total = self.tanda_total.load(Ordering::SeqCst);
+                let hechas = self.tanda_hechas.load(Ordering::SeqCst);
+                (total > 0).then_some((hechas.min(total), total))
+            },
             versiones: self.versiones.load(Ordering::SeqCst),
             sin_cambios: self.sin_cambios.load(Ordering::SeqCst),
             nuevos: self.nuevos.load(Ordering::SeqCst),
@@ -260,6 +273,20 @@ impl Estado {
         if let Ok(mut a) = self.arranque.lock() {
             f(a.get_or_insert_with(InfoArranque::default));
         }
+    }
+
+    /// Cuántos cambios esperan, y con `hechas` más mirados, cómo va la tanda.
+    fn apuntar_pendientes(&self, quedan: usize, hechas: usize) {
+        let quedan = quedan as u64;
+        let hechas = self.tanda_hechas.load(Ordering::SeqCst) + hechas as u64;
+        let (hechas, total) = if quedan == 0 {
+            (0, 0)
+        } else {
+            (hechas, hechas + quedan)
+        };
+        self.tanda_hechas.store(hechas, Ordering::SeqCst);
+        self.tanda_total.store(total, Ordering::SeqCst);
+        self.pendientes.store(quedan, Ordering::SeqCst);
     }
 
     pub(super) fn apuntar_error(&self, e: String) {
@@ -626,8 +653,12 @@ fn bucle(
         }
         // Mientras se lee la carpeta (alta, o lo que vuelve al quitar una regla), solo juntar.
         if a.leyendo() {
-            est.pendientes
-                .store(ritmo.pendientes() as u64, Ordering::SeqCst);
+            est.apuntar_pendientes(ritmo.pendientes(), 0);
+            continue;
+        }
+        // HU-1.41: si la carpeta no está en su sitio no hay nada que comparar; `discos` la
+        // cerrará o, si vuelve antes, se lee entera.
+        if leer_todo && !a.sigue_ahi() {
             continue;
         }
         if leer_todo {
@@ -682,8 +713,7 @@ fn bucle(
         let ahorro = |ruta: &str| ahorro_carpeta.filter(|_| umbral(ruta) != 0);
         let escribiendo = |ruta: &str| escribiendo_ahora(&raiz, ruta);
         let listas = ritmo.listas(ahora, &umbral, &ahorro, &escribiendo);
-        est.pendientes
-            .store(ritmo.pendientes() as u64, Ordering::SeqCst);
+        est.apuntar_pendientes(ritmo.pendientes(), 0);
         for grupo in listas.chunks(POR_GRUPO) {
             if cerrando.load(Ordering::SeqCst) || a.leyendo() {
                 break;
@@ -709,6 +739,7 @@ fn bucle(
                         g.versionadas.iter().map(String::as_str).collect();
                     let en_uso: HashSet<&str> = g.en_uso.iter().map(|x| x.0.as_str()).collect();
                     let otra_vez: HashSet<&str> = g.reintentar.iter().map(String::as_str).collect();
+                    let hechas = grupo.len() - en_uso.union(&otra_vez).count().min(grupo.len());
                     for x in grupo {
                         let m = if en_uso.contains(x.as_str()) {
                             Mirada::EnUso
@@ -718,6 +749,9 @@ fn bucle(
                             Mirada::Hecha(versionadas.contains(x.as_str()))
                         };
                         ritmo.mirada(x, m, fin);
+                    }
+                    if ritmo.pendientes() > 0 {
+                        est.apuntar_pendientes(ritmo.pendientes(), hechas);
                     }
                     est.grupos.fetch_add(1, Ordering::SeqCst);
                     est.versiones
@@ -737,7 +771,9 @@ fn bucle(
                     }
                 }
                 Err(e) => {
-                    est.apuntar_error(format!("No se han podido guardar los cambios: {e}"));
+                    if e != cola::SIN_RAIZ {
+                        est.apuntar_error(format!("No se han podido guardar los cambios: {e}"));
+                    }
                     // Se vuelve a intentar con la próxima lectura completa.
                     for x in grupo {
                         ritmo.mirada(x, Mirada::Hecha(false), fin);
@@ -760,8 +796,7 @@ fn bucle(
                 }
             }
         }
-        est.pendientes
-            .store(ritmo.pendientes() as u64, Ordering::SeqCst);
+        est.apuntar_pendientes(ritmo.pendientes(), 0);
         est.vueltas.fetch_add(1, Ordering::SeqCst);
         // La marca del diario: la tomada hace 30 s vale si ya no queda nada por mirar.
         if ultima_marca.elapsed() >= MARCAR

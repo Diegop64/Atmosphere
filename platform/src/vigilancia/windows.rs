@@ -44,7 +44,12 @@
 //!
 //! La lectura pendiente no termina hasta que hay algún cambio. Para parar se marca una señal
 //! y se crea y borra un archivo `.atm-despertar-<proceso>` en la carpeta; el hilo ve la
-//! señal en cuanto vuelve la llamada.
+//! señal en cuanto vuelve la llamada, después de todo lo anterior.
+//!
+//! Eso solo vale si la carpeta sigue en su ruta. Si se movió (set P, HU-1.41), el archivo
+//! caería en otro sitio o en ninguno y el hilo esperaría para siempre a que alguien tocara la
+//! carpeta donde esté ahora: entonces, o si no despierta en [`ESPERA_DESPERTAR`], se cancela
+//! la lectura pendiente (`CancelIoEx`).
 
 use std::collections::HashSet;
 use std::io;
@@ -52,9 +57,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_NOTIFY_ENUM_DIR, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, GetLastError, ERROR_NOTIFY_ENUM_DIR, ERROR_OPERATION_ABORTED, HANDLE,
+    INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED,
@@ -97,6 +104,10 @@ pub struct Recogida {
 #[derive(Debug)]
 pub struct Vigilante {
     raiz: PathBuf,
+    /// Qué carpeta es: si se mueve, la vigilancia se va con ella y la ruta ya no vale.
+    id: Option<u64>,
+    /// La carpeta abierta, la misma que usa el hilo.
+    carpeta: Arc<Manejador>,
     parar: Arc<AtomicBool>,
     pausa: Arc<AtomicBool>,
     contadores: Arc<Contadores>,
@@ -104,8 +115,17 @@ pub struct Vigilante {
     hilo: Option<JoinHandle<Recogida>>,
 }
 
-/// Cierra el manejador al salir del hilo, pase lo que pase.
+/// Lo que se espera a que el hilo despierte con el archivo antes de cancelar su lectura.
+const ESPERA_DESPERTAR: Duration = Duration::from_secs(2);
+
+/// Cierra el manejador cuando ya nadie lo usa, pase lo que pase.
+#[derive(Debug)]
 struct Manejador(HANDLE);
+
+// SEGURIDAD: un HANDLE de Windows se puede usar desde cualquier hilo, también a la vez.
+unsafe impl Send for Manejador {}
+// SEGURIDAD: ver arriba.
+unsafe impl Sync for Manejador {}
 
 impl Drop for Manejador {
     fn drop(&mut self) {
@@ -128,7 +148,7 @@ impl Vigilante {
         let pausa = Arc::new(AtomicBool::new(false));
         let contadores = Arc::new(Contadores::default());
         let bandeja = Arc::new(Mutex::new(HashSet::new()));
-        let (listo_tx, listo_rx) = mpsc::channel::<io::Result<()>>();
+        let (listo_tx, listo_rx) = mpsc::channel::<io::Result<Arc<Manejador>>>();
         let palabras = bufer.max(4096).div_ceil(4);
 
         let p = Arc::clone(&parar);
@@ -140,7 +160,9 @@ impl Vigilante {
             .spawn(move || hilo_vigilante(&ancho, palabras, &p, &z, &c, &b, &listo_tx))?;
 
         match listo_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(carpeta)) => Ok(Self {
+                id: crate::discos::id_de_carpeta(&raiz).ok(),
+                carpeta,
                 raiz,
                 parar,
                 pausa,
@@ -189,15 +211,35 @@ impl Vigilante {
     /// Para el hilo y devuelve lo recogido.
     pub fn parar(mut self) -> Recogida {
         self.parar.store(true, Ordering::SeqCst);
-        let despertar = self
-            .raiz
-            .join(format!(".atm-despertar-{}", std::process::id()));
-        let _ = std::fs::write(&despertar, b"");
-        let _ = std::fs::remove_file(&despertar);
+        // Solo si en su ruta sigue estando ella: en otra carpeta no se escribe nada.
+        let en_su_sitio =
+            self.id.is_some() && crate::discos::id_de_carpeta(&self.raiz).ok() == self.id;
+        if en_su_sitio {
+            let despertar = self
+                .raiz
+                .join(format!(".atm-despertar-{}", std::process::id()));
+            let _ = std::fs::write(&despertar, b"");
+            let _ = std::fs::remove_file(&despertar);
+        }
+        let desde = Instant::now();
         let mut r = self
             .hilo
             .take()
-            .and_then(|h| h.join().ok())
+            .and_then(|h| {
+                while !h.is_finished() {
+                    if !en_su_sitio || desde.elapsed() >= ESPERA_DESPERTAR {
+                        // Se repite por si el hilo estaba a punto de pedir otra lectura.
+                        // SEGURIDAD: carpeta abierta mientras viva `self`; sin `OVERLAPPED`,
+                        // cancela lo que haya pendiente en ella. El hilo espera a que termine
+                        // antes de soltar el búfer.
+                        unsafe {
+                            CancelIoEx(self.carpeta.0, std::ptr::null());
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                h.join().ok()
+            })
             .unwrap_or_default();
         let resto = std::mem::take(
             &mut *self
@@ -219,7 +261,7 @@ fn hilo_vigilante(
     pausa: &AtomicBool,
     c: &Contadores,
     bandeja: &Mutex<HashSet<PathBuf>>,
-    listo: &mpsc::Sender<io::Result<()>>,
+    listo: &mpsc::Sender<io::Result<Arc<Manejador>>>,
 ) -> Recogida {
     let mut r = Recogida::default();
     // SEGURIDAD: `ancho` termina en cero y vive durante toda la llamada; el resto de
@@ -239,7 +281,7 @@ fn hilo_vigilante(
         let _ = listo.send(Err(io::Error::last_os_error()));
         return r;
     }
-    let h = Manejador(h);
+    let h = Arc::new(Manejador(h));
     // Evento de reinicio manual que Windows señala al completar cada lectura.
     // SEGURIDAD: sin nombre ni atributos; devuelve un manejador nuevo o nulo.
     let evento = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
@@ -310,7 +352,7 @@ fn hilo_vigilante(
     if !pendiente {
         c.desbordes_enum.fetch_add(1, Ordering::Relaxed);
     }
-    let _ = listo.send(Ok(()));
+    let _ = listo.send(Ok(Arc::clone(&h)));
 
     loop {
         if pendiente {
@@ -325,6 +367,9 @@ fn hilo_vigilante(
                 let e = unsafe { GetLastError() };
                 if e == ERROR_NOTIFY_ENUM_DIR {
                     c.desbordes_enum.fetch_add(1, Ordering::Relaxed);
+                } else if e == ERROR_OPERATION_ABORTED && parar.load(Ordering::SeqCst) {
+                    // La ha cancelado `parar`: no es un error.
+                    break;
                 } else {
                     r.error = Some(format!(
                         "ReadDirectoryChangesW falló: {}",

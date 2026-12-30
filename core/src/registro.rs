@@ -31,6 +31,7 @@ pub const ACCIONES: &[&str] = &[
     "cambio_de_epoca",
     "abrir_espacio",
     "cerrar_espacio",
+    "freno",
 ];
 
 /// Resultados del registro (PROTOCOLO 5.3.1, lista cerrada).

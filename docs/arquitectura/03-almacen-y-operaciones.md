@@ -164,8 +164,9 @@ En Windows, un archivo abierto por otro programa puede impedir el paso 4. La ope
 Con un escritor que hace tres escrituras forzadas a disco y una firma por operación, descomprimir un zip de 50 000 archivos tardaría de minutos a casi una hora. Reglas para evitarlo:
 
 - **Las operaciones de origen `disco` no usan diario de intenciones**: el disco ya cambió; si el proceso muere, el siguiente escaneo lo detecta otra vez.
-- **Lotes:** el reconciliador entrega grupos (hasta 500 cambios o 200 ms) y el escritor los aplica en **una** transacción. Medido en TT-0.11 con la tormenta de 50 000 archivos: ver la tabla de límites de FASES-DESARROLLO.md.
+- **Lotes:** el reconciliador entrega grupos (hasta 500 cambios o 200 ms) y el escritor los aplica en **una** transacción, también lo nuevo; lo que cuesta no depende de lo grande que sea la carpeta (`D-92`). Medido en TT-0.11 con la tormenta de 50 000 archivos: ver la tabla de límites de FASES-DESARROLLO.md.
 - **Fase corta:** el escritor solo comprueba, renombra y confirma (objetivo: menos de 50 ms por operación). Todo lo largo (recibir, calcular el hash mientras se recibe, trocear, comprimir, escribir bloques) ocurre antes y en paralelo.
 - **Orden por archivo, no global:** las operaciones sobre un mismo archivo (o sobre una carpeta y sus descendientes en movimientos) esperan su turno; las demás no.
 - **Prioridades:** interfaz local, después propuestas de miembros, después cambios detectados en disco.
+- **Qué espera al disco** (`D-94`): lo que se puede volver a leer de la carpeta (lo nuevo y lo renombrado) se confirma sin forzarlo; todo lo demás, forzado. El escritor no fuerza los paquetes al preparar el historial ni vuelca el diario de la base: lo hacen otros hilos.
 - **Firmas por punto de control, no por entrada** (9.5): firmar cada entrada con una clave dentro del chip de seguridad costaría unos 12 ms cada una en el PC de pruebas (TT-0.06), unas 140 veces más que en memoria, y más en TPM lentos (ESC-02).

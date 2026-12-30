@@ -50,7 +50,7 @@ fn una_space_v6_migra_a_la_v7() {
     .unwrap();
 
     println!("[2/3] Migración a la v7");
-    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 7);
+    assert_eq!(migrate(&mut conn, DbKind::Space.migrations()).unwrap(), 9);
     let mut st = conn
         .prepare("SELECT name, name_key, name_problem, shareable FROM entries ORDER BY file_id")
         .unwrap();
