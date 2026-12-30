@@ -4,7 +4,7 @@ titulo: Buscar por nombre
 fase: 1
 epica: E1.2 Crear y explorar una carpeta compartida
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.05]
 vistas: [V-01]
 avisos: []
@@ -30,4 +30,4 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-12-30, set R (`D-95`): varias palabras en cualquier orden, «ano» encuentra «año» y no al revés, y un botón para buscar en toda la carpeta compartida. Sin índice: se recorre la lista. La ventana espera 120 ms tras la última letra, no 300. Código: `core/src/buscar.rs`, `app/src/nucleo/buscar.rs`.

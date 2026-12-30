@@ -1682,6 +1682,34 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-95 — Buscar por nombre, barra de estado y notificaciones · Decidido (set R de la fase 1, 2026-12-30)
+
+**Problema.** HU-1.45 y HU-1.46 dejan abierto dónde se busca, qué pasa con varias palabras, cuándo sale una notificación de Windows y de qué versiones se avisa.
+
+**Elegido** (por el usuario, 2026-12-30):
+
+- **Se busca en la carpeta abierta y lo que tiene dentro**, con un botón para buscar en toda la carpeta compartida.
+- **Varias palabras valen en cualquier orden**: «informe 2026» encuentra «2026 - Informe final.docx».
+- **Notificaciones de Windows solo si la ventana no está delante**, y solo por el freno, algo eliminado que no se puede recuperar y la falta de espacio. Con la ventana delante, lo mismo sale dentro.
+- **«Guardada la versión 8 de informe.md» sale solo de lo que se abrió desde Atmosphere** en esa sesión.
+
+Además, decidido al hacerlo:
+
+- **La eñe no es una ene con tilde.** «ano» encuentra también «año» (hay teclados sin eñe); «año» no encuentra «ano».
+- **Sin índice de texto.** Se recorre la lista entera: con 100 000 elementos, 36 ms de media y 69 ms de p95 en Linux. Un índice habría que mantenerlo en cada cambio. ARQ 6.14 lo dejaba para si las mediciones lo pedían.
+- **La ventana espera 120 ms tras la última letra**, no 300 como decía V-01-E10: HU-1.45 pide los resultados en menos de 300 ms desde que se deja de escribir, y con esa espera era imposible.
+- **Lo más parecido, delante**: el nombre entero, los que empiezan así, los que tienen una palabra que empieza así y los demás; dentro de cada grupo, por nombre.
+- **«Pendientes» y «Red» no se enseñan apagados con «próximamente»**, aunque HU-1.46 lo pedía: manda `D-82` (lo que no funciona no se ve). La red sigue en la barra de estado.
+- **La ventana pregunta una sola cosa cada poco** (`al_dia`): las carpetas, la tarea más importante, cuántas hay, lo que espera en Aprobaciones y el espacio libre. No se mira nada más en el disco.
+- **Las notificaciones de la ventana duran 6 s**, como mucho tres a la vez. Dos duran más, porque importan y no se repiten: A-15, 12 s, y el freno, 20 s. El freno sigue en Aprobaciones y nunca se quita para hacer sitio a otra.
+- **Windows necesita un nombre para enseñar notificaciones de una app sin instalador**: se apunta en `HKCU\Software\Classes\AppUserModelId\app.atmosphere.desktop`. Es del usuario y no pide administrador. Si las tiene apagadas, Atmosphere no cambia ese ajuste.
+
+**Pendiente.** En el Mac no hay notificaciones del sistema (solo las admite de una app empaquetada y firmada) ni se mira el espacio libre: allí todo se ve dentro de la ventana.
+
+**Revisar si**: con carpetas de más de un millón de elementos la búsqueda se nota (500 000, 143-336 ms en Linux).
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1780,3 +1808,4 @@ Además, decidido al hacerlo:
 | D-92 | Aguantar una avalancha de cambios | Decidido (set Q de la fase 1) | 12 |
 | D-93 | Abrir archivos desde la app | Decidido (set Q de la fase 1) | 12 |
 | D-94 | Qué espera al disco durante una avalancha | Decidido (set Q de la fase 1) | 3 |
+| D-95 | Buscar por nombre, barra de estado y notificaciones | Decidido (set R de la fase 1) | 10 |

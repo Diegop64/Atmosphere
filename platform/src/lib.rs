@@ -32,6 +32,7 @@ pub mod claves;
 pub mod defender;
 pub mod discos;
 pub mod enlace;
+pub mod notificaciones;
 pub mod organizar;
 pub mod papelera;
 pub mod sistema;

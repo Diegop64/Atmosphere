@@ -1363,6 +1363,7 @@ fn fase1_set_i_admin_poco_espacio() {
         internas.lock().unwrap().push(interna.clone());
         esperar_listo(&n, &e.id, Duration::from_secs(60));
         assert!(!info(&n, &e.id).vigilancia.sin_espacio);
+        assert_eq!(n.novedades(), []);
         assert!(n.avisos().iter().all(|a| a.id != "A-11"));
         r.ok("leída y preparada; sin aviso de espacio");
 
@@ -1393,6 +1394,16 @@ fn fase1_set_i_admin_poco_espacio() {
         assert!(a11.ver_espacio && a11.posponer && a11.texto_posponer == "Entendido");
         let i = info(&n, &e.id);
         assert!(i.vigilancia.sin_espacio);
+        // Set R (HU-1.46): la barra de estado lo marca y se avisa una vez.
+        let d = n.al_dia(Some(&e.id)).marco.disco.unwrap();
+        assert_eq!((d.nombre, d.poco), (format!("{letra}:"), true));
+        let v = n.novedades();
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(
+            (v[0].tipo, v[0].titulo.clone()),
+            ("poco_espacio", format!("Queda poco espacio en {letra}:"))
+        );
+        assert_eq!(n.novedades(), []);
         assert!(n
             .volumenes()
             .iter()

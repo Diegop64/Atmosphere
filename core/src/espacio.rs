@@ -544,6 +544,31 @@ fn id16(v: Vec<u8>) -> rusqlite::Result<[u8; 16]> {
     })
 }
 
+/// Lo que se lee de cada elemento de una lista, en el orden de [`elemento`].
+const ELEMENTO: &str = "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status, v.category,
+                    (SELECT count(*) FROM versions w
+                      WHERE w.file_id = e.file_id AND w.storage <> 'none'),
+                    e.excluded, e.name_problem, e.protected
+               FROM entries e
+               LEFT JOIN versions v ON v.version_id = e.current_version_id
+               LEFT JOIN disk_state d ON d.file_id = e.file_id";
+
+fn elemento(r: &rusqlite::Row<'_>) -> rusqlite::Result<Elemento> {
+    Ok(Elemento {
+        file_id: id16(r.get(0)?)?,
+        nombre: r.get(1)?,
+        carpeta: r.get::<_, String>(2)? == "carpeta",
+        tamano: r.get(3)?,
+        mtime_ns: r.get(4)?,
+        estado: r.get(5)?,
+        categoria: r.get(6)?,
+        versiones: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
+        excluida: r.get(8)?,
+        nombre_problema: r.get(9)?,
+        protegida: r.get(10)?,
+    })
+}
+
 impl Lector {
     /// Abre `space.sqlite` de la carpeta interna. Si no existe, es un error: nunca se crea
     /// una base vacía al leer.
@@ -697,13 +722,7 @@ impl Lector {
         )?;
         let dir = if descendente { "DESC" } else { "ASC" };
         let sql = format!(
-            "SELECT e.file_id, e.name, e.kind, v.size, d.mtime_ns, d.status, v.category,
-                    (SELECT count(*) FROM versions w
-                      WHERE w.file_id = e.file_id AND w.storage <> 'none'),
-                    e.excluded, e.name_problem, e.protected
-               FROM entries e
-               LEFT JOIN versions v ON v.version_id = e.current_version_id
-               LEFT JOIN disk_state d ON d.file_id = e.file_id
+            "{ELEMENTO}
               WHERE e.parent_id = ?1 AND e.deleted = 0{}
               ORDER BY (e.kind = 'carpeta') DESC, {} {dir}, e.name_key {dir}
               LIMIT ?2 OFFSET ?3",
@@ -718,27 +737,50 @@ impl Lector {
                     i64::try_from(cuantos).unwrap_or(i64::MAX),
                     i64::try_from(desde).unwrap_or(i64::MAX)
                 ],
-                |r| {
-                    Ok(Elemento {
-                        file_id: id16(r.get(0)?)?,
-                        nombre: r.get(1)?,
-                        carpeta: r.get::<_, String>(2)? == "carpeta",
-                        tamano: r.get(3)?,
-                        mtime_ns: r.get(4)?,
-                        estado: r.get(5)?,
-                        categoria: r.get(6)?,
-                        versiones: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
-                        excluida: r.get(8)?,
-                        nombre_problema: r.get(9)?,
-                        protegida: r.get(10)?,
-                    })
-                },
+                elemento,
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Pagina {
             elementos,
             total: u64::try_from(total).unwrap_or(0),
         })
+    }
+
+    /// Un elemento como sale en [`Lector::listar`]. `None` si ya no existe.
+    pub fn elemento(&self, file_id: &[u8; 16]) -> Result<Option<Elemento>, ErrorEspacio> {
+        let mut st = self.conn.prepare_cached(&format!(
+            "{ELEMENTO} WHERE e.file_id = ?1 AND e.deleted = 0"
+        ))?;
+        Ok(st.query_row(params![&file_id[..]], elemento).optional()?)
+    }
+
+    /// Cuántos elementos hay delante de este en su carpeta, por nombre y sin contar los
+    /// ignorados: por qué página va. `None` si no existe o es la raíz.
+    pub fn puesto(&self, file_id: &[u8; 16]) -> Result<Option<u64>, ErrorEspacio> {
+        let n: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT (SELECT count(*) FROM entries o
+                          WHERE o.parent_id = e.parent_id AND o.deleted = 0 AND o.excluded = 0
+                            AND (o.kind = 'archivo', o.name_key) < (e.kind = 'archivo', e.name_key))
+                   FROM entries e
+                  WHERE e.file_id = ?1 AND e.deleted = 0 AND e.parent_id IS NOT NULL",
+                params![&file_id[..]],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(n.and_then(|n| u64::try_from(n).ok()))
+    }
+
+    /// Busca por nombre (HU-1.45): ver [`crate::buscar`].
+    pub fn buscar(
+        &self,
+        carpeta: &[u8; 16],
+        consulta: &crate::buscar::Consulta,
+        desde: u64,
+        cuantos: u64,
+    ) -> Result<crate::buscar::Resultado, ErrorEspacio> {
+        crate::buscar::buscar(self, carpeta, consulta, desde, cuantos)
     }
 
     /// Camino desde la raíz hasta `file_id` (incluidos los dos), para la ruta de navegación.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.6 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, M, `D-87`, N y O, `D-88` y `D-89`, P, `D-90` y `D-91`, y Q, `D-93`) |
+| **Estado** | v1.7 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, M, `D-87`, N y O, `D-88` y `D-89`, P, `D-90` y `D-91`, Q, `D-93`, y R, `D-95`) |
 | **Dónde vive** | `app/ui/estilo.css` (las fichas, al principio); esta guía explica cómo se usan |
 | **Lo comprueba** | `app/tests/fase1_set_h2.rs` (fichas, modo oscuro, contraste, foco, sin estilos en línea) |
 | **Se apoya en** | [INTERFAZ.md](INTERFAZ.md) (qué hay en cada pantalla y sus textos) · ARQ 9.8 (política de contenido de la ventana) |
@@ -155,7 +155,10 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | Protegido | `etiqueta protegido` junto al nombre; `tabla-simple protegidos` en los ajustes | EA-06 y V-07-E14 |
 | Comprobar la carpeta | `tabla-simple coherencia` (dos columnas: Ruta o Archivo · Qué no coincide o Versión y motivo), `ruta-larga` (corta con «…» y la ruta entera en la descripción emergente); la `barra` de avance de la preparación | El resultado de «Comprobar carpeta» (V-07-E23, V-13-E06): «✓» o «(!)» delante, nunca solo el color; una versión dañada sale «Dañada» en el color de aviso y con la explicación en el panel |
 | Nombre en la fila | `campo-nombre`, `error-nombre` | Renombrar en la lista (`F2`): el campo ocupa el nombre y el error, con su propuesta, sale debajo (A-12) |
-| Notificación | `notificacion` | Lo que acaba de pasar, abajo a la derecha, con «Deshacer» si se puede (V-15-E05). Se va sola a los 8 s; la de algo que no se puede recuperar (A-15), a los 12 s y con «Ver en la actividad» |
+| Notificación | `notificacion` | Lo que acaba de pasar, abajo a la derecha, con «Deshacer» si se puede (V-15-E05). Como mucho tres. Se va sola a los 6 s; la de algo que no se puede recuperar (A-15), a los 12 s y con «Ver en la actividad»; la del freno (`importante`), a los 20 s. Con el ratón encima no se va |
+| Resultados de una búsqueda | `resultados` | La lista, con «Ubicación» en vez de «Estado» y lo buscado marcado con `mark` (fondo, negrita y subrayado: no solo color). Si la ubicación no cabe se corta por delante: la última carpeta se ve siempre |
+| Anillo de avance | `anillo` | En «Tareas», mientras hay algo en curso; `girando` si no se sabe cuánto falta |
+| Barra de avance pequeña | `barra-mini` | En la barra de estado, junto a la tarea en curso |
 | Arrastrar | `cortada`, `destino` | Lo cortado (`Ctrl+X`) se ve apagado; el sitio donde se suelta, con borde de puntos del acento |
 | Tabla sencilla | `tabla-simple`, `ts-fila` | Datos de solo lectura (discos, espacio por carpeta, registro) |
 | Clave-valor | `linea` (`linea()`) | Detalles en el panel y en los ajustes |
@@ -191,3 +194,4 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | 1.4 | 2026-12-24 | Sets N y O: ver como estaba, comparar dos momentos (`D-88`), la etiqueta «Protegido» y su tabla (`D-89`). El panel sale también en esas dos vistas. Sin fichas nuevas. |
 | 1.5 | 2026-12-25 | Set P: tarjetas de Aprobaciones y la carpeta que no está en su sitio (`D-90`, `D-91`). Sin fichas nuevas. |
 | 1.6 | 2026-12-27 | Set Q: menú contextual (`D-93`). |
+| 1.7 | 2026-12-30 | Set R: resultados de búsqueda, anillo y barra de avance pequeña, y cuánto duran las notificaciones (`D-95`). |

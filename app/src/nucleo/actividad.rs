@@ -88,6 +88,9 @@ pub struct UbicacionVista {
     pub carpeta: bool,
     /// La carpeta donde está (hexadecimal; vacío = la raíz), para abrirla en el explorador.
     pub padre: Option<String>,
+    /// Cuántos hay delante de él en esa carpeta, por nombre: la ventana sabe hasta dónde
+    /// cargar para enseñarlo. `None` si ya no existe o es la raíz.
+    pub puesto: Option<u64>,
 }
 
 impl Nucleo {
@@ -229,6 +232,11 @@ impl Nucleo {
             _ => None,
         };
         Ok(UbicacionVista {
+            puesto: if ruta.is_some() {
+                l.puesto(&fid).map_err(texto)?
+            } else {
+                None
+            },
             ruta,
             carpeta,
             padre,

@@ -688,6 +688,21 @@ impl Abierto {
         self.interna.as_deref()
     }
 
+    /// La carpeta interna o, si no está disponible, por qué.
+    pub(super) fn interna_o_por_que(&self) -> Resultado<&Path> {
+        self.interna.as_deref().ok_or_else(|| {
+            self.falta.as_ref().map_or_else(
+                || "La carpeta compartida no está disponible.".into(),
+                |f| f.vista(&self.nombre, &self.raiz).titulo,
+            )
+        })
+    }
+
+    /// [`Cola::marca`], si ya está en marcha.
+    pub(super) fn marca(&self) -> Option<u64> {
+        self.cola.lock().ok()?.as_ref().map(|c| c.marca())
+    }
+
     pub(super) fn nombre(&self) -> &str {
         &self.nombre
     }
@@ -1383,12 +1398,7 @@ impl Nucleo {
         ignorados: bool,
     ) -> Resultado<Vista> {
         let a = self.abierto(espacio_id)?;
-        let interna = a.interna.as_deref().ok_or_else(|| {
-            a.falta.as_ref().map_or_else(
-                || "La carpeta compartida no está disponible.".into(),
-                |f| f.vista(&a.nombre, &a.raiz).titulo,
-            )
-        })?;
+        let interna = a.interna_o_por_que()?;
         let l = Lector::abrir(interna).map_err(texto)?;
         let raiz = l.datos().map_err(texto)?.raiz_file_id;
         let fid = if carpeta.is_empty() {
@@ -1446,40 +1456,49 @@ impl Nucleo {
                     } else {
                         format!("{base}/{}", e.nombre)
                     };
-                    let (pol, regla) = reglas::politica(&reglas, &ruta, e.carpeta);
-                    let sin_historial = pol == reglas::Politica::SinHistorial && !e.carpeta;
-                    let no_valido = e.nombre_problema.is_some() && !e.excluida;
-                    let estado = if e.excluida {
-                        "Ignorado"
-                    } else if no_valido
-                        && !matches!(e.estado.as_deref(), Some("ausente" | "en_uso"))
-                    {
-                        // EA-07 (HU-1.24): lo más importante que decir de él.
-                        "Nombre no válido en otros equipos"
-                    } else if sin_historial && e.estado.as_deref() == Some("ok") {
-                        "Sin historial"
-                    } else {
-                        estado_fila(e.carpeta, e.estado.as_deref())
-                    };
-                    Fila {
-                        id: hex(&e.file_id),
-                        tamano: e.tamano.and_then(|t| u64::try_from(t).ok()),
-                        fecha_ms: e.mtime_ns.map(|n| n.div_euclid(1_000_000)),
-                        estado,
-                        versiones: (!e.carpeta && !e.excluida && !sin_historial && e.versiones > 0)
-                            .then_some(e.versiones),
-                        ignorado: e.excluida,
-                        regla: regla.map(|r| r.patron.clone()),
-                        nombre_no_valido: no_valido,
-                        protegido: (dentro_de_protegida || e.protegida) && !e.excluida,
-                        nombre: e.nombre,
-                        carpeta: e.carpeta,
-                    }
+                    fila(e, &ruta, &reglas, dentro_de_protegida)
                 })
                 .collect(),
             total: p.total,
             desde,
         })
+    }
+}
+
+/// Una fila de la lista. `ruta`, la del elemento desde la raíz; `en_protegida`, si está dentro
+/// de una carpeta protegida.
+pub(super) fn fila(
+    e: atmosphere_core::espacio::Elemento,
+    ruta: &str,
+    reglas: &[reglas::Regla],
+    en_protegida: bool,
+) -> Fila {
+    let (pol, regla) = reglas::politica(reglas, ruta, e.carpeta);
+    let sin_historial = pol == reglas::Politica::SinHistorial && !e.carpeta;
+    let no_valido = e.nombre_problema.is_some() && !e.excluida;
+    let estado = if e.excluida {
+        "Ignorado"
+    } else if no_valido && !matches!(e.estado.as_deref(), Some("ausente" | "en_uso")) {
+        // EA-07 (HU-1.24): lo más importante que decir de él.
+        "Nombre no válido en otros equipos"
+    } else if sin_historial && e.estado.as_deref() == Some("ok") {
+        "Sin historial"
+    } else {
+        estado_fila(e.carpeta, e.estado.as_deref())
+    };
+    Fila {
+        id: hex(&e.file_id),
+        tamano: e.tamano.and_then(|t| u64::try_from(t).ok()),
+        fecha_ms: e.mtime_ns.map(|n| n.div_euclid(1_000_000)),
+        estado,
+        versiones: (!e.carpeta && !e.excluida && !sin_historial && e.versiones > 0)
+            .then_some(e.versiones),
+        ignorado: e.excluida,
+        regla: regla.map(|r| r.patron.clone()),
+        nombre_no_valido: no_valido,
+        protegido: (en_protegida || e.protegida) && !e.excluida,
+        nombre: e.nombre,
+        carpeta: e.carpeta,
     }
 }
 

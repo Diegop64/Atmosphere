@@ -178,6 +178,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
 
 .app {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   height: 100vh;
 }
@@ -317,6 +318,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
   border-radius: var(--radio);
 }
 .boton-tareas:hover { background: var(--sobre); }
+.anillo { width: 14px; height: 14px; flex: none; }
+.anillo[hidden] { display: none; }
+.anillo circle { fill: none; stroke-width: 2.5; }
+.anillo-fondo { stroke: var(--borde); }
+.anillo-avance { stroke: var(--acento); transform: rotate(-90deg); transform-origin: center; }
+.anillo.girando { animation: girar 1.4s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+.insignia.atencion, .cuenta.atencion { background: var(--aviso); color: var(--superficie); }
 .insignia, .cuenta {
   min-width: 18px;
   padding: 0 5px;
@@ -484,10 +493,23 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--acento); width
   font-variant-numeric: tabular-nums;
 }
 .estado span:empty { display: none; }
+.estado > * { flex: none; white-space: nowrap; }
 .estado-red { margin-left: auto; }
+/* Si no cabe todo, se cortan estos dos (primero lo que ocupa); el espacio libre, nunca. */
+.estado #estado-tarea { flex: 0 1 auto; min-width: 0; }
+.estado #estado-ocupacion { flex: 0 20 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#estado-tarea > .tarea-texto { overflow: hidden; text-overflow: ellipsis; }
+#estado-tarea > .barra-mini { flex: none; }
 .boton-estado { background: none; border: 0; padding: 0; color: inherit; font: inherit; }
 .boton-estado:empty { display: none; }
 .boton-estado:hover { color: var(--texto); text-decoration: underline; }
+/* La tarea en curso, con su avance (HU-1.46). */
+#estado-tarea { display: inline-flex; align-items: center; gap: var(--e2); white-space: nowrap; }
+#estado-tarea:empty { display: none; }
+.barra-mini { display: inline-block; width: 72px; height: 6px; border-radius: 1px; background: var(--borde); overflow: hidden; }
+.barra-mini > span { display: block; height: 100%; background: var(--acento); }
+.estado .barra-mini > span:empty { display: block; }
+.estado-poco { color: var(--peligro); font-weight: 600; }
 
 /* ── Ajustes y estado (V-13) y ajustes de la carpeta (V-07) ───────────────── */
 
@@ -910,6 +932,26 @@ button.flecha:hover { background: var(--sobre); color: var(--texto); }
   white-space: normal;
 }
 .lista .fila.cortada { opacity: .55; }
+
+/* ── Resultados de una búsqueda (V-01.c, HU-1.45) ───────────────────────── */
+
+.resultados .fila { grid-template-columns: minmax(140px, 1.2fr) minmax(120px, 1fr) 112px 90px 88px; }
+.resultados .cabecera .celda { display: flex; align-items: center; }
+.resultados .cabecera .col-tamano, .resultados .cabecera .col-versiones { justify-content: flex-end; }
+.resultados mark { background: var(--acento-suave); color: inherit; font-weight: 600; border-radius: 2px; text-decoration: underline 2px var(--acento); text-underline-offset: 3px; }
+.resultados .fila.seleccionada mark { background: none; }
+/* Si no cabe, se corta lo de delante: la última carpeta es la que dice dónde está. */
+.col-ubicacion .boton-texto { display: inline-flex; max-width: 100%; white-space: pre; font-weight: 400; color: var(--tenue); }
+.col-ubicacion .boton-texto span { overflow: hidden; text-overflow: ellipsis; }
+.col-ubicacion .ubicacion-delante { flex: 0 1000 auto; min-width: 0; }
+.col-ubicacion .ubicacion-final { flex: 0 1 auto; max-width: calc(100% - 20px); }
+.col-ubicacion .ubicacion-final:only-child { max-width: 100%; }
+@media (max-width: 1000px) {
+  .resultados .fila { grid-template-columns: minmax(140px, 1.3fr) minmax(130px, 1fr) 112px 90px; }
+  .resultados .fila .celda.col-versiones { display: none; }
+  .estado #estado-tarea:not(:empty) ~ #estado-ocupacion { display: none; }
+}
+.col-ubicacion .boton-texto:hover { color: var(--acento); }
 .lista .fila.destino, .enlace-lateral.destino, .tramo.destino { outline: 2px dashed var(--acento); outline-offset: -2px; background: var(--acento-suave); }
 .col-estado.estado-aviso { color: var(--aviso); font-weight: 600; }
 .panel-aviso p { margin: 0 0 var(--e2); }
@@ -917,11 +959,19 @@ button.flecha:hover { background: var(--sobre); color: var(--texto); }
 .mover-lista { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; margin: var(--e2) 0 var(--e3); padding: var(--e1); border: 1px solid var(--borde); border-radius: var(--radio); }
 .mover-carpeta { min-height: var(--control); padding: 0 var(--e2); border: 0; border-radius: var(--radio); background: none; color: var(--texto); text-align: left; }
 .mover-carpeta:hover { background: var(--sobre); }
-.notificacion {
+.notificaciones {
   position: fixed;
   right: var(--e5);
   bottom: 40px;
   z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--e2);
+  pointer-events: none;
+}
+.notificacion {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: var(--e3);
@@ -931,8 +981,9 @@ button.flecha:hover { background: var(--sobre); color: var(--texto); }
   border-radius: var(--radio-grande);
   background: var(--superficie);
   color: var(--texto);
-  box-shadow: 0 8px 24px var(--sombra);
+  box-shadow: 0 6px 20px var(--sombra);
 }
+.notificacion.importante { border-color: var(--aviso-borde); background: var(--aviso-fondo); }
 .notificacion-texto { flex: 1; }
 
 /* ── Añadir archivos (set M; V-01-E12, E18, A-04, A-05, A-12) ───────────── */

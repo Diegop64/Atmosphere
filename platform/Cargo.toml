@@ -33,6 +33,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_Registry",         # set R: cómo se llama la app en las notificaciones
     "Win32_System_Threading",
     "Win32_System_TpmBaseServices",  # set E: ¿hay TPM y de qué versión?
     "Win32_UI_WindowsAndMessaging",  # set P: GUID_IO_VOLUME_LOCK
@@ -41,6 +42,10 @@ windows-sys = { version = "0.61", features = [
 # Set E: Windows Hello (KeyCredentialManager) es una API WinRT, que windows-sys no cubre.
 # Ya estaba en Cargo.lock a través de Tauri (0.62.2); no entra ningún paquete nuevo.
 windows = { version = "0.62", features = [
+    "Data_Xml_Dom",                     # set R: lo que dice una notificación
+    "Foundation",                       # set R: el clic en una notificación
+    "Foundation_Collections",           # set R: las que siguen en el centro de notificaciones
+    "UI_Notifications",                 # set R: notificaciones del sistema (HU-1.46)
     "Security_Credentials",
     "Security_Cryptography",
     "Security_Cryptography_Core",

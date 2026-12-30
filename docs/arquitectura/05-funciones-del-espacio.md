@@ -98,11 +98,11 @@ El mismo análisis, sin el antivirus, se puede repetir desde la ficha del espaci
 
 ### 6.14 Búsqueda por nombre (`D-49`)
 
-- Busca en la carpeta actual y sus subcarpetas los elementos cuyo nombre contiene el texto, sin distinguir mayúsculas ni tildes (sobre `name_key`).
+- Busca en la carpeta actual y sus subcarpetas, o en toda la carpeta compartida si se pide, los elementos cuyo nombre contiene todas las palabras escritas, en cualquier orden y sin distinguir mayúsculas ni tildes (sobre `name_key`). «ano» encuentra «año»; «año» no encuentra «ano» (`D-95`).
 - Solo nombres: no busca dentro del contenido.
 - No incluye la papelera ni lo excluido por reglas.
 - En carpetas de otros equipos busca sobre la lista local, así que funciona con el otro equipo apagado.
-- Objetivo: resultados en menos de 300 ms con 100 000 entradas. Si las mediciones lo piden, se añade un índice de texto.
+- Objetivo: resultados en menos de 300 ms con 100 000 entradas. Se cumple recorriendo la lista entera, así que no hay índice de texto (`D-95`). Código: `core::buscar`.
 
 ### 6.15 Deshacer (`D-50`)
 

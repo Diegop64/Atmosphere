@@ -4,7 +4,7 @@ titulo: Notificaciones, barra de estado e indicadores
 fase: 1
 epica: E1.1 Esqueleto de la app
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.10]
 vistas: [V-15]
 avisos: []
@@ -32,3 +32,4 @@ avisos: []
 ## Notas de desarrollo
 
 - 2026-11-28, set I: D-70, idea del usuario.
+- 2026-12-30, set R (`D-95`): «Pendientes» y «Red» no se enseñan apagados con «próximamente», al contrario de lo que dice la segunda casilla: manda `D-82`. La red está en la barra de estado. Notificaciones de Windows si la ventana no está delante; en el Mac, ni notificaciones del sistema ni espacio libre todavía. Código: `app/src/nucleo/marco.rs`, `platform/src/notificaciones.rs`.

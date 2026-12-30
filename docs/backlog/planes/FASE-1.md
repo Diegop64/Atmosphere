@@ -508,7 +508,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2026-12-30, en `pruebas-2026-12-30_124030` (397 de 397, con las baterías R e I y la de administrador; nada saltado). Batería R, 9 pasos, con 100 000 archivos: 17 búsquedas distintas dan exactamente lo que hay en el disco; la búsqueda tarda 46 ms de media y 72 ms de p95, 192 ms contando la espera de la ventana; las notificaciones llegan al centro de notificaciones de Windows con su texto exacto. El aviso de poco espacio, con un disco casi lleno de verdad. Sin confirmar por el usuario: el recorrido a mano en la app. En el Mac no hay notificaciones del sistema ni espacio libre del disco. Decisión en `D-95`. |
 | **Historias** | [HU-1.46](../historias/F1/HU-1.46.md) Notificaciones, barra de estado e indicadores (M) · [HU-1.45](../historias/F1/HU-1.45.md) Buscar por nombre (M) — 4 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.14 · `INTERFAZ.md`, solo las fichas V-01, V-15 |

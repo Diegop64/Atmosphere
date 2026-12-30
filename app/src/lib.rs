@@ -19,8 +19,8 @@ use atmosphere_core::equipo::Ventana;
 use std::collections::BTreeMap;
 
 use nucleo::{
-    AbiertoVista, ActividadVista, Ajustes, AjustesVista, AnalisisVista, AntivirusVista,
-    AprobacionesVista, Aviso, CambioAjustes, CambioVista, CambiosFreno, Candidatura,
+    AbiertoVista, ActividadVista, Ajustes, AjustesVista, AlDia, AnalisisVista, AntivirusVista,
+    AprobacionesVista, Aviso, BusquedaVista, CambioAjustes, CambioVista, CambiosFreno, Candidatura,
     CarpetaPasadoVista, ComoAbrir, ComoEstabaVista, ComparacionVista, ComprobacionVista, Cuando,
     DetalleVista, DiferenciasVista, FilaPapelera, FiltroVista, GrandeVista, HistorialVista,
     InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, LineaDelTiempoVista,
@@ -370,6 +370,28 @@ async fn cambiar_reglas(
 #[tauri::command]
 async fn espacios(app: AppHandle) -> Resultado<Vec<InfoEspacio>> {
     en_segundo_plano(app, Nucleo::espacios).await
+}
+
+/// Lo que la ventana pregunta cada poco: las carpetas compartidas y el marco (V-15, HU-1.46).
+#[tauri::command]
+async fn al_dia(app: AppHandle, abierta: Option<String>) -> Resultado<AlDia> {
+    en_segundo_plano(app, move |n| n.al_dia(abierta.as_deref())).await
+}
+
+/// V-01-E10 y V-01.c (HU-1.45).
+#[tauri::command]
+async fn buscar(
+    app: AppHandle,
+    espacio: String,
+    carpeta: String,
+    texto: String,
+    desde: u64,
+    cuantos: u64,
+) -> Resultado<BusquedaVista> {
+    en_segundo_plano(app, move |n| {
+        n.buscar(&espacio, &carpeta, &texto, desde, cuantos)
+    })
+    .await?
 }
 
 /// V-01-E13.
@@ -1029,6 +1051,60 @@ fn restaurar_ventana(app: &tauri::App) {
     let _ = ventana.show();
 }
 
+/// Cada cuánto se mira si hay algo que avisar.
+const MIRAR_NOVEDADES: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Las notificaciones del sistema (V-15-E07, `D-95`): lo importante, si la ventana no está
+/// delante. Con ella delante, lo mismo sale dentro.
+fn empezar_avisos(app: AppHandle) -> std::io::Result<()> {
+    use atmosphere_platform::notificaciones::{Avisador, NOMBRE};
+    // Donde todavía no hay (macOS), todo se ve dentro de la ventana.
+    let Ok(mut avisador) = Avisador::nuevo(NOMBRE, "Atmosphere") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .name("atm-avisos".into())
+        .spawn(move || loop {
+            std::thread::sleep(MIRAR_NOVEDADES);
+            let Some(n) = app.try_state::<Nucleo>() else {
+                return;
+            };
+            let nuevas = n.novedades();
+            let delante = app.get_webview_window("main").is_some_and(|v| {
+                v.is_focused().unwrap_or(false) && !v.is_minimized().unwrap_or(false)
+            });
+            if delante {
+                continue;
+            }
+            for x in nuevas {
+                let (app, tipo, espacio) = (app.clone(), x.tipo, x.espacio.clone());
+                let etiqueta = format!("{}-{}", x.tipo, x.espacio);
+                // Si no se puede enseñar, sigue estando en la ventana.
+                let _ = avisador.mostrar(
+                    &etiqueta,
+                    &x.titulo,
+                    &x.texto,
+                    Box::new(move || abrir_desde_aviso(&app, tipo, &espacio)),
+                );
+            }
+        })
+        .map(|_| ())
+}
+
+/// Se ha pulsado una notificación: la ventana, delante y en la vista que toca.
+fn abrir_desde_aviso(app: &AppHandle, tipo: &'static str, espacio: &str) {
+    let Some(v) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = v.unminimize();
+    let _ = v.show();
+    let _ = v.set_focus();
+    // Una palabra fija y un identificador hexadecimal: nada que venga de un nombre.
+    if espacio.chars().all(|c| c.is_ascii_hexdigit()) {
+        let _ = v.eval(format!("irDesdeAviso(\"{tipo}\", \"{espacio}\")"));
+    }
+}
+
 /// Arranca la app. En escritorio lo llama `main`.
 ///
 /// # Panics
@@ -1042,6 +1118,7 @@ pub fn run() {
         .setup(|app| {
             crear_ventana(app)?;
             restaurar_ventana(app);
+            empezar_avisos(app.handle().clone())?;
             Ok(())
         })
         .on_window_event(|ventana, evento| match evento {
@@ -1080,6 +1157,8 @@ pub fn run() {
             vista_previa_reglas,
             cambiar_reglas,
             espacios,
+            al_dia,
+            buscar,
             listar,
             pausar,
             reanudar,

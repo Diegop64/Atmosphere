@@ -126,6 +126,7 @@ impl Nucleo {
             ComoAbrir::Con => abrir::abrir_con(&ruta),
         }
         .map_err(|e| fallo(&nombre, &ruta, &e))?;
+        self.apuntar_abierto(espacio_id, elemento);
         Ok(AbiertoVista {
             nombre,
             grande: None,

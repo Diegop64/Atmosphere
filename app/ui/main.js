@@ -2,7 +2,8 @@
 // Ajustes y estado (HU-1.03), crear una carpeta compartida (HU-1.04) y explorarla (HU-1.05),
 // el análisis al compartir (HU-1.07, HU-1.08), las reglas de la carpeta (HU-1.09) y el
 // historial y las diferencias (HU-1.14, HU-1.15, HU-1.16), y ver la carpeta como estaba
-// (HU-1.33 a HU-1.35), el freno de seguridad (HU-1.39) y los discos que faltan (HU-1.41).
+// (HU-1.33 a HU-1.35), el freno de seguridad (HU-1.39), los discos que faltan (HU-1.41), la
+// búsqueda (HU-1.45) y las notificaciones y la barra de estado (HU-1.46).
 // INTERFAZ 2, V-01, V-02, V-03, V-06, V-07, V-10, V-11, V-12, V-13, V-14 y V-15.
 //
 // ARQ 9.8: todo el texto se pone con textContent (nunca innerHTML) y la ventana solo llama a
@@ -170,7 +171,7 @@ function definicionMenus() {
       [seleccionOrganizable()?.protegido ? "Quitar protección" : "Proteger", "", seleccionOrganizable() ? alternarProteccion : undefined],
       SEP,
       ["Seleccionar todo", "Ctrl+A"],
-      ["Buscar", "Ctrl+F"],
+      ["Buscar", "Ctrl+F", ventana.vista === "papelera" || puedeBuscar() ? irABuscar : undefined],
     ]],
     ["Ver", [
       [`${marca(ventana.panel)}Mostrar panel de detalles`, "Ctrl+I", alternarPanel],
@@ -395,6 +396,7 @@ function contextualExplorador(ev, f, ancla) {
   menuContextual(ev, ancla, f.nombre, [
     ["Abrir", "Intro", f.ignorado ? null : () => abrirFila(f)],
     ["Abrir con…", "", !f.carpeta && !f.ignorado && !esMac() ? () => abrirArchivo(espacio, f.id, true) : null],
+    ["Ir a su carpeta", "", exp.busca ? () => irASuCarpeta(f) : null],
     [textoMostrar(), "Ctrl+Mayús+E", () => mostrarEnExplorador(espacio, f.id)],
     SEP,
     ["Historial", "Ctrl+H", !f.carpeta && !f.ignorado ? () => abrirHistorial(espacio, f.id) : null],
@@ -454,6 +456,11 @@ function atajos(ev) {
     else recargarLista();
     return;
   }
+  if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "f") {
+    ev.preventDefault();
+    if (document.getElementById("dialogo").hidden) irABuscar();
+    return;
+  }
   if (ventana.vista === "pasado" && teclaPasado(ev)) return;
   // Escribiendo en un campo, los atajos de edición son los del campo.
   const enCampo = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
@@ -510,6 +517,8 @@ function atajos(ev) {
       volverAlPresente();
     } else if (ventana.vista === "momentos") {
       cerrarMomentos();
+    } else if (ventana.vista === "explorador" && exp.busca) {
+      dejarDeBuscar();
     }
     return;
   }
@@ -586,6 +595,8 @@ function marcarLateral() {
   document.getElementById("ir-papelera").classList.toggle("activo", ventana.vista === "papelera");
   document.getElementById("ir-aprobaciones").classList.toggle("activo", ventana.vista === "aprobaciones");
   document.getElementById("ir-tareas").classList.toggle("activo", ventana.vista === "tareas");
+  pintarRecuento();
+  pintarBuscador();
   for (const b of document.querySelectorAll("#lista-espacios .espacio")) {
     b.classList.toggle("activo", ventana.vista === "explorador" && b.title === infoEspacio(exp.espacio)?.ruta);
   }
@@ -618,6 +629,8 @@ const exp = {
   sondeo: null,
   ignorados: false,    // Ver > Mostrar elementos ignorados (V-01-E19)
   abiertas: new Map(), // carpetas desplegadas en la lista: id → { filas, total }
+  marco: null,         // la tarea en curso, los números de arriba y el disco (HU-1.46)
+  busca: null,         // V-01.c: { texto, todo, filas, total, donde, vez }
 };
 
 function infoEspacio(id) {
@@ -642,7 +655,11 @@ function estadoCorto(e) {
 
 async function actualizarEspacios() {
   try {
-    exp.espacios = await invocar("espacios");
+    const abierta = ["explorador", "historial", "comparar"].includes(ventana.vista) ? exp.espacio : null;
+    const d = await invocar("al_dia", { abierta });
+    exp.espacios = d.espacios;
+    exp.marco = d.marco;
+    d.versiones.forEach(avisarVersion);
   } catch (e) {
     mostrarFallo(String(e));
     return;
@@ -664,23 +681,8 @@ async function actualizarEspacios() {
   avisarGrandes();
   const leyendo = exp.espacios.filter((e) => ["leyendo", "preparando", "en_pausa"].includes(e.estado));
   const antivirus = exp.espacios.some((e) => e.antivirus?.estado === "analizando");
-  const t = leyendo[0];
   const anadiendo = exp.espacios.find((e) => e.anadir?.en_curso);
-  document.getElementById("estado-tarea").textContent = anadiendo ? `Añadiendo a «${anadiendo.nombre}»: ${porcentajeAnadir(anadiendo.anadir)} %`
-    : !t ? textoTanda(exp.espacios.find((e) => tandaDe(e)))
-    : t.estado === "leyendo" ? `Leyendo «${t.nombre}»… ${t.leidos.toLocaleString("es-ES")} elementos`
-    : t.estado === "en_pausa" ? `Preparando «${t.nombre}»: en pausa`
-    : `Preparando «${t.nombre}»: ${porcentaje(t.preparar)} %`;
-  const activas = exp.espacios.filter((e) => ["leyendo", "preparando"].includes(e.estado)).length
-    + exp.espacios.filter((e) => e.antivirus?.estado === "analizando").length
-    + exp.espacios.filter((e) => e.vigilancia?.pendientes > 0).length
-    + exp.espacios.filter((e) => e.anadir?.en_curso).length;
-  for (const id of ["indicador-cuenta", "tareas-cuenta"]) {
-    const c = document.getElementById(id);
-    c.textContent = String(activas);
-    c.hidden = activas === 0;
-  }
-  document.getElementById("indicador-tareas").setAttribute("aria-label", `Tareas y transferencias: ${cuantos(activas, "en curso", "en curso")}`);
+  pintarMarco();
   pintarOcupacion();
   revisarAvisosA15();
   revisarFreno();
@@ -764,7 +766,8 @@ async function abrirExplorador() {
   }
   pintarRuta([]);
   pintarNavegacion();
-  document.getElementById("estado-elementos").textContent = "0 elementos";
+  pintarRecuento();
+  pintarBuscador();
   pintarPanel();
   document.getElementById("central").replaceChildren(
     el("div", { clase: "vacio-central" },
@@ -784,10 +787,11 @@ function abrirEspacio(id) {
 
 /** Abre una carpeta (`carpeta` vacía = raíz). `historial`: si cuenta para Atrás. */
 async function ir(espacio, carpeta, historial = true) {
-  if (historial && exp.espacio && (exp.espacio !== espacio || exp.carpeta !== carpeta)) {
-    exp.atras.push({ espacio: exp.espacio, carpeta: exp.carpeta });
+  if (historial && exp.espacio && (exp.busca || exp.espacio !== espacio || exp.carpeta !== carpeta)) {
+    exp.atras.push(dondeEstoy());
     exp.adelante = [];
   }
+  olvidarBusqueda();
   ventana.vista = "explorador";
   marcarLateral();
   exp.espacio = espacio;
@@ -800,18 +804,31 @@ async function ir(espacio, carpeta, historial = true) {
   actualizarEspacios();
 }
 
+/** Lo que guardan Atrás y Adelante: la carpeta y, si se estaba buscando, qué. */
+function dondeEstoy() {
+  const b = exp.busca;
+  return { espacio: exp.espacio, carpeta: exp.carpeta, busca: b ? { texto: b.texto, todo: b.todo } : null };
+}
+
+async function volverA(d) {
+  await ir(d.espacio, d.carpeta, false);
+  if (!d.busca || exp.espacio !== d.espacio || exp.carpeta !== d.carpeta) return;
+  document.getElementById("buscar").value = d.busca.texto;
+  buscarAhora(d.busca.todo);
+}
+
 function atras() {
   const d = exp.atras.pop();
   if (!d) return;
-  exp.adelante.push({ espacio: exp.espacio, carpeta: exp.carpeta });
-  ir(d.espacio, d.carpeta, false);
+  exp.adelante.push(dondeEstoy());
+  volverA(d);
 }
 
 function adelante() {
   const d = exp.adelante.pop();
   if (!d) return;
-  exp.atras.push({ espacio: exp.espacio, carpeta: exp.carpeta });
-  ir(d.espacio, d.carpeta, false);
+  exp.atras.push(dondeEstoy());
+  volverA(d);
 }
 
 function subir() {
@@ -825,12 +842,13 @@ function subir() {
 }
 
 /** Pide una página. `desde` 0 sustituye; si no, añade al final. */
-async function cargarPagina(desde) {
+async function cargarPagina(desde, cuantos = POR_PAGINA) {
   if (!exp.espacio || exp.cargando) return;
   if (infoEspacio(exp.espacio)?.falta) {
     exp.vista = null;
     exp.filas = [];
     pintarFalta(infoEspacio(exp.espacio));
+    pintarBuscador();
     return;
   }
   exp.cargando = true;
@@ -841,7 +859,7 @@ async function cargarPagina(desde) {
       orden: exp.orden,
       descendente: exp.desc,
       desde,
-      cuantos: POR_PAGINA,
+      cuantos,
       ignorados: exp.ignorados,
     });
     exp.vista = v;
@@ -866,6 +884,10 @@ async function recargarLista(quieto = false) {
   }
   // Con un nombre a medio escribir, la lista no se repinta sola.
   if (quieto && org.renombrando) return;
+  if (exp.busca) {
+    await repetirBusqueda();
+    return;
+  }
   const scroll = document.querySelector(".lista")?.scrollTop || 0;
   const cuantos = Math.max(POR_PAGINA, exp.filas.length);
   exp.cargando = true;
@@ -1037,8 +1059,12 @@ function pintarLista() {
   const v = exp.vista;
   pintarRuta(v.camino);
   pintarNavegacion();
-  document.getElementById("estado-elementos").textContent =
-    `${v.total.toLocaleString("es-ES")} ${v.total === 1 ? "elemento" : "elementos"}`;
+  pintarBuscador();
+  pintarRecuento();
+  if (exp.busca?.filas) {
+    pintarResultados();
+    return;
+  }
   const cabecera = el("div", { clase: "fila cabecera", attrs: { role: "row" } },
     ...COLUMNAS.map(([col, titulo, clase]) => {
       if (!col) return el("span", { clase: `celda ${clase}`, texto: titulo, attrs: { role: "columnheader" } });
@@ -1072,12 +1098,7 @@ function pintarLista() {
       cargarPagina(exp.filas.length);
     }
   });
-  cuerpo.addEventListener("keydown", teclaLista);
-  // Con el teclado (Mayús+F10) el aviso llega a la lista: es para lo seleccionado.
-  cuerpo.addEventListener("contextmenu", (ev) => {
-    const f = ev.button === 2 ? null : filaAccesible();
-    contextualExplorador(ev, f, f ? cuerpo.querySelector(`[data-id="${f.id}"]`) : cuerpo);
-  });
+  teclasYMenu(cuerpo);
   const e = infoEspacio(exp.espacio);
   const titulo = v.camino.length ? v.camino[v.camino.length - 1].nombre : (e?.nombre || "");
   document.getElementById("central").replaceChildren(
@@ -1099,9 +1120,251 @@ function pintarLista() {
   pintarPanel();
 }
 
+function teclasYMenu(cuerpo) {
+  cuerpo.addEventListener("keydown", teclaLista);
+  // Con el teclado (Mayús+F10) el aviso llega a la lista: es para lo seleccionado.
+  cuerpo.addEventListener("contextmenu", (ev) => {
+    const f = ev.button === 2 ? null : filaAccesible();
+    contextualExplorador(ev, f, f ? cuerpo.querySelector(`[data-id="${f.id}"]`) : cuerpo);
+  });
+}
+
+// ── Buscar por nombre (V-01-E10, V-01.c; HU-1.45, D-95) ─────────────────────
+
+/** Lo que se espera tras la última letra antes de buscar. */
+const ESPERA_BUSCAR = 120;
+let esperaBuscar = null;
+
+function puedeBuscar() {
+  const e = infoEspacio(exp.espacio);
+  return !!e && !e.falta;
+}
+
+/** El nombre de la carpeta abierta. */
+function nombreAbierta() {
+  const c = exp.vista?.camino;
+  return c?.length ? c[c.length - 1].nombre : infoEspacio(exp.espacio)?.nombre || "";
+}
+
+function pintarBuscador() {
+  const campo = document.getElementById("buscar");
+  const puede = puedeBuscar();
+  campo.disabled = !puede;
+  campo.placeholder = puede ? `Buscar en «${nombreAbierta()}»` : "Buscar";
+}
+
+/** Ctrl+F: el buscador de la vista. */
+function irABuscar() {
+  cerrarMenus();
+  const campo = ventana.vista === "papelera" ? document.querySelector(".pap-buscar") : document.getElementById("buscar");
+  if (!campo || campo.disabled) return;
+  campo.focus();
+  campo.select();
+}
+
+/** Borra lo que se buscaba sin tocar la lista. */
+function olvidarBusqueda() {
+  clearTimeout(esperaBuscar);
+  exp.busca = null;
+  document.getElementById("buscar").value = "";
+}
+
+/** Esc: limpia y vuelve a la lista. */
+async function dejarDeBuscar() {
+  const habia = !!exp.busca;
+  olvidarBusqueda();
+  if (!habia || ventana.vista !== "explorador") return;
+  exp.seleccion = null;
+  await recargarLista();
+  document.querySelector(".lista")?.focus({ preventScroll: true });
+}
+
+function alEscribirBusqueda() {
+  clearTimeout(esperaBuscar);
+  if (!document.getElementById("buscar").value.trim()) {
+    // Se queda en el campo: puede que se vaya a escribir otra cosa.
+    if (exp.busca) {
+      exp.busca = null;
+      exp.seleccion = null;
+      if (ventana.vista === "explorador") recargarLista();
+    }
+    return;
+  }
+  esperaBuscar = setTimeout(() => buscarAhora(), ESPERA_BUSCAR);
+}
+
+/** Busca lo que hay escrito. `todo`: en toda la carpeta compartida, no solo en la abierta. */
+async function buscarAhora(todo = exp.busca?.todo ?? false) {
+  clearTimeout(esperaBuscar);
+  const texto = document.getElementById("buscar").value.trim();
+  if (!texto || !puedeBuscar()) return;
+  if (ventana.vista !== "explorador") {
+    // Desde otra vista, los resultados salen en el explorador.
+    ventana.vista = "explorador";
+    marcarLateral();
+  }
+  exp.busca = { ...(exp.busca || {}), texto, todo: todo && !!exp.carpeta, vez: (exp.busca?.vez ?? 0) + 1 };
+  exp.seleccion = null;
+  await pedirBusqueda(0, POR_PAGINA);
+}
+
+/** Pide resultados. `desde` 0 sustituye; si no, añade. Una búsqueda más nueva gana. */
+async function pedirBusqueda(desde, cuantos) {
+  const b = exp.busca;
+  if (!b) return;
+  const { vez } = b;
+  const vale = () => exp.busca === b && b.vez === vez;
+  try {
+    let filas = desde ? b.filas : [];
+    let r;
+    do {
+      r = await invocar("buscar", {
+        espacio: exp.espacio, carpeta: b.todo ? "" : exp.carpeta, texto: b.texto,
+        desde: filas.length, cuantos: Math.min(500, desde + cuantos - filas.length),
+      });
+      if (!vale()) return;
+      filas = filas.concat(r.filas);
+    } while (r.filas.length && filas.length < Math.min(desde + cuantos, r.total));
+    Object.assign(b, { filas, total: r.total, donde: r.donde });
+    if (!exp.vista) {
+      // Sin lista debajo (se venía de otra vista): su ruta hace falta para la cabecera.
+      exp.vista = await invocar("listar", { espacio: exp.espacio, carpeta: exp.carpeta, orden: exp.orden, descendente: exp.desc, desde: 0, cuantos: 1, ignorados: false });
+      if (!vale()) return;
+    }
+    if (ventana.vista === "explorador") pintarLista();
+  } catch (e) {
+    if (vale()) pintarError(String(e));
+  }
+}
+
+/** Lo mismo otra vez, porque algo ha cambiado: sin perder el sitio. */
+async function repetirBusqueda() {
+  const b = exp.busca;
+  const scroll = document.querySelector(".lista")?.scrollTop || 0;
+  const enLista = document.activeElement?.classList.contains("lista");
+  await pedirBusqueda(0, Math.max(POR_PAGINA, b.filas?.length || 0));
+  if (exp.busca !== b) return;
+  const l = document.querySelector(".lista");
+  if (!l) return;
+  l.scrollTop = scroll;
+  if (enLista) l.focus({ preventScroll: true });
+}
+
+/** Una letra como se compara: sin mayúsculas ni tildes. */
+function letraPlana(c, conEne) {
+  const s = c.toLowerCase();
+  if (s === "ñ") return conEne ? "ñ" : "n";
+  return s.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/** El nombre con lo buscado marcado. Solo es una ayuda para la vista: lo que sale lo decide
+ *  el núcleo. */
+function conMarcas(nombre, texto) {
+  const letras = [...nombre.normalize("NFC")];
+  const marcada = letras.map(() => false);
+  for (const palabra of texto.normalize("NFC").split(/\s+/).filter((p) => p)) {
+    const ene = /ñ/i.test(palabra);
+    const p = [...palabra].map((c) => letraPlana(c, ene)).join("");
+    if (!p) continue;
+    let plano = "";
+    const de = [];
+    letras.forEach((c, i) => {
+      const x = letraPlana(c, ene);
+      for (let k = 0; k < x.length; k++) de.push(i);
+      plano += x;
+    });
+    for (let i = plano.indexOf(p); i >= 0; i = plano.indexOf(p, i + 1)) {
+      for (let k = i; k < i + p.length; k++) marcada[de[k]] = true;
+    }
+  }
+  const trozos = [];
+  letras.forEach((c, i) => {
+    const u = trozos[trozos.length - 1];
+    if (u && u.si === marcada[i]) u.t += c;
+    else trozos.push({ t: c, si: marcada[i] });
+  });
+  return trozos.map((x) => (x.si ? el("mark", { texto: x.t }) : x.t));
+}
+
+/** Abre la carpeta donde está un resultado, con él seleccionado. */
+function irASuCarpeta(f) {
+  irAlElemento({ espacio: exp.espacio, id: f.id, elemento: f.nombre, seq: 0, tipo: "" });
+}
+
+function filaDeResultado(f) {
+  const fila = filaDeLista(f, 0);
+  const nombre = fila.querySelector(".nombre-fila");
+  nombre.replaceChildren(...conMarcas(f.nombre, exp.busca.texto));
+  nombre.title = f.nombre;
+  const corte = f.ubicacion.lastIndexOf("›") + 1;
+  fila.querySelector(".col-estado").replaceWith(el("span", { clase: "celda col-ubicacion" },
+    el("button", {
+      type: "button",
+      clase: "boton-texto",
+      title: `Ir a ${f.ubicacion}`,
+      attrs: { tabindex: "-1", "aria-label": `Está en ${f.ubicacion}. Ir a esa carpeta` },
+      on: { click: (ev) => { ev.stopPropagation(); irASuCarpeta(f); }, dblclick: (ev) => ev.stopPropagation() },
+    },
+    corte ? el("span", { clase: "ubicacion-delante", texto: f.ubicacion.slice(0, corte) }) : null,
+    el("span", { clase: "ubicacion-final", texto: f.ubicacion.slice(corte) }))));
+  fila.removeAttribute("aria-level");
+  return fila;
+}
+
+/** V-01.c. */
+function pintarResultados() {
+  const b = exp.busca;
+  const ampliar = exp.carpeta
+    ? b.todo
+      ? boton(`Buscar solo en «${nombreAbierta()}»`, () => buscarAhora(false))
+      : boton(`Buscar en todo «${infoEspacio(exp.espacio)?.nombre || ""}»`, () => buscarAhora(true))
+    : null;
+  const cabecera = el("div", { clase: "fila cabecera", attrs: { role: "row" } },
+    ...[["Nombre", "col-nombre"], ["Ubicación", "col-ubicacion"], ["Modificado", "col-fecha"], ["Tamaño", "col-tamano"], ["Versiones", "col-versiones"]]
+      .map(([titulo, clase]) => el("span", { clase: `celda ${clase}`, texto: titulo, attrs: { role: "columnheader" } })));
+  const cuerpo = el("div", { clase: "lista", attrs: { role: "rowgroup", tabindex: "0" } });
+  if (!b.filas.length) {
+    cuerpo.append(el("p", { clase: "lista-vacia tenue", texto: `No hay nada llamado «${b.texto}» en «${b.donde}».` }));
+  }
+  exp.maxVersiones = b.filas.reduce((m, f) => Math.max(m, f.versiones || 0), 0);
+  for (const f of b.filas) cuerpo.append(filaDeResultado(f));
+  if (b.filas.length < b.total) {
+    const mas = boton(`Mostrar más (${b.filas.length.toLocaleString("es-ES")} de ${b.total.toLocaleString("es-ES")})`, async () => {
+      mas.disabled = true;
+      const scroll = cuerpo.scrollTop;
+      await pedirBusqueda(b.filas.length, POR_PAGINA);
+      const l = document.querySelector(".lista");
+      if (l) l.scrollTop = scroll;
+    }, "boton-texto");
+    cuerpo.append(el("p", { clase: "mas" }, mas));
+  }
+  teclasYMenu(cuerpo);
+  document.getElementById("central").replaceChildren(
+    el("div", { clase: "explorador resultados" },
+      cabeceraVista(`${cuantos(b.total, "resultado", "resultados")} para «${b.texto}»`,
+        `En «${b.donde}» y sus subcarpetas · solo se busca en los nombres`,
+        ...[ampliar, boton("Volver a la lista", dejarDeBuscar, "secundario", { title: "Volver a la lista (Esc)" })].filter((x) => x)),
+      el("div", { clase: "franja-carpeta", attrs: { id: "franja-carpeta" } }),
+      el("div", { clase: "tabla", attrs: { role: "table", "aria-label": "Resultados de la búsqueda" } }, cabecera, cuerpo)));
+  pintarFranjaCarpeta();
+  pintarPanel();
+}
+
+/** V-15-E03: «4 elementos, 1 seleccionado». Fuera de la lista no hay nada que contar. */
+function pintarRecuento() {
+  const s = document.getElementById("estado-elementos");
+  if (ventana.vista !== "explorador" || !exp.vista) {
+    s.textContent = "";
+    return;
+  }
+  const n = exp.busca?.filas ? cuantos(exp.busca.total, "resultado", "resultados") : cuantos(exp.vista.total, "elemento", "elementos");
+  s.textContent = filaAccesible() ? `${n}, 1 seleccionado` : n;
+}
+
 /** Las filas en el orden en que se ven: cada carpeta desplegada, seguida de lo que tiene
  *  dentro (con su nivel), como en el árbol del Explorador. */
 function filasVisibles() {
+  if (exp.busca?.filas) return exp.busca.filas.map((f) => ({ f, nivel: 0 }));
   const v = [];
   const anadir = (filas, nivel) => {
     for (const f of filas) {
@@ -1121,9 +1384,10 @@ function filasVisibles() {
   return v;
 }
 
-/** Se puede desplegar: carpetas, salvo las ignoradas (su contenido no se ha leído). */
+/** Se puede desplegar: carpetas, salvo las ignoradas (su contenido no se ha leído). En los
+ *  resultados de una búsqueda, ninguna. */
 function desplegable(f) {
-  return f.carpeta && !f.ignorado;
+  return f.carpeta && !f.ignorado && !exp.busca?.filas;
 }
 
 function filaDeLista(f, nivel) {
@@ -1283,6 +1547,7 @@ function seleccionar(id) {
     f.setAttribute("aria-selected", String(si));
     if (si) f.scrollIntoView({ block: "nearest" });
   }
+  pintarRecuento();
   pintarPanel();
 }
 
@@ -1325,7 +1590,7 @@ async function abrirArchivo(espacio, id, con = false) {
       if (!si) return;
       r = await invocar("abrir_archivo", { espacio, id, con, visto: true, noVolver: no.checked });
     }
-    document.getElementById("estado-tarea").textContent = `Abierto «${r.nombre}» con su programa.`;
+    decirEnLaBarra(`Abierto «${r.nombre}» con su programa.`);
   } catch (e) {
     mostrarFallo(String(e));
   }
@@ -1370,7 +1635,7 @@ function teclaLista(ev) {
     if (!ev.repeat) abrirFila(actual.f);
   } else if (ev.key === "Backspace") {
     ev.preventDefault();
-    subir();
+    if (!exp.busca) subir();
   }
 }
 
@@ -1380,7 +1645,6 @@ const org = {
   cortados: null,     // { espacio, ids, nombres } tras Ctrl+X
   renombrando: null,  // id de la fila con el campo de nombre abierto
   deshacer: false,    // si hay algo que deshacer en esta sesión
-  temporizador: null, // de la notificación
   comprobando: 0,
 };
 
@@ -1401,21 +1665,140 @@ function seleccionOrganizable() {
 
 /** La carpeta donde está una fila: la desplegada que la contiene, o la abierta. */
 function carpetaDe(id) {
+  const hallada = exp.busca?.filas?.find((f) => f.id === id);
+  if (hallada) return hallada.en;
   for (const [cid, a] of exp.abiertas) if (a.filas.some((f) => f.id === id)) return cid;
   return exp.carpeta;
 }
 
-/** V-15-E05: notificación abajo a la derecha, con «Deshacer» si se puede. */
-function notificar(texto, conDeshacer) {
-  const n = document.getElementById("notificacion");
-  clearTimeout(org.temporizador);
-  n.replaceChildren(...[
+// ── Notificaciones (V-15-E05; HU-1.46, D-95) ────────────────────────────────
+
+const MAX_AVISOS = 3;
+const AVISO_MS = 6000;
+
+/** Una notificación abajo a la derecha. `acciones`: [[texto, función]]. `clave`: otra con la
+ *  misma la sustituye. `ms` 0: hasta que se cierre con lo que devuelve. No se va mientras se
+ *  tiene el ratón o el foco encima, y como mucho hay tres. */
+function avisar(texto, { acciones = [], ms = AVISO_MS, clave = "", importante = false } = {}) {
+  const zona = document.getElementById("notificaciones");
+  let reloj = null;
+  const cerrar = () => {
+    clearTimeout(reloj);
+    n.remove();
+  };
+  const contar = () => {
+    clearTimeout(reloj);
+    if (ms) reloj = setTimeout(cerrar, ms);
+  };
+  const n = el("div", { clase: `notificacion${importante ? " importante" : ""}`, attrs: { "data-clave": clave } },
     el("span", { clase: "notificacion-texto", texto }),
-    conDeshacer ? boton("Deshacer", () => deshacer(), "boton-texto", { title: "Deshacer (Ctrl+Z)" }) : null,
-    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: () => { n.hidden = true; } } }),
-  ].filter((x) => x));
-  n.hidden = false;
-  org.temporizador = setTimeout(() => { n.hidden = true; }, 8000);
+    ...acciones.map(([t, f, titulo]) => boton(t, () => { cerrar(); f(); }, "boton-texto", titulo ? { title: titulo } : {})),
+    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: cerrar } }));
+  for (const ev of ["mouseenter", "focusin"]) n.addEventListener(ev, () => clearTimeout(reloj));
+  for (const ev of ["mouseleave", "focusout"]) n.addEventListener(ev, contar);
+  if (clave) cerrarAviso(clave);
+  // Si no cabe, se va la más antigua que no sea importante.
+  while (zona.children.length >= MAX_AVISOS) {
+    ([...zona.children].find((x) => !x.classList.contains("importante")) || zona.firstElementChild).remove();
+  }
+  zona.append(n);
+  contar();
+  return cerrar;
+}
+
+function cerrarAviso(clave) {
+  for (const n of [...document.getElementById("notificaciones").children]) {
+    if (n.dataset.clave === clave) n.remove();
+  }
+}
+
+/** Lo que se acaba de hacer, con «Deshacer» si se puede. Solo se deshace lo último, así que
+ *  solo hay una con ese botón. */
+function notificar(texto, conDeshacer) {
+  avisar(texto, {
+    clave: conDeshacer ? "deshacer" : "",
+    acciones: conDeshacer ? [["Deshacer", () => deshacer(), "Deshacer (Ctrl+Z)"]] : [],
+  });
+}
+
+/** «Guardada la versión 8 de informe.md»: de lo que se abrió desde Atmosphere. */
+function avisarVersion(v) {
+  avisar(v.conservada
+    ? `Guardada la versión ${v.version} de «${v.nombre}».`
+    : `«${v.nombre}» ha cambiado: es la versión ${v.version}, sin copia de su contenido.`, {
+    clave: `version-${v.id}`,
+    acciones: [["Ver el historial", () => abrirHistorial(v.espacio, v.id)]],
+  });
+}
+
+/** Se ha pulsado una notificación de Windows (la llama el núcleo). */
+function irDesdeAviso(tipo, espacio) {
+  if (!document.getElementById("asistente").hidden) return;
+  if (tipo === "freno") abrirAprobaciones(espacio);
+  else if (tipo === "irrecuperable") abrirActividad(espacio);
+  else if (tipo === "poco_espacio") abrirAjustes("estado");
+}
+
+// ── La barra de estado y los indicadores (V-15-E02, E03; HU-1.46) ───────────
+
+const barra = { dicho: null, reloj: null, poco: undefined };
+
+/** Algo breve en el sitio de la tarea en curso. */
+function decirEnLaBarra(texto) {
+  barra.dicho = texto;
+  clearTimeout(barra.reloj);
+  barra.reloj = setTimeout(() => {
+    barra.dicho = null;
+    pintarMarco();
+  }, 4000);
+  pintarMarco();
+}
+
+function pintarMarco() {
+  const m = exp.marco;
+  if (!m) return;
+  const t = m.tarea;
+  const texto = (x) => el("span", { clase: "tarea-texto", texto: x });
+  document.getElementById("estado-tarea").replaceChildren(...(barra.dicho ? [texto(barra.dicho)]
+    : !t ? []
+    : [texto(t.texto),
+      ...(t.porcentaje === null ? [] : [el("span", { clase: "barra-mini", attrs: { "aria-hidden": "true" } },
+        el("span", { clase: `ancho-${Math.round(t.porcentaje / 5) * 5}` }))]),
+      ...(m.en_curso > 1 ? [el("span", { texto: `y ${m.en_curso - 1} más` })] : [])]));
+  for (const id of ["indicador-cuenta", "tareas-cuenta"]) {
+    const c = document.getElementById(id);
+    c.textContent = String(m.en_curso);
+    c.hidden = m.en_curso === 0;
+  }
+  document.getElementById("indicador-tareas").setAttribute("aria-label", `Tareas y transferencias: ${m.en_curso} en curso`);
+  // El anillo: el avance de la tarea que se cuenta o, si no se sabe, que algo se mueve.
+  const anillo = document.getElementById("indicador-anillo");
+  anillo.toggleAttribute("hidden", !t);
+  anillo.classList.toggle("girando", !!t && t.porcentaje === null);
+  document.getElementById("anillo-avance").setAttribute("stroke-dasharray", `${t?.porcentaje ?? 25} 100`);
+  for (const id of ["indicador-aprobaciones-cuenta", "aprobaciones-cuenta"]) {
+    const c = document.getElementById(id);
+    c.textContent = String(m.aprobaciones);
+    c.hidden = m.aprobaciones === 0;
+  }
+  const enPalabras = m.aprobaciones ? `Aprobaciones: ${cuantos(m.aprobaciones, "pendiente", "pendientes")}` : "Aprobaciones";
+  for (const id of ["ir-aprobaciones", "indicador-aprobaciones"]) document.getElementById(id).setAttribute("aria-label", enPalabras);
+  const d = m.disco;
+  if (d) pintarLibre(d.nombre, d.libre, d.poco);
+  else document.getElementById("estado-espacio").textContent = "";
+  // La franja de aviso sale y se va cuando cambia lo que la causa (A-11).
+  const poco = exp.espacios.map((e) => (e.vigilancia?.sin_espacio ? 1 : 0)).join("");
+  if (barra.poco !== undefined && barra.poco !== poco) {
+    actualizarAvisos();
+    actualizarEstado();
+  }
+  barra.poco = poco;
+}
+
+function pintarLibre(disco, libre, poco) {
+  const s = document.getElementById("estado-espacio");
+  s.textContent = `${poco ? "(!) " : ""}${disco ? `${disco} ` : ""}${tamano(libre)} libres`;
+  s.classList.toggle("estado-poco", !!poco);
 }
 
 async function trasOrganizar(r, elegir = true) {
@@ -1430,6 +1813,8 @@ async function trasOrganizar(r, elegir = true) {
 /** «Nueva carpeta» (Ctrl+Mayús+N): se crea con un nombre libre y se abre para escribir el
  *  suyo, como en el Explorador. */
 async function nuevaCarpeta() {
+  // En los resultados no se vería dónde queda.
+  if (exp.busca) await dejarDeBuscar();
   if (!puedeOrganizar()) return;
   const usados = new Set(exp.filas.map((f) => f.nombre.toLocaleLowerCase("es")));
   let nombre = "Nueva carpeta";
@@ -1745,24 +2130,20 @@ function anadirElegir(carpetas) {
 }
 
 /** Pide el plan con `pedir` y sigue con las preguntas. */
-async function prepararAnadir(pedir, avisar = true) {
+async function prepararAnadir(pedir, decirlo = true) {
   if (ana.preparando) return;
   ana.preparando = true;
   // Mirar muchos archivos puede tardar: se dice, y se puede dejar.
-  const espera = avisar ? setTimeout(() => {
-    const n = document.getElementById("notificacion");
-    clearTimeout(org.temporizador);
-    n.replaceChildren(el("span", { clase: "notificacion-texto", texto: "Mirando lo que vas a añadir…" }),
-      boton("Cancelar", () => invocar("anadir_olvidar"), "boton-texto"));
-    n.hidden = false;
+  const espera = decirlo ? setTimeout(() => {
+    avisar("Mirando lo que vas a añadir…", { ms: 0, clave: "mirando", acciones: [["Cancelar", () => invocar("anadir_olvidar")]] });
   }, 700) : null;
   try {
     const plan = await pedir();
     clearTimeout(espera);
-    document.getElementById("notificacion").hidden = true;
+    cerrarAviso("mirando");
     if (plan) await preguntarAnadir(plan);
   } catch (e) {
-    document.getElementById("notificacion").hidden = true;
+    cerrarAviso("mirando");
     if (String(e) !== "Cancelado.") mostrarFallo(String(e));
   } finally {
     clearTimeout(espera);
@@ -4047,6 +4428,9 @@ async function verLosDos(x) {
 }
 
 /** «Ir al elemento»: abre su carpeta en el explorador y lo selecciona. */
+/** Lo más que se carga de una carpeta para llegar a un elemento. */
+const MAX_HASTA_ELEMENTO = 10000;
+
 async function irAlElemento(x) {
   if (!x?.id) return;
   let u;
@@ -4070,6 +4454,14 @@ async function irAlElemento(x) {
     return;
   }
   await ir(x.espacio, u.padre, true);
+  // En una carpeta con miles, puede no estar en lo primero que se carga.
+  const porNombre = exp.orden === "nombre" && !exp.desc;
+  for (let intentos = 0; intentos < 40 && exp.vista && u.puesto !== null; intentos++) {
+    if (exp.filas.some((f) => f.id === x.id)) break;
+    if (exp.filas.length >= Math.min(exp.vista.total, MAX_HASTA_ELEMENTO) || (porNombre && exp.filas.length > u.puesto)) break;
+    if (exp.cargando) await new Promise((r) => setTimeout(r, 50));
+    else await cargarPagina(exp.filas.length, 1000);
+  }
   if (exp.filas.some((f) => f.id === x.id)) seleccionar(x.id);
 }
 
@@ -4965,7 +5357,7 @@ async function actualizarAvisos() {
     el("span", { clase: "mensaje" }, el("strong", { texto: a.titulo }), el("span", { texto: a.texto })),
   ];
   if (avisos.length > 1) {
-    partes.push(boton(`y ${avisos.length - 1} avisos más`, () => abrirAjustes("estado"), "boton-texto"));
+    partes.push(boton(avisos.length === 2 ? "y 1 aviso más" : `y ${avisos.length - 1} avisos más`, () => abrirAjustes("estado"), "boton-texto"));
   }
   if (a.ayuda_cifrado) partes.push(boton("Cómo activarlo", ayudaCifrado));
   if (a.ver_espacio) partes.push(boton("Ver qué ocupa espacio", () => abrirAjustes("estado")));
@@ -4990,8 +5382,11 @@ async function actualizarEstado() {
     pie.textContent = p.length === 0 ? "✓ Todo bien" : `(!) ${p.length === 1 ? "1 cosa necesita" : `${p.length} cosas necesitan`} tu atención`;
     pie.className = `pie-estado ${p.length === 0 ? "bien" : "atencion"}`;
     const v = d.volumenes.find((x) => x.poco_espacio) || d.volumenes[0];
-    document.getElementById("estado-espacio").textContent =
-      v && v.libre !== null ? `${v.raiz} ${tamano(v.libre)} libres` : "";
+    // Con una carpeta compartida se ve su disco, al día (pintarMarco).
+    if (!exp.marco?.disco) {
+      if (v && v.libre !== null) pintarLibre(v.raiz, v.libre, v.poco_espacio);
+      else document.getElementById("estado-espacio").textContent = "";
+    }
   } catch (e) {
     pie.textContent = "(!) No se pudo comprobar el estado";
     pie.className = "pie-estado atencion";
@@ -5874,14 +6269,7 @@ function revisarAvisosA15() {
     const archivos = nuevos.reduce((s, a) => s + a.archivos, 0);
     texto = `Se han eliminado fuera de Atmosphere ${cuantos(archivos, "archivo que no se puede recuperar", "archivos que no se pueden recuperar")} desde aquí. Búscalos en ${donde}.`;
   }
-  const n = document.getElementById("notificacion");
-  clearTimeout(org.temporizador);
-  n.replaceChildren(
-    el("span", { clase: "notificacion-texto", texto }),
-    boton("Ver en la actividad", () => { n.hidden = true; abrirActividad(); }, "boton-texto"),
-    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: () => { n.hidden = true; } } }));
-  n.hidden = false;
-  org.temporizador = setTimeout(() => { n.hidden = true; }, 12000);
+  avisar(texto, { ms: 12000, importante: true, clave: "a15", acciones: [["Ver en la actividad", () => abrirActividad()]] });
 }
 
 // ── Disco desconectado o carpeta movida (HU-1.41; EE-08, A-17) ──────────────
@@ -5960,7 +6348,7 @@ const frenosVistos = new Map(); // espacio → último evento del que ya se avis
 async function abrirAprobaciones(espacio = "") {
   apr.espacio = espacio || "";
   // El aviso que lleva aquí ya no hace falta.
-  document.getElementById("notificacion").hidden = true;
+  cerrarAviso("freno");
   ventana.vista = "aprobaciones";
   marcarLateral();
   document.getElementById("ruta").textContent = "Aprobaciones";
@@ -6122,27 +6510,17 @@ async function restaurarFreno(t) {
   await cargarAprobaciones();
 }
 
-/** El número de la barra lateral y A-16 cuando salta uno nuevo. */
+/** A-16 cuando salta uno nuevo. */
 function revisarFreno() {
   const n = exp.espacios.reduce((s, e) => s + (e.freno?.pendientes || 0), 0);
-  const c = document.getElementById("aprobaciones-cuenta");
-  c.textContent = String(n);
-  c.hidden = n === 0;
-  document.getElementById("ir-aprobaciones").setAttribute("aria-label", n ? `Aprobaciones: ${cuantos(n, "pendiente", "pendientes")}` : "Aprobaciones");
   const nuevos = exp.espacios.filter((e) => e.freno?.pendientes && e.freno.ultimo > (frenosVistos.get(e.id) ?? 0));
   for (const e of nuevos) frenosVistos.set(e.id, e.freno.ultimo);
   if (ventana.vista === "aprobaciones" && !apr.ocupada && (nuevos.length || exp.marcaFreno !== n || n)) cargarAprobaciones();
   if (exp.marcaFreno !== n) actualizarEstado();
   exp.marcaFreno = n;
   if (!nuevos.length || ventana.vista === "aprobaciones") return;
-  const nota = document.getElementById("notificacion");
-  clearTimeout(org.temporizador);
-  nota.replaceChildren(
-    el("span", { clase: "notificacion-texto", texto: `Freno de seguridad en ${nuevos.map((e) => e.nombre).join(" y ")}: se han eliminado o cambiado muchos archivos seguidos. Revisa si es lo que querías.` }),
-    boton("Revisar", () => { nota.hidden = true; abrirAprobaciones(nuevos.length === 1 ? nuevos[0].id : ""); }, "boton-texto"),
-    el("button", { type: "button", clase: "cerrar", texto: "✕", attrs: { "aria-label": "Cerrar el aviso" }, on: { click: () => { nota.hidden = true; } } }));
-  nota.hidden = false;
-  org.temporizador = setTimeout(() => { nota.hidden = true; }, 20000);
+  avisar(`Freno de seguridad en ${nuevos.map((e) => e.nombre).join(" y ")}: se han eliminado o cambiado muchos archivos seguidos. Revisa si es lo que querías.`,
+    { ms: 20000, importante: true, clave: "freno", acciones: [["Revisar", () => abrirAprobaciones(nuevos.length === 1 ? nuevos[0].id : "")]] });
 }
 
 // ── Arranque ───────────────────────────────────────────────────────────────
@@ -6180,6 +6558,24 @@ async function arrancar() {
   document.getElementById("ir-aprobaciones").addEventListener("click", () => abrirAprobaciones());
   document.getElementById("ir-papelera").addEventListener("click", () => abrirPapelera());
   document.getElementById("indicador-tareas").addEventListener("click", () => abrirTareas());
+  document.getElementById("estado-tarea").addEventListener("click", () => abrirTareas());
+  document.getElementById("indicador-aprobaciones").addEventListener("click", () => abrirAprobaciones());
+  const buscador = document.getElementById("buscar");
+  buscador.addEventListener("input", alEscribirBusqueda);
+  buscador.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      dejarDeBuscar();
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      buscarAhora();
+    } else if (ev.key === "ArrowDown" && exp.busca?.filas?.length) {
+      ev.preventDefault();
+      document.querySelector(".lista")?.focus({ preventScroll: true });
+      seleccionar(exp.busca.filas[0].id);
+    }
+  });
   document.getElementById("estado-ocupacion").addEventListener("click", () => {
     if (exp.espacio) { exp.seleccion = null; ir(exp.espacio, "", true); }
   });

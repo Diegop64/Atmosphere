@@ -23,6 +23,7 @@ mod actividad;
 mod anadir;
 mod analisis;
 mod arranque;
+mod buscar;
 mod coherencia;
 mod compartir;
 mod discos;
@@ -31,6 +32,7 @@ mod fondo;
 mod freno;
 mod grandes;
 mod historial;
+mod marco;
 mod organizar;
 mod papelera;
 mod pasado;
@@ -48,6 +50,7 @@ pub use anadir::{
 pub use analisis::{
     AnalisisVista, AntivirusVista, CambioVista, PreviaVista, ReglaVista, ReglasVista,
 };
+pub use buscar::{BusquedaVista, Hallado};
 pub use coherencia::{DanadaVista, DiferenciaVista, InfoCoherencia, ResultadoCoherencia};
 pub use compartir::ReanudarVista;
 pub use discos::FaltaVista;
@@ -63,6 +66,7 @@ pub use historial::{
     nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
+pub use marco::{marco, AlDia, DiscoMarco, Marco, Novedad, TareaMarco, VersionGuardada};
 pub use organizar::{NombreVista, OrganizadoVista};
 pub use papelera::{FilaPapelera, PapeleraVista, ParaEnviar, RestauradoVista};
 pub use pasado::{
@@ -257,6 +261,10 @@ pub struct Nucleo {
     guardian: Arc<discos::Guardian>,
     /// A-17: de qué carpetas que faltan se ha dicho «Entendido», y por qué faltaban.
     falta_vista: Mutex<Vec<(String, &'static str)>>,
+    /// Lo que se ha abierto desde la app (HU-1.46).
+    abiertos_aqui: marco::Abiertos,
+    /// Lo que ya se ha contado con una notificación del sistema (HU-1.46).
+    contadas: marco::Contadas,
 }
 
 /// La última comprobación de cada carpeta (del registro o de la carpeta), como se guarda en
@@ -342,6 +350,8 @@ impl Nucleo {
             anadir: anadir::Espera::default(),
             guardian,
             falta_vista: Mutex::default(),
+            abiertos_aqui: marco::Abiertos::default(),
+            contadas: marco::Contadas::default(),
         };
         n.comprobar_identidad_guardada();
         n.limpiar_abiertas();
@@ -421,6 +431,8 @@ impl Nucleo {
             anadir: anadir::Espera::default(),
             guardian,
             falta_vista: Mutex::default(),
+            abiertos_aqui: marco::Abiertos::default(),
+            contadas: marco::Contadas::default(),
         }
     }
 

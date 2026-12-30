@@ -9,12 +9,12 @@ Aún no hay aplicación que usar: se están probando las piezas de las que depen
 
 ## Estado del proyecto
 
-**Avance global: 46 %** · `██████████████░░░░░░░░░░░░░░░░` · 111 de 239 puntos · 60 de 126 historias · actualizado el 2026-12-30
+**Avance global: 48 %** · `██████████████░░░░░░░░░░░░░░░░` · 115 de 239 puntos · 62 de 126 historias · actualizado el 2026-12-30
 
 ```mermaid
 flowchart LR
     F0["✅ Fase 0<br/>Cimientos<br/>100 %"]:::hecho
-    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>85 %"]:::curso
+    F1["🔄 Fase 1<br/>Motor local (Windows)<br/>89 %"]:::curso
     F2["⏳ Fase 2<br/>Identidad y enlace<br/>0 %"]:::pend
     F3["⏳ Fase 3<br/>Lectura remota<br/>0 %"]:::pend
     F4["⏳ Fase 4<br/>Escritura remota<br/>0 %"]:::pend
@@ -43,7 +43,7 @@ flowchart LR
         S1O["✅ O · Lo que no se conserva, protegidos y dejar de compartir"]:::hecho
         S1P["✅ P · Freno y disco desconectado"]:::hecho
         S1Q["✅ Q · Avalancha y abrir archivos"]:::hecho
-        S1R["⏳ R · Barra de estado, avisos y búsqueda"]:::pend
+        S1R["✅ R · Barra de estado, avisos y búsqueda"]:::hecho
         S1S["⏳ S · Deshacer y segundo plano"]:::pend
         S1T["⏳ T · Inactividad y ayuda"]:::pend
         S1U["⏳ U · Teclado y accesibilidad"]:::pend
@@ -57,7 +57,7 @@ flowchart LR
 | Fase | Estado | Avance | Historias |
 |---|---|---|---|
 | **0** · Cimientos | ✅ hecho | `███████████████` 100 % | 13 / 13 |
-| **1** · Motor local (Windows) | 🔄 en curso | `█████████████░░` 85 % | 47 / 55 |
+| **1** · Motor local (Windows) | 🔄 en curso | `█████████████░░` 89 % | 49 / 55 |
 | **2** · Identidad y enlace | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 14 |
 | **3** · Lectura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 18 |
 | **4** · Escritura remota | ⏳ pendiente | `░░░░░░░░░░░░░░░` 0 % | 0 / 15 |
@@ -88,7 +88,7 @@ flowchart LR
 | **O** · Lo que no se conserva, protegidos y dejar de compartir | ✅ hecho |  | — |
 | **P** · Freno y disco desconectado | ✅ hecho |  | — |
 | **Q** · Avalancha y abrir archivos | ✅ hecho |  | — |
-| **R** · Barra de estado, avisos y búsqueda | ⏳ pendiente |  | Nada |
+| **R** · Barra de estado, avisos y búsqueda | ✅ hecho |  | — |
 | **S** · Deshacer y segundo plano | ⏳ pendiente |  | Nada |
 | **T** · Inactividad y ayuda | ⏳ pendiente |  | Nada |
 | **U** · Teclado y accesibilidad | ⏳ pendiente |  | El Narrador de Windows |
