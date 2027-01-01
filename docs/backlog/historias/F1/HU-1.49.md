@@ -4,7 +4,7 @@ titulo: Aviso y cierre por inactividad
 fase: 1
 epica: E1.1 Esqueleto de la app
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.48, HU-1.21]
 vistas: [V-13, V-15]
 avisos: [A-41]
@@ -32,4 +32,4 @@ avisos: [A-41]
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2027-01-01, set T (`D-97`): **de fábrica no se cierra nunca** (decisión del usuario, cambia `D-48`); sin poder avisar, no se cierra; al volver a abrirla dice cuándo se cerró sola. El tiempo suspendido no cuenta. Código: `app/src/nucleo/inactividad.rs` (la cuenta), `atender_inactividad` en `app/src/lib.rs`, `Avisador::preguntar` en `platform/src/notificaciones.rs`. A mano: los botones de la notificación de Windows.

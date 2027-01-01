@@ -56,6 +56,11 @@ pub struct Bandeja {
     volver: Mutex<Volver>,
     /// Que dos avisos a la vez no creen dos ventanas.
     abriendo: Mutex<()>,
+    /// Se ha pulsado «Seguir abierta» (A-41).
+    seguir: AtomicBool,
+    /// Si el sistema tiene notificaciones y si las enseña.
+    hay_avisos: AtomicBool,
+    avisos_permitidos: AtomicBool,
 }
 
 impl Bandeja {
@@ -77,6 +82,34 @@ impl Bandeja {
         v.ir_espacio.clear();
         v.reabierta = true;
         r
+    }
+
+    /// «Seguir abierta».
+    pub fn pedir_seguir(&self) {
+        self.seguir.store(true, Ordering::SeqCst);
+    }
+
+    /// Si se ha pulsado «Seguir abierta» desde la última vez que se preguntó.
+    pub fn tomar_seguir(&self) -> bool {
+        self.seguir.swap(false, Ordering::SeqCst)
+    }
+
+    /// Cómo están las notificaciones del sistema.
+    pub fn poner_avisos(&self, hay: bool, permitidos: bool) {
+        self.hay_avisos.store(hay, Ordering::SeqCst);
+        self.avisos_permitidos.store(permitidos, Ordering::SeqCst);
+    }
+
+    /// `no_hay`, `apagados` o `si`.
+    pub fn avisos(&self) -> &'static str {
+        match (
+            self.hay_avisos.load(Ordering::SeqCst),
+            self.avisos_permitidos.load(Ordering::SeqCst),
+        ) {
+            (false, _) => "no_hay",
+            (true, false) => "apagados",
+            (true, true) => "si",
+        }
     }
 }
 
@@ -258,7 +291,7 @@ pub fn pregunta_al_salir(a_medias: &[String]) -> String {
 }
 
 /// «Salir» en el icono: puede que no haya ventana, así que pregunta el sistema.
-fn salir_desde_el_icono(app: &AppHandle) {
+pub fn salir_desde_el_icono(app: &AppHandle) {
     let app = app.clone();
     let _ = std::thread::Builder::new()
         .name("atm-salir".into())

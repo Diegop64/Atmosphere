@@ -355,19 +355,24 @@ Una vez emparejados, cada equipo guarda la clave pública del otro y ya no hacen
 
 ## 7. Qué se puede perder y qué no
 
-| Situación | ¿Se pierde algo? |
-|---|---|
-| Se modifica un archivo desde la app o desde otro equipo | No. La versión anterior queda en el historial. |
-| Se borra un archivo desde la app o desde otro equipo | No. Va a la papelera. |
-| Dos equipos modifican lo mismo | No. Se guardan las dos versiones. |
-| Se modifica en el Explorador un texto o documento de menos de 50 MB | No. Estaba copiado en el almacén. |
-| Se modifica en el Explorador un archivo de más de 50 MB | **Sí**, lo anterior. Queda el registro. |
-| Se sobrescribe o borra una foto o un vídeo en el Explorador | **Sí** (o va a la papelera de Windows, no a la de Atmosphere). |
-| Se sustituye una foto desde la app | No. La anterior va a la papelera. |
-| Falla el disco de un miembro con cambios aún no entregados | **Sí**, esos cambios. |
-| Falla el disco del anfitrión | **Sí: los archivos y todo su historial.** Solo lo evita una copia de seguridad externa. |
-| Un virus cifra los archivos de un miembro | No en el anfitrión: las versiones anteriores siguen ahí, y el freno de cambios masivos lo detiene. |
-| Un virus cifra los archivos del anfitrión | **Sí**, incluido el historial. Solo lo evita una copia de seguridad externa. |
+Es la misma tabla que enseña la app en Ayuda › Qué se puede perder y qué no. La app solo muestra lo que ya ocurre en la fase actual; una prueba (`hu152_…`) comprueba que las dos dicen lo mismo.
+
+| Situación | ¿Se pierde algo? | Fase |
+|---|---|---|
+| Cambias un texto o un documento de menos de 50 MB, desde cualquier programa | No. Lo anterior queda en el historial (de los documentos, las 10 últimas versiones). | 1 |
+| Lo cambias varias veces con Atmosphere cerrada | **Sí.** Las versiones intermedias. Al abrirla se guarda cómo ha quedado. | 1 |
+| Cambias o eliminas desde otro programa un archivo de más de 50 MB | **Sí.** Lo que había antes. Queda anotado en la actividad. | 1 |
+| Cambias una foto o un vídeo desde otro programa | **Sí.** Lo que había antes. Queda anotado en la actividad. | 1 |
+| Sustituyes una foto o un vídeo desde Atmosphere | No. Lo anterior va a la papelera. | 1 |
+| Eliminas algo desde Atmosphere | No. Va a la papelera. | 1 |
+| Eliminas un texto o un documento en el Explorador | No. Va también a la papelera de Atmosphere. | 1 |
+| Eliminas una foto o un vídeo en el Explorador | **Sí.** Atmosphere no puede recuperarlo. Búscalo en la papelera de Windows. | 1 |
+| Se estropea el disco donde está la carpeta | **Sí.** Los archivos y todo su historial. Solo lo evita una copia de seguridad en otro disco. | 1 |
+| Un virus cifra los archivos de este equipo | **Sí.** También el historial. Solo lo evita una copia de seguridad en otro disco. | 1 |
+| Cambias o eliminas algo desde otro de tus equipos | No. Lo anterior queda en el historial o en la papelera. | 4 |
+| Dos equipos cambian lo mismo | No. Se guardan las dos versiones. | 4 |
+| Se estropea el disco de otro equipo con cambios sin entregar | **Sí.** Esos cambios. | 4 |
+| Un virus cifra los archivos de otro de tus equipos | No. Lo de este equipo tiene sus versiones anteriores, y el freno de seguridad lo detiene. | 4 |
 
 La conclusión práctica: **Atmosphere protege de errores y de cambios no deseados, no de la rotura de un disco.** La copia de seguridad externa del equipo anfitrión no es opcional.
 
@@ -412,7 +417,7 @@ Con Atmosphere cerrada:     guardas informe.md cinco veces     → al abrirla, u
 
 Y un equipo con Atmosphere cerrada no ofrece sus carpetas compartidas a los demás: los otros equipos lo ven como apagado.
 
-Para que no se quede abierta sin motivo:
+De fábrica no se cierra nunca sola. Si prefieres que no se quede abierta sin motivo, se activa en Ajustes y estado › General:
 
 | Tiempo sin nada que hacer | Qué ocurre |
 |---|---|
@@ -421,9 +426,9 @@ Para que no se quede abierta sin motivo:
 
 "Sin nada que hacer" quiere decir: ventana cerrada, ninguna transferencia, ningún archivo cambiando y ningún otro equipo conectado. Mientras otro equipo esté usando una carpeta de este, no se cierra.
 
-Los dos tiempos se pueden cambiar, y existe **"no cerrar nunca"**, que es lo recomendable en el equipo que guarda las carpetas que usan los demás.
+Los dos tiempos se pueden cambiar. **"No cerrar nunca"** es lo recomendable, sobre todo en el equipo que guarda las carpetas que usan los demás.
 
-> Arquitectura: sección 6.13. Decisión D-48.
+> Arquitectura: sección 6.13. Decisiones D-48 y D-97.
 
 ---
 

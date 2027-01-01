@@ -3,16 +3,16 @@
 Generado el 2027-01-01 con `python tablero.py`. **No edites este archivo a mano.**
 Versión visual: [tablero.html](tablero.html). Cómo se usa: [README.md](README.md).
 
-## Avance global: 50 %
+## Avance global: 51 %
 
-`████████████████████░░░░░░░░░░░░░░░░░░░░` 119 de 239 puntos · 64 de 126 historias
+`████████████████████░░░░░░░░░░░░░░░░░░░░` 122 de 239 puntos · 66 de 126 historias
 
 ## Por fase
 
 | Fase | Historias | Hechas | Puntos | Avance |
 |---|---|---|---|---|
 | 0 · Cimientos | 13 | 13 | 26/26 | `████████████████████` 100 % |
-| 1 · Motor local (Windows) | 55 | 51 | 93/100 | `███████████████████░` 93 % |
+| 1 · Motor local (Windows) | 55 | 53 | 96/100 | `███████████████████░` 96 % |
 | 2 · Identidad y enlace | 14 | 0 | 0/26 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 3 · Lectura remota | 18 | 0 | 0/30 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
 | 4 · Escritura remota | 15 | 0 | 0/31 | `░░░░░░░░░░░░░░░░░░░░` 0 % |
@@ -25,7 +25,7 @@ Las fases 6 (nodo 24/7) y 7 (iPhone e integración con el sistema) están pendie
 | Épica | Historias | Hechas | Avance |
 |---|---|---|---|
 | E0.1 Cimientos técnicos | 13 | 13 | `██████████` 100 % |
-| E1.1 Esqueleto de la app | 11 | 7 | `███████░░░` 67 % |
+| E1.1 Esqueleto de la app | 11 | 9 | `████████░░` 81 % |
 | E1.2 Crear y explorar una carpeta compartida | 10 | 10 | `██████████` 100 % |
 | E1.3 Versiones | 10 | 10 | `██████████` 100 % |
 | E1.4 Organizar | 5 | 5 | `██████████` 100 % |
@@ -61,9 +61,7 @@ Ninguna.
 
 | Historia | Título | Tamaño | Épica |
 |---|---|---|---|
-| [HU-1.49](historias/F1/HU-1.49.md) | Aviso y cierre por inactividad | M | E1.1 Esqueleto de la app |
 | [HU-1.50](historias/F1/HU-1.50.md) | Usar la app con el teclado | M | E1.1 Esqueleto de la app |
-| [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | S | E1.1 Esqueleto de la app |
 | [HU-2.01](historias/F2/HU-2.01.md) | La app en macOS: crear una carpeta compartida y versionar | L | E2.1 macOS |
 | [HU-5.02](historias/F5/HU-5.02.md) | Verificación periódica del historial | M | E5.1 Endurecimiento |
 | [HU-5.05](historias/F5/HU-5.05.md) | Actualizar la app de forma segura | M | E5.1 Endurecimiento |
@@ -140,10 +138,10 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 46. [x] [HU-1.46](historias/F1/HU-1.46.md) Notificaciones, barra de estado e indicadores (M)
 47. [x] [HU-1.47](historias/F1/HU-1.47.md) Deshacer la última acción (M)
 48. [x] [HU-1.48](historias/F1/HU-1.48.md) Seguir funcionando al cerrar la ventana (M)
-49. [ ] [HU-1.49](historias/F1/HU-1.49.md) Aviso y cierre por inactividad (M)
+49. [x] [HU-1.49](historias/F1/HU-1.49.md) Aviso y cierre por inactividad (M)
 50. [ ] [HU-1.50](historias/F1/HU-1.50.md) Usar la app con el teclado (M)
 51. [ ] [HU-1.51](historias/F1/HU-1.51.md) Lector de pantalla, contraste y tamaño de texto (M)
-52. [ ] [HU-1.52](historias/F1/HU-1.52.md) Ayuda dentro de la app (S)
+52. [x] [HU-1.52](historias/F1/HU-1.52.md) Ayuda dentro de la app (S)
 53. [x] [HU-1.53](historias/F1/HU-1.53.md) Abrir archivos desde la app (S)
 54. [x] [HU-1.54](historias/F1/HU-1.54.md) Endurecer arranque, claves del chip, procesos y ventana (M)
 55. [x] [HU-1.55](historias/F1/HU-1.55.md) Refactorización visual de la app, con modo oscuro y guía de estilo (L)
@@ -270,10 +268,10 @@ Dentro de cada fase, en un orden que respeta todas las dependencias. Seguirlo de
 | [HU-1.46](historias/F1/HU-1.46.md) | Notificaciones, barra de estado e indicadores | 1 | M | Hecha | HU-1.10 |
 | [HU-1.47](historias/F1/HU-1.47.md) | Deshacer la última acción | 1 | M | Hecha | HU-1.23, HU-1.26, HU-1.46 |
 | [HU-1.48](historias/F1/HU-1.48.md) | Seguir funcionando al cerrar la ventana | 1 | M | Hecha | HU-1.12, HU-1.46 |
-| [HU-1.49](historias/F1/HU-1.49.md) | Aviso y cierre por inactividad | 1 | M | Pendiente | HU-1.48, HU-1.21 |
+| [HU-1.49](historias/F1/HU-1.49.md) | Aviso y cierre por inactividad | 1 | M | Hecha | HU-1.48, HU-1.21 |
 | [HU-1.50](historias/F1/HU-1.50.md) | Usar la app con el teclado | 1 | M | Pendiente | HU-1.17, HU-1.26 |
 | [HU-1.51](historias/F1/HU-1.51.md) | Lector de pantalla, contraste y tamaño de texto | 1 | M | Pendiente | HU-1.50 |
-| [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | 1 | S | Pendiente | HU-1.46 |
+| [HU-1.52](historias/F1/HU-1.52.md) | Ayuda dentro de la app | 1 | S | Hecha | HU-1.46 |
 | [HU-1.53](historias/F1/HU-1.53.md) | Abrir archivos desde la app | 1 | S | Hecha | HU-1.12 |
 | [HU-1.54](historias/F1/HU-1.54.md) | Endurecer arranque, claves del chip, procesos y ventana | 1 | M | Hecha | HU-1.03 |
 | [HU-1.55](historias/F1/HU-1.55.md) | Refactorización visual de la app, con modo oscuro y guía de estilo | 1 | L | Hecha | HU-1.03, HU-1.20, HU-1.21 |

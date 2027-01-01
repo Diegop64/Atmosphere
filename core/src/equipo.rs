@@ -34,6 +34,42 @@ const AJUSTE_FRENO_DESDE: &str = "brake_since";
 /// Seguir en segundo plano al cerrar la ventana (`D-48`) y si ya se ha explicado (A-20).
 const AJUSTE_SEGUIR: &str = "run_in_background";
 const AJUSTE_SEGUIR_DICHO: &str = "run_in_background_told";
+const AJUSTE_INACTIVA: &str = "idle_close";
+const AJUSTE_INACTIVA_AVISAR: &str = "idle_warn_min";
+const AJUSTE_INACTIVA_CERRAR: &str = "idle_close_min";
+const AJUSTE_INACTIVA_CERRADA: &str = "idle_closed_at";
+
+/// Lo más que se puede esperar para cerrarse sola: un día.
+pub const MAX_MINUTOS_INACTIVA: u32 = 24 * 60;
+
+/// El cierre por inactividad (HU-1.49, `D-48`, `D-97`). De fábrica, apagado, con 5 y 20
+/// minutos ya puestos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TiemposInactividad {
+    /// `false`: no cerrar nunca.
+    pub activo: bool,
+    /// Minutos inactiva para avisar.
+    pub avisar: u32,
+    /// Minutos inactiva para cerrarse.
+    pub cerrar: u32,
+}
+
+impl Default for TiemposInactividad {
+    fn default() -> Self {
+        Self {
+            activo: false,
+            avisar: 5,
+            cerrar: 20,
+        }
+    }
+}
+
+impl TiemposInactividad {
+    /// Si los minutos tienen sentido: el aviso, antes que el cierre.
+    pub fn validos(&self) -> bool {
+        self.avisar >= 1 && self.avisar < self.cerrar && self.cerrar <= MAX_MINUTOS_INACTIVA
+    }
+}
 
 /// Errores de este módulo.
 #[derive(Debug, thiserror::Error)]
@@ -824,6 +860,67 @@ impl Equipo {
     /// Los de SQLite.
     pub fn segundo_plano_explicado(&self) -> Result<(), ErrorEquipo> {
         self.poner_ajuste(AJUSTE_SEGUIR_DICHO, "1")
+    }
+
+    /// El cierre por inactividad. Unos minutos que no valen cuentan como los de fábrica.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn inactividad(&self) -> Result<TiemposInactividad, ErrorEquipo> {
+        let fabrica = TiemposInactividad::default();
+        let minutos = |clave: &str| -> Result<Option<u32>, ErrorEquipo> {
+            Ok(self.ajuste(clave)?.and_then(|x| x.parse().ok()))
+        };
+        let t = TiemposInactividad {
+            activo: self.ajuste(AJUSTE_INACTIVA)?.as_deref() == Some("1"),
+            avisar: minutos(AJUSTE_INACTIVA_AVISAR)?.unwrap_or(fabrica.avisar),
+            cerrar: minutos(AJUSTE_INACTIVA_CERRAR)?.unwrap_or(fabrica.cerrar),
+        };
+        Ok(if t.validos() {
+            t
+        } else {
+            TiemposInactividad {
+                activo: t.activo,
+                ..fabrica
+            }
+        })
+    }
+
+    /// Cambia el cierre por inactividad. Los minutos tienen que ser
+    /// [válidos](TiemposInactividad::validos).
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn poner_inactividad(&self, t: TiemposInactividad) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(AJUSTE_INACTIVA_AVISAR, &t.avisar.to_string())?;
+        self.poner_ajuste(AJUSTE_INACTIVA_CERRAR, &t.cerrar.to_string())?;
+        self.poner_ajuste(AJUSTE_INACTIVA, if t.activo { "1" } else { "0" })
+    }
+
+    /// Se cierra sola ahora: se dirá al volver a abrir la ventana.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn apuntar_cierre_por_inactividad(&self, ahora_ms: i64) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(AJUSTE_INACTIVA_CERRADA, &ahora_ms.to_string())
+    }
+
+    /// Cuándo se cerró sola, si no se ha dicho todavía. Solo lo da una vez.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn tomar_cierre_por_inactividad(&self) -> Result<Option<i64>, ErrorEquipo> {
+        let v = self
+            .ajuste(AJUSTE_INACTIVA_CERRADA)?
+            .and_then(|x| x.parse().ok());
+        if v.is_some() {
+            self.poner_ajuste(AJUSTE_INACTIVA_CERRADA, "")?;
+        }
+        Ok(v)
     }
 
     // ── Ventana ──────────────────────────────────────────────────────────────

@@ -683,7 +683,7 @@ Como las versiones anteriores se conservan en cualquier caso, un umbral mal pues
 
 **Elegido y por qué.** El usuario ve "carpeta compartida". "Espacio" se queda como término del diseño y del código, donde hace falta una palabra corta y sin ambigüedad. Las historias del backlog usan las palabras de la interfaz.
 
-### D-48 — Segundo plano, con cierre por inactividad · Decidido
+### D-48 — Segundo plano, con cierre por inactividad · Decidido; el cierre, apagado de fábrica por D-97
 
 **Problema.** Si la app solo trabaja con la ventana abierta, lo que se guarda desde Word con ella cerrada no se versiona al momento, y el equipo deja de ofrecer sus carpetas a los demás. Pero tampoco se quiere una app abierta para siempre sin motivo.
 
@@ -1735,9 +1735,33 @@ Además, decidido al hacerlo:
 
 **Arreglo (2026-12-31, lo encontró la batería del set S en Windows).** Al renombrar desde la app «Compra.md» a «COMPRA.md», la lista acababa con los dos. En Windows y macOS el nombre de antes sigue abriendo el mismo archivo, y su aviso, que llega después, se tomaba por un archivo nuevo. El fallo estaba desde el set J. Ahora solo es nuevo lo que se llama así en el disco, letra por letra. La entrada de más que pudiera quedar pasa a la papelera de Atmosphere cuando se vuelve a mirar la carpeta; el archivo no se toca.
 
-**Pendiente.** En el Mac no se abre con el equipo (lo exige empaquetada y firmada). El cierre por inactividad es el set T.
+**Pendiente.** En el Mac no se abre con el equipo (lo exige empaquetada y firmada).
 
 **Revisar si** llega el instalador: entonces, activado de fábrica.
+
+---
+
+### D-97 — El cierre por inactividad viene apagado, y la ayuda solo cuenta lo que ya pasa · Decidido (set T de la fase 1, 2027-01-01)
+
+**Problema.** `D-48` cerraba la app sola a los 20 minutos sin actividad. Cerrada no guarda cada versión: al abrirla solo recoge cómo ha quedado cada archivo. Y sin ventana ocupa unos 60 MB, medidos en el set S. Además, HU-1.49 no dice qué hacer si no se puede avisar.
+
+**Elegido** (por el usuario, 2027-01-01):
+
+- **De fábrica, no cerrar nunca** (cambia `D-48` y `PA-02`). Quien quiera el cierre lo activa en Ajustes y estado › General, con 5 y 20 minutos ya puestos.
+- **Si no se puede avisar, no se cierra**: con las notificaciones apagadas en Windows, sigue abierta y Ajustes lo explica.
+- **Al volver a abrir la ventana se dice una vez** cuándo se cerró sola, con «Cambiarlo».
+
+Además, decidido al hacerlo:
+
+- **Desde el aviso pasa siempre el plazo entero.** Si se cambian los minutos, o el aviso sale tarde, no se cierra antes.
+- **El tiempo suspendido no cuenta**: si no, la app se cerraría al despertar el equipo.
+- **También es actividad** una restauración en espera, una tarea en pausa y un aviso perdido del disco. Lo que se ignora por las reglas, no.
+- **El aviso se queda en la pantalla** hasta que se contesta o deja de hacer falta: quien tiene que verlo puede no estar delante. Pulsarlo fuera de los botones abre la ventana.
+- **«Cerrar ahora»** pregunta si hay algo a medias, como «Salir», y no cuenta como cierre por inactividad.
+- **Fuera de Windows no hay cierre**, porque todavía no hay notificaciones. Para probarlo en Linux, `ATMOSPHERE_AVISOS` las escribe en un archivo, solo en depuración.
+- **La ayuda enseña las filas que ya se cumplen** en la fase actual (`D-82`). La tabla es la del apartado 7 de GUIA-CONCEPTOS, ahora con las palabras de la app y con la fase de cada fila; una prueba compara las dos. Se ponen al día las que cambiaron con la papelera (`D-85`) y las 10 versiones de los documentos (`D-59`).
+
+**Revisar si** otros equipos usan las carpetas de este (fase 3): el aviso tiene que decirlo (A-41).
 
 ---
 
@@ -1792,7 +1816,7 @@ Además, decidido al hacerlo:
 | D-45 | Interfaz tipo explorador | Decidido | 9 |
 | D-46 | Historias y tablero | Decidido | 9 |
 | D-47 | "Carpeta compartida" en la interfaz | Decidido | 10 |
-| D-48 | Segundo plano e inactividad | Decidido | 10 |
+| D-48 | Segundo plano e inactividad | Decidido; el cierre, apagado de fábrica por D-97 | 10 |
 | D-49 | Búsqueda por nombre | Decidido | 10 |
 | D-50 | Deshacer | Decidido | 10 |
 | D-51 | Abrir sin copias; assets no editables | Decidido | 10 |
@@ -1841,3 +1865,4 @@ Además, decidido al hacerlo:
 | D-94 | Qué espera al disco durante una avalancha | Decidido (set Q de la fase 1) | 3 |
 | D-95 | Buscar por nombre, barra de estado y notificaciones | Decidido (set R de la fase 1) | 10 |
 | D-96 | Deshacer 20 acciones y seguir en segundo plano | Decidido (set S de la fase 1) | 10 |
+| D-97 | Cierre por inactividad, apagado de fábrica; ayuda dentro de la app | Decidido (set T de la fase 1) | 10 |

@@ -264,8 +264,8 @@ function definicionMenus() {
       ["Carpeta compartida anterior", "Ctrl+Re Pág"],
     ]],
     ["Ayuda", [
-      ["Guía rápida", ""],
-      ["Qué se puede perder y qué no", ""],
+      ["Guía rápida", "", () => abrirAyuda("guia")],
+      ["Qué se puede perder y qué no", "", () => abrirAyuda("perder")],
       ["Atajos de teclado", "F1"],
       SEP,
       ["Buscar actualizaciones", "", PROX],
@@ -5414,6 +5414,173 @@ async function pintarGeneral(c) {
       "poner_arranque", "si", enWindows));
   }
   c.append(mensaje);
+  await pintarInactividad(c, s.seguir);
+}
+
+/** El cierre por inactividad (HU-1.49, D-97). De fábrica, nunca. */
+async function pintarInactividad(c, seguir) {
+  c.append(el("h2", { texto: "Si no hay nada que hacer" }));
+  let d;
+  try {
+    d = await invocar("inactividad");
+  } catch (e) {
+    c.append(el("p", { clase: "mensaje-error", texto: String(e) }));
+    return;
+  }
+  const mensaje = el("p", { attrs: { role: "status" } });
+  const radio = (valor, puesto) => {
+    const x = el("input", { type: "radio", attrs: { name: "inactividad", value: valor } });
+    x.checked = puesto;
+    x.disabled = d.avisos === "no_hay" && valor === "si";
+    return x;
+  };
+  const nunca = radio("no", !d.activo);
+  const cerrar = radio("si", d.activo);
+  const campo = (valor, que) => {
+    const x = el("input", { type: "number", clase: "minutos", attrs: { min: "1", max: String(d.maximo), "aria-label": que } });
+    x.value = valor;
+    x.disabled = !d.activo;
+    return x;
+  };
+  const avisar = campo(d.avisar, "Minutos hasta avisar");
+  const fin = campo(d.cerrar, "Minutos hasta cerrarse");
+  const guardar = async () => {
+    avisar.disabled = fin.disabled = !cerrar.checked;
+    try {
+      const v = await invocar("poner_inactividad", {
+        activo: cerrar.checked,
+        avisar: Math.trunc(Number(avisar.value)) || 0,
+        cerrar: Math.trunc(Number(fin.value)) || 0,
+      });
+      Object.assign(d, v);
+      mensaje.className = "mensaje-bien";
+      mensaje.textContent = "Guardado.";
+    } catch (e) {
+      mensaje.className = "mensaje-error";
+      mensaje.textContent = `No se ha guardado. ${e}`;
+    }
+  };
+  // «Nunca» tiene que poder elegirse aunque los minutos escritos no valgan.
+  nunca.addEventListener("change", () => {
+    avisar.value = d.avisar;
+    fin.value = d.cerrar;
+    guardar();
+  });
+  for (const x of [cerrar, avisar, fin]) x.addEventListener("change", guardar);
+  let nota = "Cerrada no guarda cada versión: al abrirla recoge cómo haya quedado cada archivo. Cuenta el tiempo con la ventana cerrada, sin tareas y sin cambios en tus carpetas.";
+  if (!seguir) nota = "Ahora no hace falta: la app ya se cierra al cerrar la ventana.";
+  c.append(el("div", { clase: "opcion-ajuste", attrs: { role: "radiogroup", "aria-label": "Si no hay nada que hacer" } },
+    el("label", {}, nunca, " No cerrar Atmosphere nunca"),
+    el("div", { clase: "opcion-minutos" },
+      el("label", {}, cerrar, " Cerrarla sola: avisar a los"),
+      avisar, el("span", { texto: "minutos y cerrar a los" }), fin, el("span", { texto: "minutos" })),
+    el("p", { clase: "tenue", texto: nota })));
+  if (d.avisos === "no_hay") {
+    c.append(el("p", { clase: "tenue", texto: "En este sistema Atmosphere todavía no puede avisar, así que no se cierra sola." }));
+  } else if (d.avisos === "apagados") {
+    c.append(el("p", { clase: "aviso-linea", texto: "(!) Las notificaciones de Atmosphere están apagadas en Windows. Mientras no pueda avisarte, no se cerrará. Se cambia en Configuración › Sistema › Notificaciones." }));
+  }
+  c.append(mensaje);
+}
+
+/** «Atmosphere se cerró sola a las 14:05», una vez, al volver a abrir la ventana. */
+async function decirCierrePorInactividad() {
+  let ms;
+  try {
+    ms = await invocar("cierre_por_inactividad");
+  } catch {
+    return; // Solo es un aviso.
+  }
+  if (!ms) return;
+  const f = new Date(ms);
+  const hora = f.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  const hoy = f.toDateString() === new Date().toDateString();
+  const dia = hoy ? "" : ` del ${f.toLocaleDateString("es-ES", { day: "numeric", month: "long" })}`;
+  avisar(`Atmosphere se cerró sola a las ${hora}${dia} por inactividad. De lo que cambiaste mientras tanto se recoge solo cómo ha quedado.`, {
+    clave: "cierre-inactividad",
+    ms: 15000,
+    acciones: [["Cambiarlo", () => abrirAjustes("general")]],
+  });
+}
+
+// ── Ayuda (HU-1.52, D-97) ───────────────────────────────────────────────────
+// Solo lo que ya hace la app (D-82). La tabla de «Qué se puede perder» es la de
+// GUIA-CONCEPTOS.md, apartado 7: una prueba comprueba que dicen lo mismo.
+
+const SE_PUEDE_PERDER = [
+  ["Cambias un texto o un documento de menos de 50 MB, desde cualquier programa", "No", "Lo anterior queda en el historial (de los documentos, las 10 últimas versiones)."],
+  ["Lo cambias varias veces con Atmosphere cerrada", "Sí", "Las versiones intermedias. Al abrirla se guarda cómo ha quedado."],
+  ["Cambias o eliminas desde otro programa un archivo de más de 50 MB", "Sí", "Lo que había antes. Queda anotado en la actividad."],
+  ["Cambias una foto o un vídeo desde otro programa", "Sí", "Lo que había antes. Queda anotado en la actividad."],
+  ["Sustituyes una foto o un vídeo desde Atmosphere", "No", "Lo anterior va a la papelera."],
+  ["Eliminas algo desde Atmosphere", "No", "Va a la papelera."],
+  ["Eliminas un texto o un documento en el Explorador", "No", "Va también a la papelera de Atmosphere."],
+  ["Eliminas una foto o un vídeo en el Explorador", "Sí", "Atmosphere no puede recuperarlo. Búscalo en la papelera de Windows."],
+  ["Se estropea el disco donde está la carpeta", "Sí", "Los archivos y todo su historial. Solo lo evita una copia de seguridad en otro disco."],
+  ["Un virus cifra los archivos de este equipo", "Sí", "También el historial. Solo lo evita una copia de seguridad en otro disco."],
+];
+
+const AYUDAS = [["guia", "Guía rápida"], ["perder", "Qué se puede perder y qué no"]];
+
+function abrirAyuda(cual) {
+  ventana.ayuda = cual;
+  ventana.vista = "ayuda";
+  marcarLateral();
+  document.getElementById("ruta").textContent = "Ayuda";
+  pintarNavegacion();
+  const barra = el("div", { clase: "pestanas pestanas-ajustes", attrs: { role: "tablist" } },
+    ...AYUDAS.map(([id, nombre]) => el("button", {
+      type: "button",
+      texto: nombre,
+      attrs: { role: "tab", "aria-selected": String(cual === id) },
+      on: { click: () => abrirAyuda(id) },
+    })));
+  const contenido = el("section", { clase: "ajustes-contenido ayuda" });
+  if (cual === "perder") pintarQueSePierde(contenido);
+  else pintarGuiaRapida(contenido);
+  const central = document.getElementById("central");
+  central.replaceChildren(el("div", { clase: "ajustes-carpeta" }, cabeceraVista("Ayuda", null), barra, contenido));
+  central.scrollTop = 0;
+}
+
+function pintarGuiaRapida(c) {
+  const parrafo = (titulo, ...textos) => c.append(
+    el("h2", { texto: titulo }), ...textos.map((t) => el("p", { texto: t })));
+  parrafo("1. Elige una carpeta",
+    "Archivo › Añadir carpeta compartida. La carpeta se queda donde está y la sigues usando como siempre, desde cualquier programa.",
+    "Atmosphere guarda su historial dentro de ella, en una carpeta oculta. Las fotos y los vídeos no se copian.");
+  parrafo("2. Trabaja como siempre",
+    "Cada vez que guardas un texto o un documento, Atmosphere guarda una versión. No tienes que hacer nada.",
+    "También con la ventana cerrada: sigue funcionando, con su icono junto al reloj.");
+  parrafo("3. Vuelve atrás cuando lo necesites",
+    "Selecciona un archivo y pulsa Ctrl+H para ver su historial. Ahí puedes comparar dos versiones y restaurar la que quieras. Restaurar no borra nada: crea una versión nueva.",
+    "Ctrl+Z deshace lo último que has hecho en Atmosphere, hasta 20 acciones.");
+  parrafo("4. Recupera lo eliminado",
+    "Lo que eliminas está en la papelera, en la barra de la izquierda. Desde ahí vuelve a su sitio.",
+    "Para ver una carpeta entera como estaba otro día, ábrela y pulsa Ctrl+Mayús+H.");
+  parrafo("5. Haz una copia de seguridad",
+    "Atmosphere protege de errores y de cambios que no querías. No protege de un disco que se estropea: el historial está en el mismo disco que los archivos.");
+  c.append(el("p", {}, boton("Qué se puede perder y qué no", () => abrirAyuda("perder"), "secundario")));
+}
+
+function pintarQueSePierde(c) {
+  c.append(
+    el("p", { texto: "Atmosphere protege de errores y de cambios que no querías, no de la rotura de un disco. Haz una copia de seguridad en otro disco." }),
+    el("div", { clase: "tabla-simple perder", attrs: { role: "table", "aria-label": "Qué se puede perder y qué no" } },
+      el("div", { clase: "ts-fila cabecera", attrs: { role: "row" } },
+        ...["Qué pasa", "¿Se pierde algo?"].map((t) => el("span", { texto: t, attrs: { role: "columnheader" } }))),
+      ...SE_PUEDE_PERDER.map(([que, si, detalle]) => el("div", { clase: "ts-fila", attrs: { role: "row" } },
+        el("span", { texto: que, attrs: { role: "cell" } }),
+        el("span", { attrs: { role: "cell" } },
+          el("strong", { clase: si === "Sí" ? "se-pierde" : "no-se-pierde", texto: `${si}.` }), ` ${detalle}`)))),
+    el("h2", { texto: "Las fotos, los vídeos y los archivos grandes" }),
+    el("p", { texto: "De las fotos, los vídeos y los archivos de más de 50 MB no se guardan versiones, para que no llenen el disco. Si los cambias o los eliminas desde otro programa, lo anterior no se puede recuperar en Atmosphere." }),
+    el("p", { texto: "Hazlo desde Atmosphere y lo anterior se podrá recuperar. Los 50 MB se cambian en los ajustes de cada carpeta, en Versiones y protección." }),
+    el("p", { texto: "Tampoco se guarda historial de lo que tus reglas ignoran o marcan como «Sin historial»." }),
+    el("h2", { texto: "El freno de seguridad" }),
+    el("p", { texto: "Si en 5 minutos se cambian o se eliminan más de 100 archivos de una carpeta, Atmosphere te avisa. Puede ser un virus que los está cifrando, o que has eliminado la carpeta que no era." }),
+    el("p", { texto: "Solo avisa: no para nada. En Aprobaciones ves qué ha cambiado y puedes restaurar de una vez lo eliminado. Añadir archivos no cuenta." }),
+    el("p", {}, boton("Cambiar el número", () => abrirAjustes("proteccion"), "secundario")));
 }
 
 function pintarEsteEquipo(c, datos) {
@@ -6733,6 +6900,7 @@ async function arrancar() {
     if (v.espacio) Object.assign(exp, { espacio: v.espacio, carpeta: await sigueAhi(v.espacio, v.carpeta) });
     await mostrarPaso(inicio.paso);
     if (v.ir) irDesdeAviso(v.ir, v.ir_espacio);
+    if (inicio.paso === "terminado") decirCierrePorInactividad();
   } catch (e) {
     mostrarFallo(`El núcleo no respondió: ${e}`);
   }

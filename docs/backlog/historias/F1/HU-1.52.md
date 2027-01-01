@@ -4,7 +4,7 @@ titulo: Ayuda dentro de la app
 fase: 1
 epica: E1.1 Esqueleto de la app
 tamano: S
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.46]
 vistas: [V-15]
 avisos: []
@@ -28,4 +28,4 @@ avisos: []
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2027-01-01, set T (`D-97`): la vista Ayuda, en `app/ui/main.js` (`abrirAyuda`). Solo las filas de la tabla que ya se cumplen en la fase 1; `app/tests/ayuda.rs` las compara con GUIA-CONCEPTOS, que ahora lleva la fase de cada fila. «Atajos de teclado» (`F1`) es de HU-1.50, set U.

@@ -6,7 +6,8 @@
 //!   sin empaquetar. No hace falta administrador. Si quien usa el equipo las tiene apagadas,
 //!   no salen y [`Avisador::permitidas`] lo dice: Atmosphere no cambia ese ajuste.
 //! - **macOS.** Pendiente: el sistema solo las admite de una app empaquetada y firmada.
-//! - **Linux** (solo pruebas): no hay.
+//! - **Linux** (solo pruebas): no hay. En depuración, con [`VARIABLE_AVISOS`], se escriben en
+//!   un archivo, para probar lo que pasa antes y después sin Windows.
 //!
 //! El texto va siempre como texto (nodos del XML), nunca pegado dentro del XML: un archivo
 //! puede llamarse `<action>`.
@@ -15,6 +16,23 @@ use std::io;
 
 /// Con quién salen las notificaciones de la app.
 pub const NOMBRE: &str = "app.atmosphere.desktop";
+
+/// Solo fuera de Windows y en depuración: el archivo donde se escriben en vez de enseñarse.
+/// Escribir el nombre de un botón en el mismo nombre con `.pulsa` es pulsarlo.
+pub const VARIABLE_AVISOS: &str = "ATMOSPHERE_AVISOS";
+
+/// Un botón de una notificación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Boton {
+    /// Lo que recibe quien la enseñó al pulsarlo.
+    pub nombre: &'static str,
+    /// Lo que se lee.
+    pub texto: &'static str,
+}
+
+/// Lo que se llama al pulsar una notificación: con el nombre del botón, o vacío si se ha
+/// pulsado fuera de ellos.
+pub type AlPulsar = Box<dyn Fn(&str) + Send + Sync>;
 
 /// Quien enseña las notificaciones. Guarda las que ha enseñado: en Windows, el clic en una solo
 /// llega mientras exista.
@@ -50,7 +68,32 @@ impl Avisador {
         al_pulsar: Box<dyn Fn() + Send + Sync>,
     ) -> io::Result<()> {
         let corta: String = etiqueta.chars().take(64).collect();
-        self.0.mostrar(&corta, titulo, texto, al_pulsar)
+        self.0
+            .mostrar(&corta, titulo, texto, &[], Box::new(move |_| al_pulsar()))
+    }
+
+    /// Como [`Avisador::mostrar`], con botones. Se queda en la pantalla hasta que se contesta
+    /// o se quita con [`Avisador::quitar`]: es para lo que pide una respuesta.
+    ///
+    /// # Errors
+    ///
+    /// Los del sistema.
+    pub fn preguntar(
+        &mut self,
+        etiqueta: &str,
+        titulo: &str,
+        texto: &str,
+        botones: &[Boton],
+        al_pulsar: AlPulsar,
+    ) -> io::Result<()> {
+        let corta: String = etiqueta.chars().take(64).collect();
+        self.0.mostrar(&corta, titulo, texto, botones, al_pulsar)
+    }
+
+    /// Quita una, esté en la pantalla o en el centro de notificaciones. Si ya no está, nada.
+    pub fn quitar(&mut self, etiqueta: &str) {
+        let corta: String = etiqueta.chars().take(64).collect();
+        self.0.quitar(&corta);
     }
 
     /// Las que siguen en el centro de notificaciones: título y texto.
@@ -87,12 +130,13 @@ pub fn olvidar(id: &str) -> io::Result<()> {
 mod so {
     use std::io;
 
+    use super::{AlPulsar, Boton};
     use windows::core::{IInspectable, Interface, HSTRING};
     use windows::Data::Xml::Dom::{IXmlNode, XmlDocument};
     use windows::Foundation::TypedEventHandler;
     use windows::UI::Notifications::{
-        NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
-        ToastTemplateType,
+        NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+        ToastNotifier, ToastTemplateType,
     };
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
@@ -106,7 +150,7 @@ mod so {
     pub(super) struct Avisador {
         id: HSTRING,
         notificador: ToastNotifier,
-        guardadas: Vec<ToastNotification>,
+        guardadas: Vec<(String, ToastNotification)>,
     }
 
     impl std::fmt::Debug for Avisador {
@@ -193,12 +237,39 @@ mod so {
         }
     }
 
-    fn documento(titulo: &str, texto: &str) -> windows::core::Result<XmlDocument> {
+    fn documento(
+        titulo: &str,
+        texto: &str,
+        botones: &[Boton],
+    ) -> windows::core::Result<XmlDocument> {
         let xml = ToastNotificationManager::GetTemplateContent(ToastTemplateType::ToastText02)?;
         let huecos = xml.GetElementsByTagName(&HSTRING::from("text"))?;
         for (i, t) in (0u32..).zip([titulo, texto]) {
             let nodo: IXmlNode = xml.CreateTextNode(&HSTRING::from(t))?.cast()?;
             huecos.Item(i)?.AppendChild(&nodo)?;
+        }
+        if !botones.is_empty() {
+            let poner = |e: &windows::Data::Xml::Dom::XmlElement, k: &str, v: &str| {
+                e.SetAttribute(&HSTRING::from(k), &HSTRING::from(v))
+            };
+            // Los botones son de las notificaciones de ahora, no de las plantillas antiguas.
+            let cuerpo = xml
+                .GetElementsByTagName(&HSTRING::from("binding"))?
+                .Item(0)?
+                .cast()?;
+            poner(&cuerpo, "template", "ToastGeneric")?;
+            let raiz = xml.DocumentElement()?;
+            // Se queda en la pantalla: quien la espera puede no estar delante.
+            poner(&raiz, "scenario", "reminder")?;
+            let acciones = xml.CreateElement(&HSTRING::from("actions"))?;
+            for b in botones {
+                let accion = xml.CreateElement(&HSTRING::from("action"))?;
+                poner(&accion, "content", b.texto)?;
+                poner(&accion, "arguments", b.nombre)?;
+                poner(&accion, "activationType", "foreground")?;
+                acciones.AppendChild(&accion)?;
+            }
+            raiz.AppendChild(&acciones)?;
         }
         Ok(xml)
     }
@@ -217,9 +288,11 @@ mod so {
         }
 
         pub(super) fn permitidas(&self) -> bool {
+            // Un error no es que estén apagadas: Windows puede no conocer todavía a una app sin
+            // instalador que no ha enseñado ninguna. Si no se puede, lo dirá `mostrar`.
             self.notificador
                 .Setting()
-                .is_ok_and(|s| s == NotificationSetting::Enabled)
+                .map_or(true, |s| s == NotificationSetting::Enabled)
         }
 
         pub(super) fn mostrar(
@@ -227,14 +300,23 @@ mod so {
             etiqueta: &str,
             titulo: &str,
             texto: &str,
-            al_pulsar: Box<dyn Fn() + Send + Sync>,
+            botones: &[Boton],
+            al_pulsar: AlPulsar,
         ) -> io::Result<()> {
             let hacer = || -> windows::core::Result<ToastNotification> {
-                let t = ToastNotification::CreateToastNotification(&documento(titulo, texto)?)?;
+                let xml = documento(titulo, texto, botones)?;
+                let t = ToastNotification::CreateToastNotification(&xml)?;
                 t.SetTag(&HSTRING::from(etiqueta))?;
                 t.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
-                    move |_, _| {
-                        al_pulsar();
+                    move |_, x| {
+                        // Qué botón: lo que se puso en `arguments`.
+                        let cual = x
+                            .as_ref()
+                            .and_then(|x| x.cast::<ToastActivatedEventArgs>().ok())
+                            .and_then(|x| x.Arguments().ok())
+                            .map(|x| x.to_string())
+                            .unwrap_or_default();
+                        al_pulsar(&cual);
                         Ok(())
                     },
                 ))?;
@@ -245,8 +327,18 @@ mod so {
             if self.guardadas.len() >= GUARDADAS {
                 self.guardadas.remove(0);
             }
-            self.guardadas.push(t);
+            self.guardadas.push((etiqueta.to_string(), t));
             Ok(())
+        }
+
+        pub(super) fn quitar(&mut self, etiqueta: &str) {
+            // `Hide` la quita de la pantalla y del centro.
+            self.guardadas.retain(|(e, t)| {
+                if e == etiqueta {
+                    let _ = self.notificador.Hide(t);
+                }
+                e != etiqueta
+            });
         }
 
         pub(super) fn en_el_centro(&self) -> io::Result<Vec<(String, String)>> {
@@ -282,10 +374,35 @@ mod so {
 
         #[test]
         fn el_texto_va_como_texto() {
-            let xml = documento("<action>&", "uno \"dos\" <tres/>").unwrap();
+            let xml = documento("<action>&", "uno \"dos\" <tres/>", &[]).unwrap();
             let s = xml.GetXml().unwrap().to_string();
             assert!(s.contains("&lt;action&gt;&amp;"), "{s}");
             assert!(!s.contains("<tres"), "{s}");
+            assert!(!s.contains("<actions"), "{s}");
+        }
+
+        /// A-41: los dos botones, cada uno con su nombre, y se queda hasta que se contesta.
+        #[test]
+        fn hu149_los_botones() {
+            let botones = [
+                Boton {
+                    nombre: "seguir",
+                    texto: "Seguir abierta",
+                },
+                Boton {
+                    nombre: "cerrar",
+                    texto: "Cerrar ahora",
+                },
+            ];
+            let s = documento("uno", "dos", &botones).unwrap().GetXml().unwrap();
+            let s = s.to_string();
+            assert!(s.contains("scenario=\"reminder\""), "{s}");
+            assert!(s.contains("template=\"ToastGeneric\""), "{s}");
+            assert_eq!(s.matches("<action ").count(), 2, "{s}");
+            for b in botones {
+                assert!(s.contains(&format!("content=\"{}\"", b.texto)), "{s}");
+                assert!(s.contains(&format!("arguments=\"{}\"", b.nombre)), "{s}");
+            }
         }
     }
 }
@@ -293,15 +410,16 @@ mod so {
 #[cfg(not(windows))]
 mod so {
     use std::io;
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::time::Duration;
 
+    use super::{AlPulsar, Boton, VARIABLE_AVISOS};
+
+    /// Las escribe en un archivo: una línea por cada una que se enseña o se quita.
     #[derive(Debug)]
-    pub(super) enum Avisador {}
-
-    fn no_hay() -> io::Error {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "este sistema no tiene notificaciones de Atmosphere todavía",
-        )
+    pub(super) struct Avisador {
+        archivo: PathBuf,
     }
 
     pub(super) fn olvidar(_id: &str) -> io::Result<()> {
@@ -310,29 +428,66 @@ mod so {
 
     impl Avisador {
         pub(super) fn nuevo(_id: &str, _visible: &str) -> io::Result<Self> {
-            Err(no_hay())
+            cfg!(debug_assertions)
+                .then(|| std::env::var_os(VARIABLE_AVISOS))
+                .flatten()
+                .map(|a| Self { archivo: a.into() })
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "este sistema no tiene notificaciones de Atmosphere todavía",
+                    )
+                })
         }
 
+        fn escribir(&self, que: &[&str]) -> io::Result<()> {
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.archivo)?;
+            writeln!(f, "{}", que.join("\t"))
+        }
+
+        // Como si se apagaran en el sistema: el mismo nombre con `.apagadas`.
         pub(super) fn permitidas(&self) -> bool {
-            match *self {}
+            !self.archivo.with_extension("apagadas").exists()
         }
 
         pub(super) fn mostrar(
             &mut self,
-            _etiqueta: &str,
-            _titulo: &str,
-            _texto: &str,
-            _al_pulsar: Box<dyn Fn() + Send + Sync>,
+            etiqueta: &str,
+            titulo: &str,
+            texto: &str,
+            botones: &[Boton],
+            al_pulsar: AlPulsar,
         ) -> io::Result<()> {
-            match *self {}
+            let b: Vec<&str> = botones.iter().map(|b| b.texto).collect();
+            self.escribir(&["sale", etiqueta, titulo, texto, &b.join("|")])?;
+            if botones.is_empty() {
+                return Ok(());
+            }
+            let pulsa = self.archivo.with_extension("pulsa");
+            std::thread::spawn(move || loop {
+                if let Ok(cual) = std::fs::read_to_string(&pulsa) {
+                    let _ = std::fs::remove_file(&pulsa);
+                    al_pulsar(cual.trim());
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            });
+            Ok(())
+        }
+
+        pub(super) fn quitar(&mut self, etiqueta: &str) {
+            let _ = self.escribir(&["se quita", etiqueta]);
         }
 
         pub(super) fn en_el_centro(&self) -> io::Result<Vec<(String, String)>> {
-            match *self {}
+            Ok(Vec::new())
         }
 
         pub(super) fn quitar_todas(&mut self) -> io::Result<()> {
-            match *self {}
+            Ok(())
         }
     }
 }

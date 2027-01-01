@@ -18,16 +18,18 @@ pub mod nucleo;
 use std::collections::BTreeMap;
 
 use atmosphere_platform::instancia::{self, Orden, Unica};
+use atmosphere_platform::notificaciones::{Avisador, Boton, NOMBRE};
 use bandeja::{Bandeja, Volver, NOMBRE_ARRANQUE};
 use nucleo::{
     AbiertoVista, ActividadVista, Ajustes, AjustesVista, AlDia, AnalisisVista, AntivirusVista,
     AprobacionesVista, Aviso, BusquedaVista, CambioAjustes, CambioVista, CambiosFreno, Candidatura,
     CarpetaPasadoVista, ComoAbrir, ComoEstabaVista, ComparacionVista, ComprobacionVista, Cuando,
     DetalleVista, DiferenciasVista, FilaPapelera, FiltroVista, GrandeVista, HistorialVista,
-    InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, LineaDelTiempoVista,
-    NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar, PasadoVista, PlanVista,
-    PreviaVista, ProtegidoVista, ReglasVista, RestauracionVista, RestauradoFreno, RestauradoVista,
-    Resultado, SegundoPlanoVista, UbicacionVista, Vista,
+    Inactividad, InactividadVista, InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio,
+    LineaDelTiempoVista, NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar,
+    PasadoVista, PasoInactividad, PlanVista, PreviaVista, ProtegidoVista, ReglasVista,
+    RestauracionVista, RestauradoFreno, RestauradoVista, Resultado, SegundoPlanoVista,
+    UbicacionVista, Vista,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -1056,25 +1058,127 @@ async fn poner_arranque(app: AppHandle, si: bool) -> Resultado<SegundoPlanoVista
     .await?
 }
 
+/// Ajustes › General: el cierre por inactividad y si se puede avisar.
+#[derive(serde::Serialize)]
+struct InactividadAjustes {
+    #[serde(flatten)]
+    vista: InactividadVista,
+    /// `no_hay`, `apagados` o `si`.
+    avisos: &'static str,
+}
+
+#[tauri::command]
+async fn inactividad(app: AppHandle) -> Resultado<InactividadAjustes> {
+    let avisos = app.state::<Bandeja>().avisos();
+    let vista = en_segundo_plano(app, |n| n.inactividad()).await??;
+    Ok(InactividadAjustes { vista, avisos })
+}
+
+#[tauri::command]
+async fn poner_inactividad(
+    app: AppHandle,
+    activo: bool,
+    avisar: u32,
+    cerrar: u32,
+) -> Resultado<InactividadVista> {
+    en_segundo_plano(app, move |n| n.poner_inactividad(activo, avisar, cerrar)).await?
+}
+
+/// Cuándo se cerró sola por inactividad, una vez.
+#[tauri::command]
+async fn cierre_por_inactividad(app: AppHandle) -> Resultado<Option<i64>> {
+    en_segundo_plano(app, |n| n.tomar_cierre_por_inactividad()).await?
+}
+
+/// A-41: la etiqueta de la notificación y sus botones.
+const INACTIVA: &str = "inactiva";
+const BOTONES_INACTIVA: [Boton; 2] = [
+    Boton {
+        nombre: "seguir",
+        texto: "Seguir abierta",
+    },
+    Boton {
+        nombre: "cerrar",
+        texto: "Cerrar ahora",
+    },
+];
+
+/// Cuenta la inactividad y hace lo que toque (HU-1.49, `D-97`).
+fn atender_inactividad(
+    app: &AppHandle,
+    cuenta: &mut Inactividad,
+    avisador: Option<&mut Avisador>,
+    espacios: &[nucleo::InfoEspacio],
+) {
+    let b = app.state::<Bandeja>();
+    let n = app.state::<Nucleo>();
+    if b.tomar_seguir() {
+        cuenta.seguir();
+    }
+    let hay_ventana = app.get_webview_window("main").is_some();
+    let puede = b.avisos() == "si";
+    match n.mirar_inactividad(cuenta, hay_ventana, espacios, puede) {
+        PasoInactividad::Nada => {}
+        PasoInactividad::Avisar { titulo, texto } => {
+            let Some(avisador) = avisador else { return };
+            let otra = app.clone();
+            let al_pulsar = Box::new(move |cual: &str| match cual {
+                "cerrar" => bandeja::salir_desde_el_icono(&otra),
+                "seguir" => otra.state::<Bandeja>().pedir_seguir(),
+                _ => bandeja::abrir(&otra, "", ""),
+            });
+            // Si no se puede enseñar, no cuenta como avisado y no se cierra.
+            if avisador
+                .preguntar(INACTIVA, &titulo, &texto, &BOTONES_INACTIVA, al_pulsar)
+                .is_ok()
+            {
+                cuenta.avisado();
+            }
+        }
+        PasoInactividad::Retirar => {
+            if let Some(a) = avisador {
+                a.quitar(INACTIVA);
+            }
+        }
+        PasoInactividad::Cerrar => {
+            if let Some(a) = avisador {
+                a.quitar(INACTIVA);
+            }
+            n.cerrada_por_inactividad();
+            bandeja::salir(app);
+            cuenta.seguir();
+        }
+    }
+}
+
 /// Cada cuánto se mira si hay algo que avisar.
 const MIRAR_NOVEDADES: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// El icono de junto al reloj y las notificaciones del sistema (V-15-E07, `D-95`, `D-96`): lo
 /// importante, si la ventana no está delante. Con ella delante, lo mismo sale dentro.
 fn empezar_avisos(app: AppHandle) -> std::io::Result<()> {
-    use atmosphere_platform::notificaciones::{Avisador, NOMBRE};
     std::thread::Builder::new()
         .name("atm-avisos".into())
         .spawn(move || {
             // Donde todavía no hay (macOS), todo se ve dentro de la ventana.
             let mut avisador = Avisador::nuevo(NOMBRE, "Atmosphere").ok();
             let mut pintado = None;
+            let mut cuenta = Inactividad::default();
             loop {
+                let permitidas = avisador.as_ref().is_some_and(Avisador::permitidas);
+                app.state::<Bandeja>()
+                    .poner_avisos(avisador.is_some(), permitidas);
                 std::thread::sleep(MIRAR_NOVEDADES);
                 let Some(n) = app.try_state::<Nucleo>() else {
                     return;
                 };
-                let ahora = nucleo::icono(&n.espacios(), n.error().is_some());
+                let espacios = n.espacios();
+                atender_inactividad(&app, &mut cuenta, avisador.as_mut(), &espacios);
+                let mut ahora = nucleo::icono(&espacios, n.error().is_some());
+                if let (Some(t), nucleo::EstadoIcono::Normal) = (cuenta.texto_icono(), ahora.estado)
+                {
+                    ahora.texto = t;
+                }
                 bandeja::pintar_icono(&app, &mut pintado, ahora);
                 let nuevas = n.novedades();
                 let delante = app.get_webview_window("main").is_some_and(|v| {
@@ -1270,7 +1374,10 @@ pub fn run() {
             volver,
             segundo_plano,
             poner_segundo_plano,
-            poner_arranque
+            poner_arranque,
+            inactividad,
+            poner_inactividad,
+            cierre_por_inactividad
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Atmosphere")

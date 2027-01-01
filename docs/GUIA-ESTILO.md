@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | v1.8 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, M, `D-87`, N y O, `D-88` y `D-89`, P, `D-90` y `D-91`, Q, `D-93`, y R, `D-95`) |
+| **Estado** | v1.9 (set H2 de la fase 1, 2026-12-16, `D-82`, HU-1.55; ampliada en los sets I, `D-83`, J, `D-84`, K, `D-85`, L, `D-86`, M, `D-87`, N y O, `D-88` y `D-89`, P, `D-90` y `D-91`, Q, `D-93`, y R, `D-95`) |
 | **Dónde vive** | `app/ui/estilo.css` (las fichas, al principio); esta guía explica cómo se usan |
 | **Lo comprueba** | `app/tests/fase1_set_h2.rs` (fichas, modo oscuro, contraste, foco, sin estilos en línea) |
 | **Se apoya en** | [INTERFAZ.md](INTERFAZ.md) (qué hay en cada pantalla y sus textos) · ARQ 9.8 (política de contenido de la ventana) |
@@ -198,3 +198,4 @@ El interlineado es 1,4 (1,5 en párrafos de diálogos). Las cifras que se compar
 | 1.6 | 2026-12-27 | Set Q: menú contextual (`D-93`). |
 | 1.7 | 2026-12-30 | Set R: resultados de búsqueda, anillo y barra de avance pequeña, y cuánto duran las notificaciones (`D-95`). |
 | 1.8 | 2026-12-30 | Set S: opciones de Ajustes › General (`opcion-ajuste`) y las marcas del icono junto al reloj (`D-96`). |
+| 1.9 | 2027-01-01 | Set T: números dentro de una frase (`opcion-minutos`), un aviso dentro de los ajustes (`aviso-linea`) y la tabla de la ayuda (`perder`), con «Sí» y «No» escritos además del color (`D-97`). |

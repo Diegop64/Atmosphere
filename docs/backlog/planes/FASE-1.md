@@ -554,7 +554,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2027-01-01, en `pruebas-2027-01-01_131608` (413 de 413, con las baterías S y T). Batería T, 8 pasos, con la app de verdad en su proceso y 1 y 2 minutos puestos en Ajustes: con archivos cambiando o con la ventana abierta no se cierra; sin nada que hacer, a los 125 s del último cambio y a los 121 s de cerrar la ventana, en orden; al volver recoge lo que cambió. Saltado en Windows: pulsar los dos botones de la notificación, que una prueba no puede (en Linux, con las notificaciones escritas en un archivo, pasa). Los 5 y 20 minutos de verdad, comprobados en Linux (302 y 1 204 s). La batería encontró que se cerraba hasta 2 s antes de tiempo; arreglado. **Pendiente del usuario:** los botones, a mano, y en Windows la prueba extensa (`-Completas 1t -Extensas`). En el Mac no hay cierre: todavía no hay notificaciones. Decisión en `D-97`. |
 | **Historias** | [HU-1.49](../historias/F1/HU-1.49.md) Aviso y cierre por inactividad (M) · [HU-1.52](../historias/F1/HU-1.52.md) Ayuda dentro de la app (S) — 3 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.13 · `INTERFAZ.md`, solo las fichas V-13, V-15 |
@@ -566,7 +567,7 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 **Cómo verificarlo:**
 
 1. Cada casilla de "Cómo se comprueba en la app" de las historias del set, hecha en el PC.
-2. Con la ventana cerrada y sin actividad, avisa a los 5 minutos y se cierra a los 20.
+2. Activado en Ajustes (de fábrica no se cierra nunca, `D-97`), con la ventana cerrada y sin actividad, avisa a los 5 minutos y se cierra a los 20 (`-Extensas`).
 3. `.\pruebas` en verde, con los tests nuevos de cada historia (`D-57`).
 4. `python scripts\comprobar_referencias.py` sin fallos.
 

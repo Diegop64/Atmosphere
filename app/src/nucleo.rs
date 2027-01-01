@@ -33,6 +33,7 @@ mod fondo;
 mod freno;
 mod grandes;
 mod historial;
+mod inactividad;
 mod marco;
 mod organizar;
 mod papelera;
@@ -69,6 +70,7 @@ pub use historial::{
     nombre_de_version, ComparacionVista, EventoVista, FilaVista, HistorialVista, LadoVista,
     LineaVista, VersionVista, CARPETA_ABIERTAS,
 };
+pub use inactividad::{Inactividad, InactividadVista, PasoInactividad};
 pub use marco::{marco, AlDia, DiscoMarco, Marco, Novedad, TareaMarco, VersionGuardada};
 pub use organizar::{NombreVista, OrganizadoVista};
 pub use papelera::{FilaPapelera, PapeleraVista, ParaEnviar, RestauradoVista};

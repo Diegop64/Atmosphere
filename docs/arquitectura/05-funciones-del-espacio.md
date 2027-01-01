@@ -83,7 +83,7 @@ El mismo análisis, sin el antivirus, se puede repetir desde la ficha del espaci
 - **Versiones:** solo con la app en marcha se registra cada guardado de un archivo. Con la app cerrada, los cambios se recogen al volver a abrirla y de varios guardados solo queda el último estado.
 - **Disponibilidad:** un equipo con la app cerrada no ofrece sus carpetas compartidas a los demás.
 
-**Cierre por inactividad.** Para que no se quede abierta sin motivo:
+**Cierre por inactividad.** De fábrica, la app no se cierra nunca sola (`D-97`). Quien no quiera tenerla abierta sin motivo lo activa en Ajustes, con estos tiempos ya puestos:
 
 | Momento | Qué ocurre |
 |---|---|
@@ -92,7 +92,9 @@ El mismo análisis, sin el antivirus, se puede repetir desde la ficha del espaci
 
 - **Inactiva** significa, a la vez: ventana cerrada, ninguna tarea ni transferencia en curso, ningún cambio detectado en las carpetas compartidas, y ningún otro equipo conectado o pidiendo algo.
 - Cualquier actividad reinicia la cuenta. "Seguir abierta" también.
-- Los dos tiempos son ajustes de la app, y existe **"no cerrar nunca"**.
+- Los dos tiempos son ajustes de la app. **"No cerrar nunca"** es lo que viene puesto.
+- **Nunca se cierra sin haber avisado:** si no puede enseñar la notificación, sigue abierta. El tiempo con el equipo suspendido no cuenta.
+- Al volver a abrir la ventana, dice una vez cuándo se cerró sola.
 - Si el equipo guarda carpetas que usan otros equipos, el aviso lo dice: al cerrarse, esas carpetas dejan de estar disponibles para ellos hasta que se vuelva a abrir. Para ese equipo lo recomendable es "no cerrar nunca".
 - Al volver a abrir, se recogen los cambios hechos entretanto (6.5).
 
