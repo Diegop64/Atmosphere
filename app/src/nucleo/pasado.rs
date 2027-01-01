@@ -214,6 +214,8 @@ pub struct ComoEstabaVista {
     pub estado: &'static str,
     /// La notificación.
     pub aviso: String,
+    /// Qué número de acción es, para «Deshacer» (HU-1.47).
+    pub numero: Option<u64>,
 }
 
 // ── De dónde sale un contenido ──────────────────────────────────────────────────────────
@@ -702,6 +704,7 @@ impl Nucleo {
             let r = self.restaurar(espacio, elemento, numero)?;
             return Ok(ComoEstabaVista {
                 estado: r.estado,
+                numero: r.numero,
                 aviso: match r.version {
                     Some(n) => format!(
                         "«{}» restaurado como estaba: es la v{n}, con el contenido de la v{numero}",
@@ -719,8 +722,10 @@ impl Nucleo {
             &DiscoDeLaApp { raiz: &raiz },
         )
         .map_err(texto)?;
+        let deshacer = self.apuntar_restaurado(espacio, &e.file_id, &r)?;
         Ok(ComoEstabaVista {
             estado: "hecha",
+            numero: deshacer,
             aviso: format!(
                 "{} de la papelera, con el contenido de la v{numero}",
                 super::papelera::aviso_de(&r)
@@ -809,7 +814,7 @@ impl Nucleo {
         let destino = unir(&p.donde, &nombre);
         let (piezas, no) = (p.piezas, p.no_conservados);
         lanzar_tanda(
-            &a,
+            (&a, &self.deshacer),
             &cola,
             &raiz,
             atmosphere_core::anadir::Recogido::default(),

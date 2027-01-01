@@ -579,7 +579,7 @@ Archivo: [esquema/migraciones/space-9.sql](esquema/migraciones/space-9.sql) (`D-
 - **Permisos (P-19):** el esquema rechaza un permiso sin `ver` y `auditar` sin `leer`.
 - **Una carpeta ofrecida no se usa hasta aceptarla** (`D-65`): con `state = 'ofrecida'` no hay réplica, ni bandeja, ni testigo. Al aceptar pasa a `activo`; al rechazar, a `rechazada`, y solo se vuelve a preguntar si su `SPACE_STATE` cambia.
 - **Contra volver a un registro anterior (RP-25):** el mayor `admin_numero` firmado no se guarda aquí, sino en el almacén seguro del sistema, y se compara al arrancar.
-- **Ajustes de la app en `settings`** (clave y valor por defecto): `brake_count` = 100 (archivos en 5 minutos; 0 desactiva el freno), `brake_since` (desde cuándo cuenta, `D-91`), `idle_warn_min` = 5, `idle_close_min` = 20 (0 = no cerrar nunca), `run_in_background` = 1, `start_with_system` = 1, `cache_max_bytes`, `sent_max_bytes`.
+- **Ajustes de la app en `settings`** (clave y valor por defecto): `brake_count` = 100 (archivos en 5 minutos; 0 desactiva el freno), `brake_since` (desde cuándo cuenta, `D-91`), `idle_warn_min` = 5, `idle_close_min` = 20 (0 = no cerrar nunca), `run_in_background` = 1 (y `run_in_background_told` = 1 cuando ya se ha explicado, A-20), `start_with_system` (sin usar: abrir con el equipo se guarda donde lo mira el sistema; en Windows, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `D-96`), `cache_max_bytes`, `sent_max_bytes`.
 
 ### 4.3 Esquema
 

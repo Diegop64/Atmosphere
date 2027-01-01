@@ -4,7 +4,7 @@ titulo: Seguir funcionando al cerrar la ventana
 fase: 1
 epica: E1.1 Esqueleto de la app
 tamano: M
-estado: pendiente
+estado: hecha
 depende_de: [HU-1.12, HU-1.46]
 vistas: [V-15, V-13]
 avisos: [A-20]
@@ -31,4 +31,5 @@ avisos: [A-20]
 
 ## Notas de desarrollo
 
-_Espacio para decisiones, dudas y enlaces al código durante el trabajo._
+- 2026-12-30, set S (`D-96`): abrir con el equipo queda **apagado de fábrica** hasta que haya instalador (decisión del usuario); en el Mac, pendiente. Al cerrar la ventana se quita del todo y al abrirla vuelve a donde estaba. Una sola Atmosphere a la vez. Código: `app/src/bandeja.rs`, `app/src/nucleo/segundo_plano.rs`, `platform/src/{instancia,arranque}.rs`.
+- 2027-01-01: comprobado en Windows por la batería S, con la app de verdad. Para saber si hay ventana no vale `MainWindowHandle`: `tao` tiene siempre otra, invisible, que Windows da por visible.

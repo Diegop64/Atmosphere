@@ -78,7 +78,7 @@ El mismo análisis, sin el antivirus, se puede repetir desde la ficha del espaci
 
 ### 6.13 Segundo plano e inactividad (`D-48`)
 
-**Cerrar la ventana no cierra la app.** Sigue en segundo plano, con un icono junto al reloj, y arranca con el equipo (desactivable). Es necesario por dos motivos:
+**Cerrar la ventana no cierra la app.** Sigue en segundo plano, con un icono junto al reloj, y puede arrancar con el equipo (apagado de fábrica hasta que haya instalador, `D-96`). Solo hay una Atmosphere abierta a la vez sobre los mismos datos. Es necesario por dos motivos:
 
 - **Versiones:** solo con la app en marcha se registra cada guardado de un archivo. Con la app cerrada, los cambios se recogen al volver a abrirla y de varios guardados solo queda el último estado.
 - **Disponibilidad:** un equipo con la app cerrada no ofrece sus carpetas compartidas a los demás.
@@ -106,9 +106,9 @@ El mismo análisis, sin el antivirus, se puede repetir desde la ficha del espaci
 
 ### 6.15 Deshacer (`D-50`)
 
-- Se deshacen las acciones hechas **desde la app, en esta sesión**: enviar a la papelera, renombrar, mover, crear carpeta, añadir archivos y restaurar una versión. Hasta las últimas 20, de la más reciente a la más antigua.
+- Se deshacen las acciones hechas **desde la app, en esta sesión**: enviar a la papelera y restaurar de ella, renombrar, mover, crear carpeta, añadir archivos, restaurar una versión o una carpeta como estaba, y proteger (`D-96`). Hasta las últimas 20, de la más reciente a la más antigua.
 - Deshacer es una operación nueva e inversa (`D-07`): queda en el registro y no borra historial.
-- Si el elemento cambió después de la acción, deshacer se rechaza y explica por qué.
+- Si el elemento cambió después de la acción, deshacer se rechaza y explica por qué. Excepción: lo renombrado o movido que solo se ha editado vuelve a su sitio con lo editado.
 - No deshace cambios hechos fuera de la app ni por otros equipos: para eso están el historial y la papelera.
 
 ### 6.16 Abrir archivos (`D-51`)

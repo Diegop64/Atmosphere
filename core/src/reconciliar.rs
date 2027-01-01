@@ -218,6 +218,8 @@ struct Fila {
     nombre: String,
     /// Su ruta con los nombres tal como están en la lista (puede diferir de la buscada).
     ruta: String,
+    /// Marcada como choque: hay otra con la misma clave (`D-84`).
+    choque: bool,
 }
 
 /// Busca entradas por ruta, componente a componente, con una caché para el grupo.
@@ -236,6 +238,7 @@ impl Buscador<'_> {
                 excluida: false,
                 nombre: String::new(),
                 ruta: String::new(),
+                choque: false,
             }));
         }
         if let Some(f) = self.cache.get(ruta) {
@@ -249,10 +252,16 @@ impl Buscador<'_> {
                     .query_row(
                         // Con la misma clave puede haber, además de la compartible, otras
                         // marcadas como choque (`D-84`): primero la del nombre exacto.
-                        "SELECT file_id, kind = 'carpeta', excluded, name FROM entries
+                        "SELECT file_id, kind = 'carpeta', excluded, name,
+                             name_problem IS ?4 FROM entries
                       WHERE parent_id = ?1 AND name_key = ?2 AND deleted = 0
                       ORDER BY name = ?3 DESC, shareable DESC LIMIT 1",
-                        params![&p.file_id[..], nombres::clave(nombre), nombre],
+                        params![
+                            &p.file_id[..],
+                            nombres::clave(nombre),
+                            nombre,
+                            nombres::CHOQUE
+                        ],
                         |f| {
                             let n: String = f.get(3)?;
                             Ok(Fila {
@@ -265,6 +274,7 @@ impl Buscador<'_> {
                                     format!("{base}/{n}")
                                 },
                                 nombre: n,
+                                choque: f.get(4)?,
                             })
                         },
                     )
@@ -285,6 +295,44 @@ fn existe_tal_cual(raiz: &Path, ruta: &str) -> bool {
         .is_ok_and(|mut it| it.any(|e| e.is_ok_and(|e| e.file_name().to_str() == Some(nombre))))
 }
 
+/// Como [`existe_tal_cual`], con todas las carpetas del camino.
+fn camino_tal_cual(raiz: &Path, ruta: &str) -> bool {
+    ruta.match_indices('/')
+        .map(|(i, _)| &ruta[..i])
+        .chain([ruta])
+        .all(|r| existe_tal_cual(raiz, r))
+}
+
+/// Dos avisos del mismo grupo con nombres que Windows y macOS no distinguen (`nota.txt` y
+/// `NOTA.txt`): abrir cualquiera de los dos encuentra el mismo archivo. El que no se llama así
+/// en el disco es un nombre de antes, y ahí no hay nada. Si ya está en la lista con ese
+/// nombre, se deja: lo decide [`decidir_uno`].
+fn quitar_nombres_de_antes(
+    raiz: &Path,
+    b: &mut Buscador<'_>,
+    observados: &[Observado],
+) -> rusqlite::Result<Vec<Observado>> {
+    let mut v = observados.to_vec();
+    let mut iguales: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, o) in v.iter().enumerate().filter(|(_, o)| o.disco.is_some()) {
+        let clave = nombres::clave(o.ruta.trim_matches('/'));
+        iguales.entry(clave).or_default().push(i);
+    }
+    for g in iguales.into_values().filter(|g| g.len() > 1) {
+        if g.iter().all(|i| v[*i].ruta == v[g[0]].ruta) {
+            continue;
+        }
+        for i in g {
+            let ruta = v[i].ruta.trim_matches('/').to_string();
+            let en_la_lista = b.buscar(&ruta)?.is_some_and(|f| f.ruta == ruta);
+            if !en_la_lista && !camino_tal_cual(raiz, &ruta) {
+                v[i].disco = None;
+            }
+        }
+    }
+    Ok(v)
+}
+
 /// Decide qué hacer con cada ruta observada. `raiz` es la carpeta compartida en el disco.
 ///
 /// # Errors
@@ -303,9 +351,10 @@ pub fn decidir(
         raiz: raiz_id,
         cache: HashMap::new(),
     };
+    let observados = quitar_nombres_de_antes(raiz, &mut b, observados)?;
     let mut v = Vec::with_capacity(observados.len());
     let mut nuevos_vistos: Vec<String> = Vec::new();
-    for o in observados {
+    for o in &observados {
         v.push(decidir_uno(
             conn,
             raiz,
@@ -373,7 +422,9 @@ fn decidir_uno(
                     format!("{ruta_padre}/{}", f.nombre)
                 };
                 return Ok(if existe_tal_cual(raiz, &desde) {
-                    if nuevos_vistos.iter().any(|n| n == ruta) {
+                    // Un aviso que llega tarde con el nombre de antes: Windows y macOS dicen
+                    // que existe, pero es el que ya está en la lista. No es nada nuevo.
+                    if nuevos_vistos.iter().any(|n| n == ruta) || !existe_tal_cual(raiz, ruta) {
                         Decision::Nada
                     } else {
                         nuevos_vistos.push(ruta.to_string());
@@ -389,6 +440,15 @@ fn decidir_uno(
                         hacia: ruta.to_string(),
                         disco: d,
                     }
+                });
+            }
+            // Lo que dejaba apuntado el fallo de arriba en versiones anteriores: una entrada de
+            // más, con el nombre de antes, para el mismo archivo. Se quita de la lista.
+            if f.choque && !existe_tal_cual(raiz, ruta) {
+                return Ok(Decision::Ausente {
+                    file_id: f.file_id,
+                    ruta: f.ruta.clone(),
+                    sustituido: false,
                 });
             }
             if d.carpeta != f.carpeta {

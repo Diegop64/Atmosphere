@@ -9,44 +9,21 @@
 //! nombre (que valga en todos los sistemas, A-12), que no haya otro igual sin distinguir
 //! mayúsculas (INV-11) y que la ruta no pase de 200 caracteres (DUD-41).
 //!
-//! **Deshacer** (`Ctrl+Z`, «Renombrado · Deshacer»; `D-84`): la última acción de esta
-//! sesión, como un cambio nuevo. Una carpeta nueva se deshace quitándola si sigue vacía
-//! (queda en el registro como «borrar»).
-
-use std::sync::Mutex;
+//! **Deshacer** (`Ctrl+Z`, «Renombrado · Deshacer»): cada acción se apunta en
+//! [`super::deshacer`]. Una carpeta nueva se deshace quitándola si sigue vacía (queda en el
+//! registro como «borrar»).
 
 use atmosphere_core::cola::{Cola, ElementoDisco};
+use atmosphere_core::deshacer::sitio;
 use atmosphere_core::espacio::{Lector, NoSePuede};
 use atmosphere_core::esperas::medir;
 use atmosphere_core::reconciliar::CambioDisco;
 use atmosphere_platform::organizar::{self as disco, ErrorOrganizar};
 use serde::Serialize;
 
+use super::deshacer::{cosas, Clase, Efecto};
 use super::espacios::{hex, id};
 use super::{texto, Nucleo, Resultado};
-
-/// Lo último que se hizo en esta sesión, para «Deshacer».
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Hecho {
-    /// Uno o varios elementos movidos o renombrados: (`file_id`, ruta de antes, ruta nueva).
-    Movidos {
-        espacio: String,
-        cuales: Vec<([u8; 16], String, String)>,
-        renombrado: bool,
-    },
-    /// Una carpeta nueva.
-    Carpeta {
-        espacio: String,
-        file_id: [u8; 16],
-        ruta: String,
-    },
-    /// Elementos enviados a la papelera (set K): se deshace restaurándolos.
-    Papelera { espacio: String, ids: Vec<[u8; 16]> },
-}
-
-/// La memoria de «Deshacer».
-#[derive(Debug, Default)]
-pub(super) struct Deshacer(pub(super) Mutex<Option<Hecho>>);
 
 /// Lo que contesta una acción de organizar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -57,6 +34,8 @@ pub struct OrganizadoVista {
     pub aviso: String,
     /// Si se puede deshacer.
     pub deshacer: bool,
+    /// Qué número de acción es, para el «Deshacer» de su notificación.
+    pub numero: Option<u64>,
 }
 
 /// Un nombre que no se puede usar ahí, para el error junto al campo (A-12).
@@ -68,7 +47,7 @@ pub struct NombreVista {
     pub propuesta: Option<String>,
 }
 
-fn en_palabras(e: &ErrorOrganizar) -> String {
+pub(super) fn en_palabras(e: &ErrorOrganizar) -> String {
     match e {
         ErrorOrganizar::Existe => {
             "Ya hay un elemento con ese nombre en el disco (quizá aún no aparece en la lista)."
@@ -210,15 +189,20 @@ impl Nucleo {
             .id_de_ruta(&ruta)
             .map_err(texto)?
             .ok_or("La carpeta nueva no aparece en la lista.")?;
-        *self.deshacer.0.lock().map_err(texto)? = Some(Hecho::Carpeta {
-            espacio: espacio_id.to_string(),
-            file_id,
-            ruta,
-        });
+        let numero = self.deshacer.apuntar(
+            espacio_id,
+            Clase::Carpeta,
+            format!("crear la carpeta «{nombre}»"),
+            vec![Efecto::Carpeta {
+                id: file_id,
+                ahora: (padre, nombre.to_string()),
+            }],
+        );
         Ok(OrganizadoVista {
             ids: vec![hex(&file_id)],
             aviso: format!("Carpeta «{nombre}» creada"),
             deshacer: true,
+            numero,
         })
     }
 
@@ -249,14 +233,16 @@ impl Nucleo {
                 ids: vec![hex(&e)],
                 aviso: String::new(),
                 deshacer: false,
+                numero: None,
             });
         }
         drop(l);
-        let hecho = self.mover_a(espacio_id, &[(e, padre, nombre.to_string())])?;
+        let numero = self.mover_a(espacio_id, &[(e, padre, nombre.to_string())])?;
         Ok(OrganizadoVista {
             ids: vec![hex(&e)],
             aviso: format!("Renombrado: «{antes}» → «{nombre}»"),
-            deshacer: hecho,
+            deshacer: numero.is_some(),
+            numero,
         })
     }
 
@@ -330,9 +316,10 @@ impl Nucleo {
                 ids: elementos.to_vec(),
                 aviso: String::new(),
                 deshacer: false,
+                numero: None,
             });
         }
-        let hecho = self.mover_a(espacio_id, &pares)?;
+        let numero = self.mover_a(espacio_id, &pares)?;
         Ok(OrganizadoVista {
             ids: pares.iter().map(|(e, _, _)| hex(e)).collect(),
             aviso: if pares.len() == 1 {
@@ -340,131 +327,37 @@ impl Nucleo {
             } else {
                 format!("{} elementos movidos a {nombre_destino}", pares.len())
             },
-            deshacer: hecho,
+            deshacer: numero.is_some(),
+            numero,
         })
     }
 
-    /// Comprueba, mueve en el disco y anota. Devuelve si queda para «Deshacer». Si uno falla
-    /// en el disco, los ya movidos vuelven a su sitio.
-    fn mover_a(&self, espacio_id: &str, pares: &[([u8; 16], [u8; 16], String)]) -> Resultado<bool> {
-        let hechos = self.mover_sin_recordar(espacio_id, pares)?;
-        let renombrado = pares.len() == 1
-            && hechos.first().is_some_and(|(_, a, b)| {
-                a.rsplit_once('/').map_or("", |x| x.0) == b.rsplit_once('/').map_or("", |x| x.0)
-            });
-        *self.deshacer.0.lock().map_err(texto)? = Some(Hecho::Movidos {
-            espacio: espacio_id.to_string(),
-            cuales: hechos,
-            renombrado,
-        });
-        Ok(true)
-    }
-
-    fn mover_sin_recordar(
-        &self,
-        espacio_id: &str,
-        pares: &[Destino],
-    ) -> Resultado<Vec<([u8; 16], String, String)>> {
+    /// Comprueba, mueve en el disco y anota. Devuelve el número de la acción, para
+    /// «Deshacer». Si uno falla en el disco, los ya movidos vuelven a su sitio.
+    fn mover_a(&self, espacio_id: &str, pares: &[Destino]) -> Resultado<Option<u64>> {
         let (l, cola, raiz) = self.lector_y_cola(espacio_id)?;
-        mover(l, &cola, &raiz, pares)
-    }
-
-    /// `Ctrl+Z`: deshace la última acción de organizar de esta sesión, como un cambio nuevo.
-    /// `None` si no hay nada que deshacer.
-    ///
-    /// # Errors
-    ///
-    /// Si ya no se puede (el nombre de antes está ocupado, la carpeta nueva ya tiene cosas…).
-    pub fn deshacer(&self) -> Resultado<Option<OrganizadoVista>> {
-        let hecho = self.deshacer.0.lock().map_err(texto)?.take();
-        let Some(hecho) = hecho else {
-            return Ok(None);
-        };
-        match hecho {
-            Hecho::Movidos {
-                espacio,
-                cuales,
-                renombrado,
-            } => {
-                let (l, _, _) = self.lector_y_cola(&espacio)?;
-                let raiz_id = l.datos().map_err(texto)?.raiz_file_id;
-                let mut pares = Vec::new();
-                for (e, desde, _) in cuales.iter().rev() {
-                    let (carpeta, nombre) = desde.rsplit_once('/').unwrap_or(("", desde));
-                    let padre = if carpeta.is_empty() {
-                        raiz_id
-                    } else {
-                        l.id_de_ruta(carpeta)
-                            .map_err(texto)?
-                            .ok_or_else(|| format!("La carpeta «{carpeta}» ya no existe."))?
-                    };
-                    pares.push((*e, padre, nombre.to_string()));
-                }
-                drop(l);
-                self.mover_sin_recordar(&espacio, &pares)?;
-                Ok(Some(OrganizadoVista {
-                    ids: cuales.iter().map(|(e, _, _)| hex(e)).collect(),
-                    aviso: if renombrado {
-                        "Renombrado deshecho".into()
-                    } else {
-                        "Movimiento deshecho".into()
-                    },
-                    deshacer: false,
-                }))
-            }
-            Hecho::Carpeta {
-                espacio,
-                file_id,
-                ruta,
-            } => {
-                let (l, cola, raiz) = self.lector_y_cola(&espacio)?;
-                if l.ruta_de(&file_id).map_err(texto)?.as_deref() != Some(ruta.as_str()) {
-                    return Err("La carpeta ya no está donde se creó.".into());
-                }
-                drop(l);
-                disco::quitar_carpeta_vacia(&raiz, &ruta).map_err(|e| match e {
-                    ErrorOrganizar::Existe => {
-                        "La carpeta ya tiene algo dentro: no se deshace.".to_string()
-                    }
-                    otro => en_palabras(&otro),
-                })?;
-                // HU-1.43: quitada del disco y todavía en la lista.
-                atmosphere_core::fallos::punto("deshacer-carpeta");
-                cola.quitar_carpeta_nueva(file_id, &ruta)?;
-                Ok(Some(OrganizadoVista {
-                    ids: Vec::new(),
-                    aviso: "Carpeta nueva deshecha".into(),
-                    deshacer: false,
-                }))
-            }
-            Hecho::Papelera { espacio, ids } => {
-                let mut restaurados = Vec::new();
-                let mut renombrados = Vec::new();
-                for e in &ids {
-                    let r = self.restaurar_uno(&espacio, e)?;
-                    if let Some(n) = r.renombrado {
-                        renombrados.push(n);
-                    }
-                    restaurados.push(hex(e));
-                }
-                let mut aviso = if ids.len() == 1 {
-                    "Restaurado de la papelera".to_string()
-                } else {
-                    format!("{} elementos restaurados de la papelera", ids.len())
-                };
-                if !renombrados.is_empty() {
-                    aviso.push_str(&format!(
-                        " (con otro nombre porque el suyo estaba ocupado: {})",
-                        renombrados.join(", ")
-                    ));
-                }
-                Ok(Some(OrganizadoVista {
-                    ids: restaurados,
-                    aviso,
-                    deshacer: false,
-                }))
+        let mut efectos = Vec::new();
+        for (e, padre, nombre) in pares {
+            if let Some(antes) = sitio(l.conexion(), e).map_err(texto)? {
+                efectos.push(Efecto::Movido {
+                    id: *e,
+                    antes,
+                    ahora: (*padre, nombre.clone()),
+                });
             }
         }
+        mover(l, &cola, &raiz, pares)?;
+        let (clase, que) = match efectos.as_slice() {
+            [Efecto::Movido { antes, ahora, .. }] if antes.0 == ahora.0 => (
+                Clase::Renombrar,
+                format!("renombrar «{}» a «{}»", antes.1, ahora.1),
+            ),
+            _ => (
+                Clase::Mover,
+                format!("mover {}", cosas(&pares[0].2, pares.len())),
+            ),
+        };
+        Ok(self.deshacer.apuntar(espacio_id, clase, que, efectos))
     }
 }
 

@@ -15,13 +15,15 @@
 use atmosphere_core::cola::Cola;
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::papelera::{self, Disco, EnPapelera, ErrorRestaurar};
+use atmosphere_core::pasado;
 use atmosphere_core::reconciliar::EnDisco;
 use atmosphere_platform::organizar::{self as disco, ErrorOrganizar};
 use atmosphere_platform::papelera as sistema;
 use serde::Serialize;
 
+use super::deshacer::{cosas, Clase, Efecto};
 use super::espacios::{hex, id};
-use super::organizar::{Hecho, OrganizadoVista};
+use super::organizar::OrganizadoVista;
 use super::proteger::{afectados, sin_confirmar};
 use super::{texto, Nucleo, Resultado};
 
@@ -89,6 +91,8 @@ pub struct ParaEnviar {
 /// Lo que contesta una restauración.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RestauradoVista {
+    /// Qué número de acción es, para «Deshacer» (HU-1.47).
+    pub numero: Option<u64>,
     /// Lo restaurado (hexadecimal), para ir a él.
     pub id: String,
     /// La carpeta donde quedó (hexadecimal; vacío: la carpeta compartida).
@@ -314,10 +318,20 @@ impl Nucleo {
         if ids.is_empty() {
             return Err(error.unwrap_or_else(|| "No había nada que enviar.".into()));
         }
-        *self.deshacer.0.lock().map_err(texto)? = Some(Hecho::Papelera {
-            espacio: espacio.to_string(),
-            ids: ids.clone(),
-        });
+        let que = {
+            let (l, _, _) = self.lector_y_cola(espacio)?;
+            let nombre = papelera::ruta_completa(l.conexion(), &ids[0])
+                .map_err(texto)?
+                .and_then(|r| r.rsplit('/').next().map(str::to_string))
+                .unwrap_or_default();
+            format!("enviar {} a la papelera", cosas(&nombre, ids.len()))
+        };
+        let numero = self.deshacer.apuntar(
+            espacio,
+            Clase::Papelera,
+            que,
+            ids.iter().map(|id| Efecto::Enviado { id: *id }).collect(),
+        );
         let mut aviso = if ids.len() == 1 {
             "Enviado a la papelera".to_string()
         } else {
@@ -330,6 +344,7 @@ impl Nucleo {
             ids: ids.iter().map(hex).collect(),
             aviso,
             deshacer: true,
+            numero,
         })
     }
 
@@ -374,12 +389,34 @@ impl Nucleo {
                 .unwrap_or_default(),
             None => String::new(),
         };
+        let numero = self.apuntar_restaurado(espacio, &e, &r)?;
         Ok(RestauradoVista {
+            numero,
             id: elemento.to_string(),
             carpeta,
             aviso: aviso_de(&r),
             ruta: r.ruta,
         })
+    }
+
+    /// Lo que se ha sacado de la papelera, para «Deshacer».
+    pub(super) fn apuntar_restaurado(
+        &self,
+        espacio: &str,
+        e: &[u8; 16],
+        r: &papelera::Restaurado,
+    ) -> Resultado<Option<u64>> {
+        let (l, _, _) = self.lector_y_cola(espacio)?;
+        let nombre = r.ruta.rsplit('/').next().unwrap_or(&r.ruta);
+        Ok(self.deshacer.apuntar(
+            espacio,
+            Clase::Restaurar,
+            format!("restaurar «{nombre}» de la papelera"),
+            vec![Efecto::Nuevo {
+                id: *e,
+                seq: pasado::ultimo(l.conexion()).map_err(texto)?,
+            }],
+        ))
     }
 
     pub(super) fn restaurar_uno(
@@ -429,11 +466,13 @@ pub(super) fn enviar(
     }
     plan.sort_by(|a, b| a.1.cmp(&b.1));
     let mut solo_altos: Vec<([u8; 16], String)> = Vec::new();
+    let mut elegidas = std::collections::HashSet::new();
     for (e, r) in plan {
-        if !solo_altos
-            .iter()
-            .any(|(_, a)| r.starts_with(&format!("{a}/")) || *a == r)
-        {
+        // En orden, lo de encima va antes que lo de dentro.
+        let dentro_de_otro = r
+            .match_indices('/')
+            .any(|(i, _)| elegidas.contains(&r[..i]));
+        if !dentro_de_otro && elegidas.insert(r.clone()) {
             solo_altos.push((e, r));
         }
     }

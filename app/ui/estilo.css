@@ -1031,3 +1031,8 @@ button.flecha:hover { background: var(--sobre); color: var(--texto); }
 .nombres-nuevos { max-height: 280px; overflow-y: auto; margin-bottom: var(--e3); }
 .nombre-nuevo { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--e2); padding: var(--e1) 0; }
 .nombre-original { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Ajustes y estado › General (HU-1.48) ─────────────────────────────────── */
+.opcion-ajuste { margin: 12px 0 20px; max-width: 640px; }
+.opcion-ajuste label { display: flex; align-items: center; gap: 8px; }
+.opcion-ajuste p { margin: 4px 0 0 24px; }

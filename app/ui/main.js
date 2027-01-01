@@ -101,6 +101,7 @@ const ventana = {
   seccion: "estado",     // sección de Ajustes y estado
   panel: true,
   lateral: true,
+  reabierta: false,      // la ventana se cerró y se ha vuelto a abrir; la app, no
 };
 
 function aplicarZonas() {
@@ -120,9 +121,50 @@ function alternarLateral() {
   aplicarZonas();
 }
 
+/** Salir del todo (Ctrl+Q). Si hay algo a medias, pregunta antes (HU-1.48). */
 async function salir() {
   try {
+    const aMedias = await invocar("a_medias");
+    if (aMedias) {
+      cerrarDialogo();
+      const si = await elegirEn("Salir de Atmosphere",
+        aMedias.split("\n").filter((t) => t).map((t) => el("p", { texto: t })),
+        [[true, "Salir"], [null, "Seguir abierta", "primario"]]);
+      if (!si) {
+        await invocar("no_cerrar");
+        return;
+      }
+    }
     await invocar("salir");
+  } catch (e) {
+    mostrarFallo(`No se pudo cerrar: ${e}`);
+  }
+}
+
+/** Ctrl+W: como la X de la ventana. La app sigue junto al reloj, si no se ha apagado. */
+async function cerrarVentana() {
+  try {
+    const s = await invocar("segundo_plano");
+    if (!s.seguir || !document.getElementById("asistente").hidden) await salir();
+    else if (!s.explicado) await explicarSegundoPlano();
+    else await invocar("cerrar_ventana");
+  } catch (e) {
+    mostrarFallo(`No se pudo cerrar: ${e}`);
+  }
+}
+
+/** A-20, solo la primera vez que se cierra la ventana (también la llama el núcleo). */
+async function explicarSegundoPlano() {
+  cerrarDialogo();
+  const r = await elegirEn("Atmosphere sigue funcionando", [
+    el("p", { texto: "Aunque cierres la ventana, Atmosphere sigue guardando las versiones de tus carpetas en segundo plano." }),
+    el("p", { texto: "La encontrarás junto al reloj. En Windows puede estar detrás de la flecha ^." }),
+    el("p", { clase: "tenue", texto: "Para cerrarla del todo, usa Salir. Se cambia en Ajustes y estado › General." }),
+  ], [["todo", "Cerrar del todo"], ["si", "Entendido", "primario"]]);
+  try {
+    if (r === "si") await invocar("cerrar_ventana");
+    else if (r === "todo") await salir();
+    else await invocar("no_cerrar");
   } catch (e) {
     mostrarFallo(`No se pudo cerrar: ${e}`);
   }
@@ -155,11 +197,11 @@ function definicionMenus() {
       ["Guardar una copia de esta versión…", "", enHistorial() && versionSel()?.conservada ? () => guardarVersion(his.sel) : undefined],
       SEP,
       ["Ajustes y estado", "Ctrl+,", () => abrirAjustes()],
-      ["Cerrar ventana", "Ctrl+W", salir],
+      ["Cerrar ventana", "Ctrl+W", cerrarVentana],
       ["Salir de Atmosphere", "Ctrl+Q", salir],
     ]],
     ["Editar", [
-      ["Deshacer", "Ctrl+Z", org.deshacer ? deshacer : undefined],
+      [org.deshacer ? `Deshacer: ${corto(org.deshacer.que, 50)}` : "Deshacer", "Ctrl+Z", org.deshacer ? () => deshacer() : undefined],
       SEP,
       ["Cortar", "Ctrl+X", seleccionOrganizable() ? cortar : undefined],
       ["Pegar", "Ctrl+V", org.cortados && org.cortados.espacio === exp.espacio && puedeOrganizar() ? pegar : undefined],
@@ -482,12 +524,20 @@ function atajos(ev) {
     enviarAPapelera();
     return;
   }
+  // Deshacer vale en cualquier vista: el menú dice qué.
+  if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && !enCampo && ev.key.toLowerCase() === "z"
+    && document.getElementById("dialogo").hidden) {
+    ev.preventDefault();
+    cerrarMenus();
+    deshacer();
+    return;
+  }
   if (ev.ctrlKey && !ev.altKey && !enCampo && ventana.vista === "explorador"
     && document.getElementById("dialogo").hidden) {
     const t = ev.key.toLowerCase();
     const organizar = ev.shiftKey
       ? { n: nuevaCarpeta, m: moverADialogo }
-      : { z: deshacer, x: cortar, v: pegar, u: () => anadirElegir(false) };
+      : { x: cortar, v: pegar, u: () => anadirElegir(false) };
     if (organizar[t]) {
       ev.preventDefault();
       cerrarMenus();
@@ -529,7 +579,7 @@ function atajos(ev) {
     b: alternarLateral,
     ",": abrirAjustes,
     q: salir,
-    w: salir,
+    w: cerrarVentana,
     1: abrirExplorador,
     j: () => abrirTareas(),
     h: () => { if (archivoSeleccionado()) abrirHistorial(exp.espacio, exp.seleccion); },
@@ -659,6 +709,16 @@ async function actualizarEspacios() {
     const d = await invocar("al_dia", { abierta });
     exp.espacios = d.espacios;
     exp.marco = d.marco;
+    ponerPorDeshacer(d.deshacer);
+    if (ventana.reabierta) {
+      // La ventana es nueva pero la app no: lo que ya pasó no se vuelve a contar.
+      ventana.reabierta = false;
+      for (const e of d.espacios) {
+        ana.tandas.set(e.id, e.anadir?.tandas ?? 0);
+        frenosVistos.set(e.id, e.freno?.ultimo ?? 0);
+        avisosA15.set(e.id, Math.max(0, ...(e.vigilancia?.sin_recuperar || []).map((a) => a.n)));
+      }
+    }
     d.versiones.forEach(avisarVersion);
   } catch (e) {
     mostrarFallo(String(e));
@@ -800,6 +860,8 @@ async function ir(espacio, carpeta, historial = true) {
   exp.filas = [];
   exp.vista = null;
   exp.abiertas = new Map();
+  // Para volver aquí si se cierra la ventana y se abre otra vez (HU-1.48).
+  invocar("recordar_sitio", { espacio, carpeta }).catch(() => {});
   await cargarPagina(0);
   actualizarEspacios();
 }
@@ -1644,7 +1706,8 @@ function teclaLista(ev) {
 const org = {
   cortados: null,     // { espacio, ids, nombres } tras Ctrl+X
   renombrando: null,  // id de la fila con el campo de nombre abierto
-  deshacer: false,    // si hay algo que deshacer en esta sesión
+  deshacer: null,     // lo que desharía Ctrl+Z: { numero, que }
+  turno: Promise.resolve(), // los Ctrl+Z seguidos, de uno en uno
   comprobando: 0,
 };
 
@@ -1712,13 +1775,23 @@ function cerrarAviso(clave) {
   }
 }
 
-/** Lo que se acaba de hacer, con «Deshacer» si se puede. Solo se deshace lo último, así que
- *  solo hay una con ese botón. */
-function notificar(texto, conDeshacer) {
+/** Lo que se acaba de hacer, con «Deshacer» si se puede (`numero`, el de esa acción). El
+ *  botón deshace esa y no otra, así que solo lo lleva la última. */
+function notificar(texto, numero = null) {
   avisar(texto, {
-    clave: conDeshacer ? "deshacer" : "",
-    acciones: conDeshacer ? [["Deshacer", () => deshacer(), "Deshacer (Ctrl+Z)"]] : [],
+    clave: numero ? "deshacer" : "",
+    acciones: numero ? [["Deshacer", () => deshacer(numero), "Deshacer (Ctrl+Z)"]] : [],
   });
+}
+
+function corto(texto, n) {
+  return texto.length > n ? `${texto.slice(0, n - 1)}…` : texto;
+}
+
+function ponerPorDeshacer(d) {
+  if (org.deshacer?.numero === d?.numero) return;
+  org.deshacer = d;
+  pintarMenus();
 }
 
 /** «Guardada la versión 8 de informe.md»: de lo que se abrió desde Atmosphere. */
@@ -1737,6 +1810,7 @@ function irDesdeAviso(tipo, espacio) {
   if (tipo === "freno") abrirAprobaciones(espacio);
   else if (tipo === "irrecuperable") abrirActividad(espacio);
   else if (tipo === "poco_espacio") abrirAjustes("estado");
+  else if (tipo === "tareas") abrirTareas();
 }
 
 // ── La barra de estado y los indicadores (V-15-E02, E03; HU-1.46) ───────────
@@ -1802,8 +1876,7 @@ function pintarLibre(disco, libre, poco) {
 }
 
 async function trasOrganizar(r, elegir = true) {
-  org.deshacer = r.deshacer;
-  if (r.aviso) notificar(r.aviso, r.deshacer);
+  if (r.aviso) notificar(r.aviso, r.numero);
   await recargarLista(true);
   if (elegir && r.ids.length && filaPorId(r.ids[0])) seleccionar(r.ids[0]);
   pintarMenus();
@@ -1938,7 +2011,7 @@ function cortar() {
   if (!f) return;
   org.cortados = { espacio: exp.espacio, ids: [f.id], nombres: [f.nombre] };
   for (const x of document.querySelectorAll(".lista .fila")) x.classList.toggle("cortada", x.dataset.id === f.id);
-  notificar(`«${f.nombre}» preparado para mover: abre la carpeta de destino y pega (Ctrl+V).`, false);
+  notificar(`«${f.nombre}» preparado para mover: abre la carpeta de destino y pega (Ctrl+V).`);
   pintarMenus();
 }
 
@@ -1951,18 +2024,35 @@ async function pegar() {
   await moverA(c.ids, destino);
 }
 
-/** Ctrl+Z (V-15-E05): deshace la última acción de organizar de esta sesión. */
-async function deshacer() {
-  if (!org.deshacer) return;
+/** Ctrl+Z (V-15-E05, HU-1.47): deshace la última acción de esta sesión, o la `numero` si es
+ *  la última. Se puede pulsar varias veces seguidas: va de una en una. */
+function deshacer(numero = null) {
+  org.turno = org.turno.then(() => deshacerUna(numero));
+  return org.turno;
+}
+
+async function deshacerUna(numero) {
+  const que = org.deshacer?.que;
   try {
-    const r = await invocar("deshacer");
-    org.deshacer = false;
-    if (r) await trasOrganizar(r);
+    const r = await invocar("deshacer", { numero });
+    if (!r) {
+      decirEnLaBarra("No hay nada que deshacer.");
+      return;
+    }
+    cerrarAviso("deshacer");
+    await actualizarEspacios();
+    if (ventana.vista === "explorador") await trasOrganizar(r);
+    else {
+      notificar(r.aviso);
+      if (ventana.vista === "papelera") await cargarPapelera();
+      else if (ventana.vista === "historial") await recargarHistorial();
+    }
   } catch (e) {
-    org.deshacer = false;
-    mostrarFallo(String(e));
+    cerrarAviso("deshacer");
+    await actualizarEspacios();
+    dialogo("No se ha deshecho", ...(que && !numero ? [el("p", {}, el("strong", { texto: `${que[0].toUpperCase()}${que.slice(1)}` }))] : []),
+      el("p", { texto: String(e) }));
   }
-  pintarMenus();
 }
 
 /** «Mover a…» (Ctrl+Mayús+M): elegir la carpeta de destino recorriendo las carpetas. */
@@ -2178,7 +2268,7 @@ async function preguntarAnadir(plan) {
     if (!plan) return dejar();
   }
   if (plan.nada) {
-    if (plan.iguales) notificar(`${plan.iguales === 1 ? "Ya estaba aquí" : "Ya estaban aquí"}: no se ha añadido nada.`, false);
+    if (plan.iguales) notificar(`${plan.iguales === 1 ? "Ya estaba aquí" : "Ya estaban aquí"}: no se ha añadido nada.`);
     return dejar();
   }
   if (!plan.cabe) {
@@ -2339,7 +2429,7 @@ async function revisarAnadidos() {
     ana.tandas.set(e.id, a.tandas);
     if (a.tandas <= vistas || !a.ultima) continue;
     const u = a.ultima;
-    notificar(u.aviso, false);
+    notificar(u.aviso, u.numero);
     if (e.id === exp.espacio && ventana.vista === "explorador") {
       await recargarLista(true);
       if (u.id && filaPorId(u.id)) seleccionar(u.id);
@@ -2880,7 +2970,7 @@ async function pedirRestaurar(v) {
   }
   await actualizarEspacios();
   if (r.estado === "hecha") {
-    document.getElementById("estado-tarea").textContent = `Restaurada la v${v.numero} de ${r.nombre} (nueva v${r.version}).`;
+    notificar(`Restaurada la v${v.numero} de «${r.nombre}»: es la v${r.version}.`, r.numero);
     if (ventana.vista === "comparar") volverAlHistorial();
     await recargarHistorial();
     his.sel = r.version;
@@ -3505,7 +3595,7 @@ async function restaurarDelPasado(f) {
   if (!await confirmar("Restaurar como estaba", texto, "Restaurar")) return;
   try {
     const r = await invocar("restaurar_como_estaba", { espacio, id: f.id, seq: vista.momento.seq });
-    if (r.estado === "hecha") notificar(r.aviso, false);
+    if (r.estado === "hecha") notificar(r.aviso, r.numero);
     else {
       dialogo(`${f.nombre} está abierto en otro programa`,
         el("p", { texto: "Windows no deja cambiarlo mientras está abierto. Atmosphere lo intentará de nuevo sola; en cuanto cierres el programa, se aplicará la restauración. Puedes cancelarla en Tareas." }));
@@ -3547,7 +3637,7 @@ async function restaurarCarpetaPasada(f) {
   if (!si) return;
   try {
     await invocar("restaurar_carpeta_como_estaba", { espacio, id: f.id, seq: m.seq, nombre });
-    notificar("Restaurando la carpeta: el avance está en Tareas.", false);
+    notificar("Restaurando la carpeta: el avance está en Tareas.");
   } catch (e) {
     mostrarFallo(String(e));
   }
@@ -3778,7 +3868,7 @@ async function alternarProteccion() {
   try {
     const d = await invocar("detalle", { espacio: exp.espacio, id: f.id });
     if (d.protegido_por && !d.protegido) {
-      notificar(`«${f.nombre}» está protegido por la carpeta «${d.protegido_por}»: quítale la protección a ella.`, false);
+      notificar(`«${f.nombre}» está protegido por la carpeta «${d.protegido_por}»: quítale la protección a ella.`);
       return;
     }
     await ponerProteccion(exp.espacio, f.id, !d.protegido);
@@ -3790,7 +3880,7 @@ async function alternarProteccion() {
 async function ponerProteccion(espacio, id, si) {
   try {
     const r = await invocar("proteger", { espacio, ids: [id], si });
-    notificar(r.aviso, false);
+    notificar(r.aviso, r.numero);
   } catch (e) {
     mostrarFallo(String(e));
   }
@@ -3844,13 +3934,12 @@ async function quitarCarpetaCompartida(espacio = exp.espacio) {
   document.getElementById("estado-tarea").textContent = `Dejando de compartir «${e.nombre}»…`;
   try {
     const aviso = await invocar("quitar_carpeta_compartida", { espacio });
-    notificar(aviso, false);
+    notificar(aviso);
     if (exp.espacio === espacio) Object.assign(exp, { espacio: null, carpeta: "", seleccion: null, vista: null, filas: [] });
     exp.atras = exp.atras.filter((x) => x.espacio !== espacio);
     exp.adelante = exp.adelante.filter((x) => x.espacio !== espacio);
     ana.tandas.delete(espacio);
     if (org.cortados?.espacio === espacio) org.cortados = null;
-    org.deshacer = false;
     mom.espacio = null;
     pas.vista = null;
   } catch (err) {
@@ -5059,10 +5148,9 @@ async function abrirAjustes(seccion) {
     central.replaceChildren(el("p", { clase: "mensaje-error", texto: `No se pudieron leer los ajustes: ${e}` }));
     return;
   }
-  // D-82: pestañas, como en los ajustes de la carpeta. Caché y enviados, Actualizaciones,
-  // Integración y General (todavía sin ninguna opción que funcione) no se muestran hasta que
-  // funcionen.
-  const secciones = [["estado", "Estado"], ["proteccion", "Protección"], ["este_equipo", "Este equipo"]];
+  // D-82: pestañas, como en los ajustes de la carpeta. Caché y enviados, Actualizaciones e
+  // Integración no se muestran hasta que funcionen.
+  const secciones = [["estado", "Estado"], ["proteccion", "Protección"], ["general", "General"], ["este_equipo", "Este equipo"]];
   if (!secciones.some(([id]) => id === ventana.seccion)) ventana.seccion = "estado";
   const barra = el("div", { clase: "pestanas pestanas-ajustes", attrs: { role: "tablist" } },
     ...secciones.map(([id, nombre]) => el("button", {
@@ -5074,6 +5162,7 @@ async function abrirAjustes(seccion) {
   const contenido = el("section", { clase: "ajustes-contenido" });
   if (ventana.seccion === "este_equipo") pintarEsteEquipo(contenido, datos);
   else if (ventana.seccion === "proteccion") pintarProteccion(contenido, datos);
+  else if (ventana.seccion === "general") pintarGeneral(contenido);
   else pintarEstado(contenido, datos);
   central.replaceChildren(el("div", { clase: "ajustes-carpeta" },
     cabeceraVista("Ajustes y estado", null), barra, contenido));
@@ -5281,6 +5370,52 @@ function pintarProteccion(c, datos) {
   estado, el("p", { clase: "tenue", texto: "Con 0 se desactiva. Los archivos nuevos no cuentan." }), mensaje);
 }
 
+/** V-13-E11: seguir en segundo plano y abrir con el equipo (HU-1.48, D-48, D-96). */
+async function pintarGeneral(c) {
+  c.append(el("h2", { texto: "Segundo plano" }));
+  let s;
+  try {
+    s = await invocar("segundo_plano");
+  } catch (e) {
+    c.append(el("p", { clase: "mensaje-error", texto: String(e) }));
+    return;
+  }
+  const mensaje = el("p", { attrs: { role: "status" } });
+  const opcion = (id, texto, puesta, explicacion, comando, arg, apagada = false) => {
+    const x = el("input", { type: "checkbox", disabled: apagada, attrs: { id, "aria-describedby": `${id}-que` } });
+    x.checked = puesta;
+    x.addEventListener("change", async () => {
+      x.disabled = true;
+      try {
+        await invocar(comando, { [arg]: x.checked });
+        mensaje.className = "mensaje-bien";
+        mensaje.textContent = "Guardado.";
+      } catch (e) {
+        x.checked = !x.checked;
+        mensaje.className = "mensaje-error";
+        mensaje.textContent = String(e);
+      }
+      x.disabled = false;
+      x.focus();
+    });
+    return el("div", { clase: "opcion-ajuste" },
+      el("label", { attrs: { for: id } }, x, ` ${texto}`),
+      el("p", { clase: "tenue", texto: explicacion, attrs: { id: `${id}-que` } }));
+  };
+  c.append(opcion("seguir-segundo-plano", "Al cerrar la ventana, seguir funcionando en segundo plano", s.seguir,
+    "Así se guarda cada versión de lo que cambies. Si lo apagas, al cerrar la ventana se cierra la app, y de varios guardados seguidos solo quedará el último al volver a abrirla.",
+    "poner_segundo_plano", "seguir"));
+  if (s.arranque !== "no_hay") {
+    const enWindows = s.arranque === "apagado_en_windows";
+    c.append(opcion("abrir-con-windows", "Abrir Atmosphere al iniciar Windows", s.arranque === "activado",
+      enWindows
+        ? "Está apagado en Windows: Administrador de tareas › Aplicaciones de arranque. Actívalo allí."
+        : "Se abre sin ventana, con su icono junto al reloj.",
+      "poner_arranque", "si", enWindows));
+  }
+  c.append(mensaje);
+}
+
 function pintarEsteEquipo(c, datos) {
   const i = datos.identidad;
   if (!i) {
@@ -5420,10 +5555,7 @@ async function irAPaso(paso) {
 }
 
 function mostrarPaso(paso) {
-  if (paso === "terminado") {
-    terminarAsistente();
-    return;
-  }
+  if (paso === "terminado") return terminarAsistente();
   document.getElementById("app").hidden = true;
   document.getElementById("asistente").hidden = false;
   ({
@@ -5585,12 +5717,12 @@ function pasoListo() {
   ]);
 }
 
-function terminarAsistente() {
+async function terminarAsistente() {
   document.getElementById("asistente").hidden = true;
   document.getElementById("app").hidden = false;
-  abrirExplorador();
   actualizarAvisos();
   actualizarEstado();
+  await abrirExplorador();
 }
 
 // ── Crear carpeta compartida (V-06, HU-1.04) ───────────────────────────────
@@ -5681,7 +5813,7 @@ function crearElegir() {
       document.getElementById("crear").hidden = true;
       await actualizarEspacios();
       ir(e.id, "", false);
-      notificar(`«${e.nombre}» vuelve a estar compartida, con su historial.`, false);
+      notificar(`«${e.nombre}» vuelve a estar compartida, con su historial.`);
     } catch (err) {
       reanudar.disabled = false;
       mostrarFallo(String(err));
@@ -6169,7 +6301,7 @@ async function restaurarDePapelera(f) {
   pintarPapelera();
   try {
     const r = await invocar("restaurar_de_papelera", { espacio: f.espacio, id: f.id });
-    notificar(r.aviso, false);
+    notificar(r.aviso, r.numero);
     pap.sel = null;
     await cargarPapelera();
     actualizarEspacios();
@@ -6500,7 +6632,7 @@ async function restaurarFreno(t) {
       dialogo("Restaurar lo eliminado", ...[el("p", { texto: `${r.aviso}.` }),
         r.error ? el("p", { clase: "mensaje-error", texto: `Algo no se ha podido restaurar: ${r.error} Puedes volver a intentarlo.` }) : null,
         ...(r.lista.length ? [el("p", { texto: `No se han recuperado (búscalos en ${papeleraDelSistema()}):` }), listaCorta(r.lista, r.no_recuperables, 100)] : [])].filter((x) => x));
-    } else notificar(r.aviso, false);
+    } else notificar(r.aviso);
   } catch (e) {
     apr.ocupada = null;
     mostrarFallo(String(e));
@@ -6524,6 +6656,16 @@ function revisarFreno() {
 }
 
 // ── Arranque ───────────────────────────────────────────────────────────────
+
+/** La carpeta donde se estaba, o la compartida entera si mientras tanto se ha borrado. */
+async function sigueAhi(espacio, carpeta) {
+  if (!carpeta) return "";
+  try {
+    return (await invocar("ubicar", { espacio, id: carpeta })).ruta !== null ? carpeta : "";
+  } catch {
+    return "";
+  }
+}
 
 async function arrancar() {
   if (!window.__TAURI__) {
@@ -6586,7 +6728,11 @@ async function arrancar() {
       // Sin datos del equipo no se puede ni empezar el asistente.
       mostrarFallo(inicio.error);
     }
-    mostrarPaso(inicio.paso);
+    const v = await invocar("volver");
+    ventana.reabierta = v.reabierta;
+    if (v.espacio) Object.assign(exp, { espacio: v.espacio, carpeta: await sigueAhi(v.espacio, v.carpeta) });
+    await mostrarPaso(inicio.paso);
+    if (v.ir) irDesdeAviso(v.ir, v.ir_espacio);
   } catch (e) {
     mostrarFallo(`El núcleo no respondió: ${e}`);
   }

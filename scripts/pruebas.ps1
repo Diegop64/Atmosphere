@@ -113,6 +113,18 @@ function Anotar([string]$texto) {
     $script:salida.Add($texto)
 }
 
+# Atmosphere sigue abierta junto al reloj al cerrar la ventana (set S), y Windows no deja
+# sustituir un programa en marcha: la compilación fallaría a medias.
+$abiertas = @(Get-Process -Name "atmosphere" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith((Join-Path $raiz "target"), [StringComparison]::OrdinalIgnoreCase) })
+if ($abiertas.Count -gt 0) {
+    $aviso = "Atmosphere está abierta desde $($abiertas[0].Path). Ciérrala del todo (icono junto al reloj > Salir) y vuelve a lanzar las pruebas."
+    Write-Host $aviso -ForegroundColor Yellow
+    Anotar $aviso
+    $registro.Close()
+    exit 1
+}
+
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
          ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 

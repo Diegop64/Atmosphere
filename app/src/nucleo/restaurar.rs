@@ -18,6 +18,7 @@ use atmosphere_core::espacio::Lector;
 use atmosphere_core::reconciliar::{self, Observado};
 use serde::Serialize;
 
+use super::deshacer::{Clase, Efecto};
 use super::espacios::{hex, id, Abierto};
 use super::{texto, Nucleo, Resultado};
 
@@ -35,6 +36,8 @@ pub struct RestauracionVista {
     pub version: Option<i64>,
     /// Nombre del archivo.
     pub nombre: String,
+    /// Qué número de acción es, para «Deshacer» (HU-1.47).
+    pub numero: Option<u64>,
 }
 
 /// Una restauración pendiente, para Tareas y el historial.
@@ -147,18 +150,65 @@ impl Nucleo {
             .ok_or_else(|| "Ese archivo ya no existe.".to_string())?
             .nombre;
         match intentar(a.raiz(), &interna, &cola, file_id, version)? {
-            Restauracion::Hecha { version, .. } => Ok(RestauracionVista {
-                estado: "hecha",
-                version: Some(version),
-                nombre,
-            }),
+            Restauracion::Hecha {
+                version: puesta, ..
+            } => {
+                // Lo que había justo antes (si había un cambio sin guardar, ya es su versión).
+                let antes = Lector::abrir(&interna)
+                    .and_then(|l| l.versiones(&file_id))
+                    .map_err(texto)?
+                    .iter()
+                    .map(|v| v.numero)
+                    .filter(|n| *n < puesta)
+                    .max();
+                let numero = antes.and_then(|antes| {
+                    self.deshacer.apuntar(
+                        espacio_id,
+                        Clase::Version,
+                        format!("restaurar la versión {version} de «{nombre}»"),
+                        vec![Efecto::Version {
+                            id: file_id,
+                            antes,
+                            puesta,
+                        }],
+                    )
+                });
+                Ok(RestauracionVista {
+                    estado: "hecha",
+                    version: Some(puesta),
+                    nombre,
+                    numero,
+                })
+            }
             Restauracion::EnUso => {
                 reintentar_restauraciones(&a, equipo);
                 Ok(RestauracionVista {
                     estado: "en_uso",
                     version: None,
                     nombre,
+                    numero: None,
                 })
+            }
+            Restauracion::CambioEnDisco => {
+                Err("El archivo no deja de cambiar en el disco: vuelve a intentarlo.".into())
+            }
+        }
+    }
+
+    /// Deshacer una restauración: vuelve el contenido de la v`antes` como versión nueva. Si el
+    /// archivo está en uso no se queda pendiente: se dice.
+    pub(super) fn volver_a_version(
+        &self,
+        espacio_id: &str,
+        file_id: [u8; 16],
+        antes: i64,
+    ) -> Resultado<i64> {
+        let (_, cola, raiz) = self.lector_y_cola(espacio_id)?;
+        match intentar(&raiz, cola.carpeta_interna(), &cola, file_id, antes)? {
+            Restauracion::Hecha { version, .. } => Ok(version),
+            Restauracion::EnUso => {
+                cola.cancelar_restauracion(file_id)?;
+                Err("Otro programa lo tiene abierto. Ciérralo y vuelve a intentarlo.".into())
             }
             Restauracion::CambioEnDisco => {
                 Err("El archivo no deja de cambiar en el disco: vuelve a intentarlo.".into())

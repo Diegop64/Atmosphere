@@ -779,7 +779,8 @@ fn fase1_set_j_renombrar_y_mover() {
         "«{}»: vuelve a «Nota.txt» en el disco, y queda en el registro",
         d.aviso
     ));
-    assert!(n.deshacer().unwrap().is_none(), "solo la última acción");
+    // Desde el set S (HU-1.47) se recuerdan las 20 últimas: lo siguiente es lo de antes.
+    assert_eq!(n.por_deshacer().unwrap().que, "mover «Documentos»");
     let v = n.nueva_carpeta(&e.id, &id_entregas, "Vacía").unwrap();
     assert!(raiz.join("Entregas/Vacía").is_dir());
     let d = n.deshacer().unwrap().unwrap();

@@ -14,6 +14,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::db::{self, DbError, DbKind};
 use crate::identidad::{self, FirmanteIdentidad, TAM_PUBLICA};
 
+/// Variable de entorno que cambia el nombre de la clave de identidad, con las mismas
+/// condiciones que [`VARIABLE_CARPETA`]: la batería del set S abre la app de verdad con una
+/// identidad de prueba.
+pub const VARIABLE_CLAVE: &str = "ATMOSPHERE_CLAVE";
 /// Nombre de la base de este equipo dentro de la carpeta de datos.
 pub const ARCHIVO_DEVICE: &str = "device.sqlite";
 /// Variable de entorno que cambia la carpeta de datos. Solo en depuración y pruebas
@@ -27,6 +31,9 @@ const AJUSTE_VENTANA: &str = "ventana";
 /// El número del freno (`D-44`) y desde cuándo está activado (ms).
 const AJUSTE_FRENO: &str = "brake_count";
 const AJUSTE_FRENO_DESDE: &str = "brake_since";
+/// Seguir en segundo plano al cerrar la ventana (`D-48`) y si ya se ha explicado (A-20).
+const AJUSTE_SEGUIR: &str = "run_in_background";
+const AJUSTE_SEGUIR_DICHO: &str = "run_in_background_told";
 
 /// Errores de este módulo.
 #[derive(Debug, thiserror::Error)]
@@ -784,6 +791,39 @@ impl Equipo {
         self.poner_ajuste(AJUSTE_FRENO_DESDE, &desde.to_string())?;
         self.poner_ajuste(AJUSTE_FRENO, &numero.to_string())?;
         Ok((numero, desde))
+    }
+
+    // ── Segundo plano (HU-1.48, `D-48`) ──────────────────────────────────────
+
+    /// Si al cerrar la ventana la app sigue en segundo plano (de fábrica, sí) y si ya se ha
+    /// explicado.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn segundo_plano(&self) -> Result<(bool, bool), ErrorEquipo> {
+        Ok((
+            self.ajuste(AJUSTE_SEGUIR)?.as_deref() != Some("0"),
+            self.ajuste(AJUSTE_SEGUIR_DICHO)?.as_deref() == Some("1"),
+        ))
+    }
+
+    /// Cambia si la app sigue en segundo plano.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn poner_segundo_plano(&self, seguir: bool) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(AJUSTE_SEGUIR, if seguir { "1" } else { "0" })
+    }
+
+    /// A-20 ya se ha enseñado: no vuelve.
+    ///
+    /// # Errors
+    ///
+    /// Los de SQLite.
+    pub fn segundo_plano_explicado(&self) -> Result<(), ErrorEquipo> {
+        self.poner_ajuste(AJUSTE_SEGUIR_DICHO, "1")
     }
 
     // ── Ventana ──────────────────────────────────────────────────────────────

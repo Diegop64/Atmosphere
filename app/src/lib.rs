@@ -11,13 +11,14 @@
 //! ARQ 9.8: la ventana no recibe rutas ni toca el disco; llama a comandos con datos simples y
 //! muestra los textos como texto, nunca como HTML.
 
+mod bandeja;
+pub mod navegacion;
 pub mod nucleo;
 
-pub mod navegacion;
-
-use atmosphere_core::equipo::Ventana;
 use std::collections::BTreeMap;
 
+use atmosphere_platform::instancia::{self, Orden, Unica};
+use bandeja::{Bandeja, Volver, NOMBRE_ARRANQUE};
 use nucleo::{
     AbiertoVista, ActividadVista, Ajustes, AjustesVista, AlDia, AnalisisVista, AntivirusVista,
     AprobacionesVista, Aviso, BusquedaVista, CambioAjustes, CambioVista, CambiosFreno, Candidatura,
@@ -26,10 +27,9 @@ use nucleo::{
     InfoCoherencia, InfoEspacio, InfoIdentidad, InfoVolumen, Inicio, LineaDelTiempoVista,
     NombreVista, Nucleo, OrganizadoVista, PapeleraVista, ParaEnviar, PasadoVista, PlanVista,
     PreviaVista, ProtegidoVista, ReglasVista, RestauracionVista, RestauradoFreno, RestauradoVista,
-    Resultado, UbicacionVista, Vista,
+    Resultado, SegundoPlanoVista, UbicacionVista, Vista,
 };
-use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State};
 
 // ── Comandos: cada uno llama a un método de `Nucleo` y nada más ─────────────────────────
 //
@@ -808,8 +808,12 @@ async fn cambiar_numero_freno(app: AppHandle, numero: u32) -> Resultado<u32> {
 
 /// `Ctrl+Z`: deshace la última acción de organizar de esta sesión.
 #[tauri::command]
-async fn deshacer(app: AppHandle) -> Resultado<Option<OrganizadoVista>> {
-    en_segundo_plano(app, move |n| n.deshacer()).await?
+async fn deshacer(app: AppHandle, numero: Option<u64>) -> Resultado<Option<OrganizadoVista>> {
+    en_segundo_plano(app, move |n| match numero {
+        Some(x) => n.deshacer_la(x),
+        None => n.deshacer(),
+    })
+    .await?
 }
 
 // ── Papelera (set K) ────────────────────────────────────────────────────────────────────
@@ -986,145 +990,191 @@ async fn arreglar_coherencia(app: AppHandle, espacio: String) -> Resultado<u64> 
     en_segundo_plano(app, move |n| n.arreglar_coherencia(&espacio)).await?
 }
 
-/// Archivo › Salir (`Ctrl+Q`): guarda el tamaño de la ventana y cierra la app.
+/// Archivo › Salir (`Ctrl+Q`): cierra la app del todo. La ventana ya ha preguntado.
 #[tauri::command]
-fn salir(ventana: tauri::Window, n: State<'_, Nucleo>) {
-    guardar_ventana(&ventana, &n);
-    ventana.app_handle().exit(0);
+fn salir(app: AppHandle) {
+    bandeja::salir(&app);
 }
 
-// ── Tamaño de la ventana (HU-1.01) ──────────────────────────────────────────────────────
-
-fn guardar_ventana(ventana: &tauri::Window, n: &Nucleo) {
-    let maximizada = ventana.is_maximized().unwrap_or(false);
-    // Maximizada: se guarda la marca y se conserva el tamaño normal que ya había.
-    let (ancho, alto) = if maximizada {
-        n.ventana().map_or((1200, 760), |v| (v.ancho, v.alto))
-    } else {
-        let escala = ventana.scale_factor().unwrap_or(1.0);
-        let Ok(fisico) = ventana.inner_size() else {
-            return;
-        };
-        let logico = fisico.to_logical::<f64>(escala);
-        (logico.width.round() as u32, logico.height.round() as u32)
-    };
-    let _ = n.guardar_ventana(Ventana {
-        ancho,
-        alto,
-        maximizada,
-    });
+/// Lo que se quedaría a medias al salir ahora: el texto de la pregunta, o nada.
+#[tauri::command]
+async fn a_medias(app: AppHandle) -> Resultado<Option<String>> {
+    en_segundo_plano(app, |n| {
+        let v = n.a_medias();
+        (!v.is_empty()).then(|| bandeja::pregunta_al_salir(&v))
+    })
+    .await
 }
 
-/// Crea la ventana principal desde su configuración (`tauri.conf.json`, con `create: false`)
-/// y le pone los dos frenos de ARQ 9.8 en el núcleo, no en la página (HU-1.54):
-/// - `on_navigation`: solo se cargan las páginas propias de la app ([`navegacion`]).
-/// - `on_new_window`: no se abre ninguna ventana nueva.
-fn crear_ventana(app: &tauri::App) -> tauri::Result<tauri::WebviewWindow> {
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == "main")
-        .cloned()
-        .ok_or_else(|| tauri::Error::WindowNotFound)?;
-    WebviewWindowBuilder::from_config(app.handle(), &config)?
-        .on_navigation(navegacion::permitida)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()
+/// A-20 «Entendido»: la ventana se cierra y la app sigue.
+#[tauri::command]
+fn cerrar_ventana(app: AppHandle, n: State<'_, Nucleo>) -> Resultado<()> {
+    n.segundo_plano_explicado()?;
+    bandeja::quitar_ventana(&app);
+    Ok(())
 }
 
-fn restaurar_ventana(app: &tauri::App) {
-    let Some(ventana) = app.get_webview_window("main") else {
-        return;
-    };
-    if let Some(v) = app.state::<Nucleo>().ventana() {
-        let _ = ventana.set_size(tauri::LogicalSize::new(
-            f64::from(v.ancho),
-            f64::from(v.alto),
-        ));
-        if v.maximizada {
-            let _ = ventana.maximize();
-        }
-    }
-    // La ventana arranca oculta (tauri.conf.json) para no verla cambiar de tamaño.
-    let _ = ventana.show();
+/// Se ha decidido no cerrar.
+#[tauri::command]
+fn no_cerrar(app: AppHandle) {
+    bandeja::no_cerrar(&app);
+}
+
+/// Dónde está la ventana, para volver ahí al abrirla otra vez.
+#[tauri::command]
+fn recordar_sitio(b: State<'_, Bandeja>, espacio: String, carpeta: String) {
+    b.recordar(espacio, carpeta);
+}
+
+/// A dónde va una ventana recién abierta.
+#[tauri::command]
+fn volver(b: State<'_, Bandeja>) -> Volver {
+    b.volver()
+}
+
+/// V-13-E11: cómo está el segundo plano y el arranque con el equipo.
+#[tauri::command]
+async fn segundo_plano(app: AppHandle) -> Resultado<SegundoPlanoVista> {
+    en_segundo_plano(app, |n| n.segundo_plano(NOMBRE_ARRANQUE)).await?
+}
+
+#[tauri::command]
+async fn poner_segundo_plano(app: AppHandle, seguir: bool) -> Resultado<SegundoPlanoVista> {
+    en_segundo_plano(app, move |n| {
+        n.poner_segundo_plano(seguir)?;
+        n.segundo_plano(NOMBRE_ARRANQUE)
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn poner_arranque(app: AppHandle, si: bool) -> Resultado<SegundoPlanoVista> {
+    en_segundo_plano(app, move |n| {
+        n.poner_arranque(NOMBRE_ARRANQUE, si)?;
+        n.segundo_plano(NOMBRE_ARRANQUE)
+    })
+    .await?
 }
 
 /// Cada cuánto se mira si hay algo que avisar.
 const MIRAR_NOVEDADES: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Las notificaciones del sistema (V-15-E07, `D-95`): lo importante, si la ventana no está
-/// delante. Con ella delante, lo mismo sale dentro.
+/// El icono de junto al reloj y las notificaciones del sistema (V-15-E07, `D-95`, `D-96`): lo
+/// importante, si la ventana no está delante. Con ella delante, lo mismo sale dentro.
 fn empezar_avisos(app: AppHandle) -> std::io::Result<()> {
     use atmosphere_platform::notificaciones::{Avisador, NOMBRE};
-    // Donde todavía no hay (macOS), todo se ve dentro de la ventana.
-    let Ok(mut avisador) = Avisador::nuevo(NOMBRE, "Atmosphere") else {
-        return Ok(());
-    };
     std::thread::Builder::new()
         .name("atm-avisos".into())
-        .spawn(move || loop {
-            std::thread::sleep(MIRAR_NOVEDADES);
-            let Some(n) = app.try_state::<Nucleo>() else {
-                return;
-            };
-            let nuevas = n.novedades();
-            let delante = app.get_webview_window("main").is_some_and(|v| {
-                v.is_focused().unwrap_or(false) && !v.is_minimized().unwrap_or(false)
-            });
-            if delante {
-                continue;
-            }
-            for x in nuevas {
-                let (app, tipo, espacio) = (app.clone(), x.tipo, x.espacio.clone());
-                let etiqueta = format!("{}-{}", x.tipo, x.espacio);
-                // Si no se puede enseñar, sigue estando en la ventana.
-                let _ = avisador.mostrar(
-                    &etiqueta,
-                    &x.titulo,
-                    &x.texto,
-                    Box::new(move || abrir_desde_aviso(&app, tipo, &espacio)),
-                );
+        .spawn(move || {
+            // Donde todavía no hay (macOS), todo se ve dentro de la ventana.
+            let mut avisador = Avisador::nuevo(NOMBRE, "Atmosphere").ok();
+            let mut pintado = None;
+            loop {
+                std::thread::sleep(MIRAR_NOVEDADES);
+                let Some(n) = app.try_state::<Nucleo>() else {
+                    return;
+                };
+                let ahora = nucleo::icono(&n.espacios(), n.error().is_some());
+                bandeja::pintar_icono(&app, &mut pintado, ahora);
+                let nuevas = n.novedades();
+                let delante = app.get_webview_window("main").is_some_and(|v| {
+                    v.is_focused().unwrap_or(false) && !v.is_minimized().unwrap_or(false)
+                });
+                let Some(avisador) = avisador.as_mut().filter(|_| !delante) else {
+                    continue;
+                };
+                for x in nuevas {
+                    let (app, tipo, espacio) = (app.clone(), x.tipo, x.espacio.clone());
+                    let etiqueta = format!("{}-{}", x.tipo, x.espacio);
+                    // Si no se puede enseñar, sigue estando en la ventana.
+                    let _ = avisador.mostrar(
+                        &etiqueta,
+                        &x.titulo,
+                        &x.texto,
+                        Box::new(move || bandeja::abrir(&app, tipo, &espacio)),
+                    );
+                }
             }
         })
         .map(|_| ())
 }
 
-/// Se ha pulsado una notificación: la ventana, delante y en la vista que toca.
-fn abrir_desde_aviso(app: &AppHandle, tipo: &'static str, espacio: &str) {
-    let Some(v) = app.get_webview_window("main") else {
-        return;
-    };
-    let _ = v.unminimize();
-    let _ = v.show();
-    let _ = v.set_focus();
-    // Una palabra fija y un identificador hexadecimal: nada que venga de un nombre.
-    if espacio.chars().all(|c| c.is_ascii_hexdigit()) {
-        let _ = v.eval(format!("irDesdeAviso(\"{tipo}\", \"{espacio}\")"));
+/// Lo que se espera a que termine de cerrarse otra Atmosphere.
+const ESPERAR_A_LA_OTRA: std::time::Duration = std::time::Duration::from_secs(60);
+/// La orden que cierra la que esté abierta (`atmosphere --cerrar`).
+const CERRAR: &str = "--cerrar";
+
+/// Una sola Atmosphere a la vez (HU-1.48). Con otra abierta, le deja el recado y este proceso
+/// termina; si la otra se está cerrando, espera. Sin poder saberlo (no hay carpeta de datos),
+/// sigue: el error sale en la ventana.
+fn ser_la_unica(sin_ventana: bool, cerrar: bool) -> Option<(Unica, std::path::PathBuf)> {
+    let carpeta = Nucleo::carpeta_del_equipo().ok()?;
+    let limite = std::time::Instant::now() + ESPERAR_A_LA_OTRA;
+    loop {
+        match instancia::tomar(&carpeta) {
+            Ok(Some(_)) if cerrar => std::process::exit(0),
+            Ok(Some(u)) => return Some((u, carpeta)),
+            Ok(None) => {}
+            Err(_) if cerrar => std::process::exit(1),
+            Err(_) => return None,
+        }
+        // Ya está en segundo plano, que es lo que se quería.
+        if sin_ventana {
+            std::process::exit(0);
+        }
+        let orden = if cerrar { Orden::Cerrar } else { Orden::Abrir };
+        let oida = instancia::pedir(&carpeta, orden).unwrap_or(false);
+        if oida && !cerrar {
+            std::process::exit(0);
+        }
+        if std::time::Instant::now() > limite {
+            eprintln!("Atmosphere ya está abierta y no contesta.");
+            std::process::exit(1);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
 
 /// Arranca la app. En escritorio lo llama `main`.
 ///
+/// Con `--segundo-plano` arranca sin ventana (lo usa el arranque con el equipo); con
+/// `--cerrar` cierra la que esté abierta y termina.
+///
 /// # Panics
 ///
-/// Si Tauri no puede crear la ventana (por ejemplo, falta WebView2 en Windows).
+/// Si Tauri no puede arrancar (por ejemplo, falta WebView2 en Windows).
 #[allow(clippy::expect_used)]
 pub fn run() {
+    let pide = |x: &str| std::env::args().skip(1).any(|a| a == x);
+    let sin_ventana = pide(atmosphere_platform::arranque::SIN_VENTANA);
+    let unica = ser_la_unica(sin_ventana, pide(CERRAR));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Nucleo::arrancar())
-        .setup(|app| {
-            crear_ventana(app)?;
-            restaurar_ventana(app);
-            empezar_avisos(app.handle().clone())?;
+        .manage(Bandeja::default())
+        .setup(move |app| {
+            let app = app.handle();
+            bandeja::poner_icono(app);
+            let n = app.state::<Nucleo>();
+            // Sin ventana, solo si hay cómo abrirla y ya se terminó el asistente.
+            if !(sin_ventana && bandeja::sin_ventanas(app)) {
+                bandeja::abrir(app, "", "");
+            }
+            n.arranque_al_dia(NOMBRE_ARRANQUE);
+            if let Some((unica, carpeta)) = unica {
+                let otra = app.clone();
+                let _ = unica.escuchar(&carpeta, move |o| match o {
+                    Orden::Abrir => bandeja::abrir(&otra, "", ""),
+                    Orden::Cerrar => bandeja::salir(&otra),
+                });
+                // Hasta que el proceso termine.
+                app.manage(unica);
+            }
+            empezar_avisos(app.clone())?;
             Ok(())
         })
         .on_window_event(|ventana, evento| match evento {
-            tauri::WindowEvent::CloseRequested { .. } => {
-                guardar_ventana(ventana, &ventana.state::<Nucleo>());
-            }
+            tauri::WindowEvent::CloseRequested { api, .. } => bandeja::al_cerrar(ventana, api),
             tauri::WindowEvent::DragDrop(e) => al_arrastrar(ventana, e),
             _ => {}
         })
@@ -1212,8 +1262,28 @@ pub fn run() {
             cancelar_coherencia,
             coherencia,
             arreglar_coherencia,
-            salir
+            salir,
+            a_medias,
+            cerrar_ventana,
+            no_cerrar,
+            recordar_sitio,
+            volver,
+            segundo_plano,
+            poner_segundo_plano,
+            poner_arranque
         ])
-        .run(tauri::generate_context!())
-        .expect("no se pudo iniciar la ventana de Atmosphere");
+        .build(tauri::generate_context!())
+        .expect("no se pudo iniciar Atmosphere")
+        .run(|app, evento| match evento {
+            // Se ha cerrado la ventana: la app sigue, si es lo que se quiere (`D-48`).
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } if bandeja::sin_ventanas(app) => api.prevent_exit(),
+            // El proceso termina aquí sin soltar nada: se cierra en orden antes.
+            tauri::RunEvent::Exit => app.state::<Nucleo>().cerrar(),
+            // El clic en el Dock.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => bandeja::abrir(app, "", ""),
+            _ => {}
+        });
 }

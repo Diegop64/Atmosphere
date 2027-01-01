@@ -123,7 +123,7 @@ impl Nucleo {
             .map_err(texto)?
             .retain(|x| x.space_id() != sid);
         self.olvidar_anadir();
-        *self.deshacer.0.lock().map_err(texto)? = None;
+        self.deshacer.olvidar(espacio);
         a.detener();
         let hecho = (|| -> Resultado<()> {
             if a.interna().is_some() {

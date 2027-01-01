@@ -229,6 +229,18 @@ pub(super) fn borrado_fuera(
         params![&file_id[..]],
         |f| f.get(0),
     )?;
+    // Una entrada de más para el mismo archivo, que sigue en el disco con otras mayúsculas: no
+    // se pierde nada.
+    let repetida: bool = t.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM entries yo JOIN disk_state dy ON dy.file_id = yo.file_id
+               JOIN entries o ON o.parent_id = yo.parent_id AND o.name_key = yo.name_key
+                             AND o.file_id <> yo.file_id AND o.deleted = 0
+               JOIN disk_state d ON d.file_id = o.file_id AND d.fs_id = dy.fs_id
+              WHERE yo.file_id = ?1 AND yo.name_problem = ?2)",
+        params![&file_id[..], crate::nombres::CHOQUE],
+        |f| f.get(0),
+    )?;
     let mut sin = 0u64;
     for (_, r, version, huella, tam, storage) in archivos_de(t, file_id, ruta)? {
         if storage != "none" {
@@ -242,7 +254,7 @@ pub(super) fn borrado_fuera(
                 }
             }
         }
-        if reglas::politica(reglas, &r, false).0 != Politica::SinHistorial {
+        if !repetida && reglas::politica(reglas, &r, false).0 != Politica::SinHistorial {
             sin += 1;
         }
     }

@@ -3,9 +3,10 @@
 //! aquí se pone y se quita la marca, y se exige la confirmación aparte.
 
 use atmosphere_core::espacio::Lector;
-use atmosphere_core::proteccion::{self, Protegido};
+use atmosphere_core::proteccion::{self, Proteccion, Protegido};
 use serde::Serialize;
 
+use super::deshacer::{cosas, Clase, Efecto};
 use super::espacios::{hex, id};
 use super::organizar::OrganizadoVista;
 use super::{texto, Nucleo, Resultado};
@@ -104,8 +105,26 @@ impl Nucleo {
                 .map(|r| r.rsplit('/').next().unwrap_or(&r).to_string()),
             _ => None,
         };
+        // Lo que ya estaba así no cambia, y no se deshace.
+        let mut cambian = Vec::new();
+        for x in &ids {
+            if (proteccion::de(l.conexion(), x).map_err(texto)? == Proteccion::Propia) != si {
+                cambian.push(Efecto::Proteccion { id: *x, si });
+            }
+        }
         drop(l);
         cola.proteger(ids, si)?;
+        let que = cosas(nombre.as_deref().unwrap_or_default(), elementos.len());
+        let numero = self.deshacer.apuntar(
+            espacio,
+            Clase::Proteger,
+            if si {
+                format!("proteger {que}")
+            } else {
+                format!("quitar la protección de {que}")
+            },
+            cambian,
+        );
         Ok(OrganizadoVista {
             ids: elementos.to_vec(),
             aviso: match (nombre, si) {
@@ -114,7 +133,8 @@ impl Nucleo {
                 (None, true) => format!("{} elementos protegidos", elementos.len()),
                 (None, false) => format!("{} elementos sin protección", elementos.len()),
             },
-            deshacer: false,
+            deshacer: numero.is_some(),
+            numero,
         })
     }
 

@@ -144,11 +144,38 @@ impl Caso {
                 disco: en_disco(&self.raiz.join(r)),
             })
             .collect();
+        self.aplicar_vistos(&obs, &|r| r.to_string())
+    }
+
+    /// Como en Windows y macOS: abrir `aviso` encuentra el archivo aunque en el disco se llame
+    /// `disco` (solo cambian las mayúsculas).
+    fn aplicar_sin_mayusculas(&self, avisos: &[(&str, &str)]) -> reconciliar::Grupo {
+        let obs: Vec<Observado> = avisos
+            .iter()
+            .map(|(aviso, disco)| Observado {
+                ruta: (*aviso).to_string(),
+                disco: en_disco(&self.raiz.join(disco)),
+            })
+            .collect();
+        assert!(obs.iter().all(|o| o.disco.is_some()));
+        self.aplicar_vistos(&obs, &|r| {
+            let real = avisos.iter().find(|(aviso, _)| *aviso == r);
+            real.map_or(r, |(_, disco)| disco).to_string()
+        })
+    }
+
+    /// `abre` dice qué archivo del disco encuentra el sistema al abrir una ruta.
+    fn aplicar_vistos(
+        &self,
+        obs: &[Observado],
+        abre: &dyn Fn(&str) -> String,
+    ) -> reconciliar::Grupo {
         let reglas = Lector::abrir(&self.interna).unwrap().reglas().unwrap();
         let raiz = self.raiz.clone();
-        let g = reconciliar::aplicar(self.cola(), &self.raiz, &obs, &mut |ruta, _| {
+        let g = reconciliar::aplicar(self.cola(), &self.raiz, obs, &mut |ruta, _| {
             let mut v = Vec::new();
-            if let Some(e) = elemento(&raiz, ruta, &reglas) {
+            if let Some(mut e) = elemento(&raiz, &abre(ruta), &reglas) {
+                e.ruta = ruta.to_string();
                 let bajar = e.carpeta && !e.excluida;
                 v.push(e);
                 if bajar {
@@ -924,6 +951,91 @@ fn hu122_cambiar_solo_mayusculas() {
         ultima_del_registro(&c),
         ("mover".into(), "nota.txt → NOTA.txt".into())
     );
+}
+
+/// Nombres vivos de la lista con la clave de `nombre`, ordenados.
+fn con_la_clave(c: &Caso, nombre: &str) -> Vec<String> {
+    let l = Lector::abrir(&c.interna).unwrap();
+    let mut st = l
+        .conexion()
+        .prepare("SELECT name FROM entries WHERE name_key = ?1 AND deleted = 0 ORDER BY name")
+        .unwrap();
+    let v = st
+        .query_map(params![atmosphere_core::nombres::clave(nombre)], |f| {
+            f.get(0)
+        })
+        .unwrap();
+    v.map(Result::unwrap).collect()
+}
+
+/// En Windows y macOS el nombre de antes «existe»: abre el mismo archivo. Su aviso puede
+/// llegar solo y tarde, con el renombrado ya anotado: no es un archivo nuevo (informe del PC
+/// del 30-12, set S: la lista acababa con «Compra.md» y «COMPRA.md»).
+#[test]
+fn hu122_el_aviso_tardio_del_nombre_de_antes_no_duplica() {
+    let c = preparar("reconciliar-mayusculas-tarde", &plantilla());
+    let id = file_id_de(&c, "nota.txt");
+    mover(&c, "nota.txt", "NOTA.txt");
+    let g = c.aplicar_sin_mayusculas(&[("NOTA.txt", "NOTA.txt")]);
+    assert_eq!((g.resumen.movidos, g.resumen.nuevos), (1, 0));
+    for _ in 0..2 {
+        let g = c.aplicar_sin_mayusculas(&[("nota.txt", "NOTA.txt")]);
+        assert_eq!(
+            (g.resumen.movidos, g.resumen.nuevos, g.resumen.ausentes),
+            (0, 0, 0)
+        );
+    }
+    assert_eq!(con_la_clave(&c, "nota.txt"), ["NOTA.txt"]);
+    assert_eq!(file_id_de(&c, "NOTA.txt"), id);
+    assert_eq!(c.versiones("NOTA.txt").len(), 1);
+}
+
+/// Los dos avisos en el mismo grupo, en cualquier orden: un renombrado y nada más. Y uno que
+/// no estaba en la lista entra una vez, con el nombre que tiene en el disco.
+#[test]
+fn hu122_los_dos_nombres_en_el_mismo_grupo() {
+    for (i, orden) in [["nota.txt", "NOTA.txt"], ["NOTA.txt", "nota.txt"]]
+        .iter()
+        .enumerate()
+    {
+        let c = preparar(&format!("reconciliar-mayusculas-grupo-{i}"), &plantilla());
+        let id = file_id_de(&c, "nota.txt");
+        mover(&c, "nota.txt", "NOTA.txt");
+        let g = c.aplicar_sin_mayusculas(&[(orden[0], "NOTA.txt"), (orden[1], "NOTA.txt")]);
+        assert_eq!(
+            (g.resumen.movidos, g.resumen.nuevos, g.resumen.ausentes),
+            (1, 0, 0),
+            "{orden:?}"
+        );
+        assert_eq!(con_la_clave(&c, "nota.txt"), ["NOTA.txt"], "{orden:?}");
+        assert_eq!(file_id_de(&c, "NOTA.txt"), id);
+
+        escribir(&c.raiz, "LISTA.txt", b"recien hecha\n");
+        let v = [("lista.txt", "LISTA.txt"), ("LISTA.txt", "LISTA.txt")];
+        let v = if i == 0 { v } else { [v[1], v[0]] };
+        c.aplicar_sin_mayusculas(&v);
+        assert_eq!(con_la_clave(&c, "lista.txt"), ["LISTA.txt"], "{orden:?}");
+    }
+}
+
+/// La entrada de más que dejaba el fallo se quita sola cuando se vuelve a mirar: la buena
+/// sigue como estaba y no se avisa de que se haya perdido nada.
+#[cfg(unix)]
+#[test]
+fn hu122_la_entrada_de_mas_se_quita_sola() {
+    let c = preparar("reconciliar-mayusculas-curar", &plantilla());
+    let id = file_id_de(&c, "nota.txt");
+    // El mismo archivo con dos nombres (aquí, un enlace duro) deja la lista como el fallo.
+    std::fs::hard_link(c.raiz.join("nota.txt"), c.raiz.join("Nota.txt")).unwrap();
+    c.aplicar(&["Nota.txt"]);
+    assert_eq!(con_la_clave(&c, "nota.txt"), ["Nota.txt", "nota.txt"]);
+    std::fs::remove_file(c.raiz.join("Nota.txt")).unwrap();
+    let g = c.aplicar_sin_mayusculas(&[("Nota.txt", "nota.txt")]);
+    assert_eq!((g.resumen.movidos, g.resumen.nuevos), (0, 0));
+    assert_eq!(con_la_clave(&c, "nota.txt"), ["nota.txt"]);
+    assert_eq!(file_id_de(&c, "nota.txt"), id);
+    assert_eq!(c.estado("nota.txt"), "ok");
+    assert!(c.raiz.join("nota.txt").is_file(), "el archivo no se toca");
 }
 
 /// Con la app cerrada: la lectura completa ve el sitio nuevo y el de antes, y el

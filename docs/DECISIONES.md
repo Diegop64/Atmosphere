@@ -687,7 +687,7 @@ Como las versiones anteriores se conservan en cualquier caso, un umbral mal pues
 
 **Problema.** Si la app solo trabaja con la ventana abierta, lo que se guarda desde Word con ella cerrada no se versiona al momento, y el equipo deja de ofrecer sus carpetas a los demás. Pero tampoco se quiere una app abierta para siempre sin motivo.
 
-**Elegido y por qué.** Cerrar la ventana deja la app en segundo plano y arranca con el equipo. Si pasa 5 minutos sin nada que hacer, avisa; a los 20, se cierra sola. Los tiempos se pueden cambiar y existe "no cerrar nunca". Mientras haya una transferencia, cambios en las carpetas u otro equipo conectado, no cuenta como inactiva.
+**Elegido y por qué.** Cerrar la ventana deja la app en segundo plano y arranca con el equipo (apagado de fábrica hasta que haya instalador, `D-96`). Si pasa 5 minutos sin nada que hacer, avisa; a los 20, se cierra sola. Los tiempos se pueden cambiar y existe "no cerrar nunca". Mientras haya una transferencia, cambios en las carpetas u otro equipo conectado, no cuenta como inactiva.
 
 **Lo que cuesta.** Con la app cerrada por inactividad, las carpetas de ese equipo no están disponibles para los demás, y los cambios hechos en disco se recogen al volver a abrirla quedándose solo con el último estado. En un equipo que guarda carpetas que otros usan a diario, lo sensato es "no cerrar nunca".
 
@@ -1710,6 +1710,37 @@ Además, decidido al hacerlo:
 
 ---
 
+### D-96 — Deshacer 20 acciones y seguir en segundo plano · Decidido (set S de la fase 1, 2026-12-30)
+
+**Problema.** HU-1.47 y HU-1.48 dejan abierto qué deshace `Ctrl+Z`, qué pasa si lo renombrado se ha editado después, y qué hacer con el arranque del equipo mientras no hay instalador.
+
+**Elegido** (por el usuario, 2026-12-30):
+
+- **`Ctrl+Z` deshace también añadir archivos y restaurar una versión**, como dice ARQ 6.15; la historia solo nombraba papelera, renombrar, mover y crear carpeta.
+- **Un archivo renombrado o movido que después se ha editado vuelve a su nombre y su sitio, con lo editado.** La historia decía que cualquier cambio posterior lo impide; aquí no se pierde nada. Se sigue negando si se ha movido, se ha borrado o el nombre está ocupado.
+- **Abrir Atmosphere al iniciar Windows, apagado de fábrica hasta que haya instalador** (cambia `D-48` y `PA-02`): la app se ejecuta desde la carpeta de compilar.
+- **Al cerrar la ventana se libera su memoria.** Se quita del todo y, al abrirla, vuelve a la carpeta donde se estaba.
+
+Además, decidido al hacerlo:
+
+- **Se comprueba todo antes de tocar nada.** Se compara cómo está con cómo quedó, no si algo lo ha tocado: un cambio ya deshecho no impide deshacer lo anterior. Lo añadido y lo restaurado sí exigen que no haya cambiado nada, tampoco dentro de una carpeta.
+- **Lo que ya no se puede deshacer se olvida** y el siguiente `Ctrl+Z` va a la acción anterior. Si es algo del momento (otro programa lo tiene abierto), se queda; a la tercera se olvida, para no tapar a las demás.
+- **También se deshacen** sacar de la papelera, proteger y restaurar una carpeta como estaba. Lo que se añade o se saca de la papelera vuelve a la papelera. No entra una restauración que se quedó esperando a que otro programa soltara el archivo.
+- **El «Deshacer» de una notificación deshace esa acción**, no la última que haya.
+- **Una sola Atmosphere a la vez** sobre los mismos datos (`platform::instancia`): dos vigilarían y escribirían las mismas carpetas. La segunda pide a la primera que enseñe su ventana y se va. `atmosphere --cerrar` cierra la que esté abierta; hará falta al actualizar.
+- **Al salir se cierra en orden.** Hasta ahora, al cerrar la ventana el proceso terminaba sin parar nada, así que el último punto de control no se firmaba hasta la siguiente vez. No se perdía nada: esa parte ya aguantaba un corte.
+- **El icono** se distingue por la forma y por el texto, no solo por el color. Lo que necesita atención va antes que lo que está en marcha.
+- **Si Windows tiene apagado el arranque** (Administrador de tareas), se dice y no se cambia.
+- **`ATMOSPHERE_CLAVE`** cambia el nombre de la clave de identidad, solo en depuración, como `ATMOSPHERE_DATOS` (HU-1.54): la batería abre la app de verdad con una identidad de prueba.
+
+**Arreglo (2026-12-31, lo encontró la batería del set S en Windows).** Al renombrar desde la app «Compra.md» a «COMPRA.md», la lista acababa con los dos. En Windows y macOS el nombre de antes sigue abriendo el mismo archivo, y su aviso, que llega después, se tomaba por un archivo nuevo. El fallo estaba desde el set J. Ahora solo es nuevo lo que se llama así en el disco, letra por letra. La entrada de más que pudiera quedar pasa a la papelera de Atmosphere cuando se vuelve a mirar la carpeta; el archivo no se toca.
+
+**Pendiente.** En el Mac no se abre con el equipo (lo exige empaquetada y firmada). El cierre por inactividad es el set T.
+
+**Revisar si** llega el instalador: entonces, activado de fábrica.
+
+---
+
 ## Índice de decisiones
 
 | ID | Decisión | Estado | Parte |
@@ -1809,3 +1840,4 @@ Además, decidido al hacerlo:
 | D-93 | Abrir archivos desde la app | Decidido (set Q de la fase 1) | 12 |
 | D-94 | Qué espera al disco durante una avalancha | Decidido (set Q de la fase 1) | 3 |
 | D-95 | Buscar por nombre, barra de estado y notificaciones | Decidido (set R de la fase 1) | 10 |
+| D-96 | Deshacer 20 acciones y seguir en segundo plano | Decidido (set S de la fase 1) | 10 |

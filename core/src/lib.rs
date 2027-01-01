@@ -19,6 +19,7 @@ pub mod coherencia;
 pub mod cola;
 pub mod comprobar;
 pub mod db;
+pub mod deshacer;
 pub mod diferencias;
 pub mod equipo;
 pub mod espacio;

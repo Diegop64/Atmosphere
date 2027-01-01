@@ -531,7 +531,8 @@ A → A2 → B → C → D → E → F → G → H → H2 → I → J → K → 
 
 | | |
 |---|---|
-| **Estado** | pendiente |
+| **Estado** | hecho |
+| **Cerrado** | 2027-01-01, en `pruebas-2027-01-01_113516` (404 de 404, con la batería S; nada saltado); la J, en `pruebas-2026-12-31_154452`. Batería S, 11 pasos, con la app de verdad en su proceso: 20 veces `Ctrl+Z` y el disco vuelve a cada momento byte a byte; con la ventana cerrada la app pasa de 394 a 60 MB y sigue guardando versiones (2,1 s); abrirla otra vez enseña la que ya había. Encontró un fallo del set J en Windows (cambiar solo mayúsculas dejaba el archivo dos veces en la lista), arreglado con tres pruebas rápidas. La propia prueba miraba mal si había ventana y se corrigió. Sin confirmar por el usuario, a mano: el menú del icono, la pregunta de «Salir» con algo a medias y reiniciar con «abrir con Windows». En el Mac no se abre con el equipo. Decisión en `D-96`. |
 | **Historias** | [HU-1.47](../historias/F1/HU-1.47.md) Deshacer la última acción (M) · [HU-1.48](../historias/F1/HU-1.48.md) Seguir funcionando al cerrar la ventana (M) — 4 puntos |
 | **Necesita de vosotros** | Nada |
 | **Cargar** | Las historias · `arquitectura\` secciones 6.13, 6.15 · `INTERFAZ.md`, solo las fichas V-01, V-13, V-15 |

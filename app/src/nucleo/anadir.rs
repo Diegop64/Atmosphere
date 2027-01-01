@@ -29,6 +29,7 @@ use atmosphere_core::comprobar::reserva;
 use atmosphere_core::espacio::Lector;
 use atmosphere_core::indexar::{self, Pendiente};
 use atmosphere_core::nombres;
+use atmosphere_core::pasado;
 use atmosphere_core::proteccion::{self, Proteccion};
 use atmosphere_core::reconciliar::{self, CambioDisco, Observado};
 use atmosphere_core::reglas::{self, Politica, Regla};
@@ -36,6 +37,7 @@ use atmosphere_platform::organizar::{self as disco, ErrorOrganizar};
 use atmosphere_platform::volumen;
 use serde::Serialize;
 
+use super::deshacer::{Clase, Deshacer, Efecto};
 use super::espacios::{hex, id, pedir_preparacion, Abierto};
 use super::papelera::en_palabras;
 use super::pasado::Pieza;
@@ -185,6 +187,8 @@ pub struct ResultadoAnadir {
     pub aviso: String,
     /// Lo que tardó (ms).
     pub ms: u64,
+    /// Qué número de acción es, para «Deshacer» (HU-1.47).
+    pub numero: Option<u64>,
 }
 
 /// El avance, para la ventana (en `InfoEspacio`).
@@ -578,7 +582,7 @@ impl Nucleo {
         let iguales = p.analisis.iguales.len() as u64;
         let recogido = p.recogido.clone();
         lanzar_tanda(
-            &a,
+            (&a, &self.deshacer),
             &cola,
             &raiz,
             recogido,
@@ -621,7 +625,7 @@ fn protegido_por(l: &Lector, c: &Choque) -> Option<String> {
 ///
 /// Si ya hay otra en la carpeta compartida.
 pub(super) fn lanzar_tanda(
-    a: &Arc<Abierto>,
+    (a, memoria): (&Arc<Abierto>, &Arc<Deshacer>),
     cola: &Arc<Cola>,
     raiz: &Path,
     recogido: Recogido,
@@ -640,6 +644,7 @@ pub(super) fn lanzar_tanda(
     est.total_archivos.store(archivos, Ordering::SeqCst);
     let cerrando = a.parar().clone();
     let (a2, cola, raiz) = (a.clone(), cola.clone(), raiz.to_path_buf());
+    let memoria = memoria.clone();
     let hilo = std::thread::Builder::new()
         .name("atm-anadir".into())
         .spawn(move || {
@@ -656,10 +661,12 @@ pub(super) fn lanzar_tanda(
                 por_anotar: Vec::new(),
                 desde: Instant::now(),
                 res: ResultadoAnadir::default(),
+                efectos: Vec::new(),
             };
             let fin = que(&mut t);
             t.anotar();
             let mut res = std::mem::take(&mut t.res);
+            let efectos = std::mem::take(&mut t.efectos);
             if let Err(e) = fin {
                 match e {
                     Parar::Cancelado => res.cancelado = true,
@@ -676,6 +683,8 @@ pub(super) fn lanzar_tanda(
                     .store(res.bytes.saturating_mul(1000) / res.ms, Ordering::SeqCst);
             }
             res.aviso = aviso(&res);
+            let que = que_se_anadio(&cola, &res, &efectos);
+            res.numero = memoria.apuntar(&hex(&a2.space_id()), Clase::Anadir, que, efectos);
             if let Ok(mut u) = est.ultima.lock() {
                 *u = Some(res);
             }
@@ -833,6 +842,25 @@ pub(super) fn cuantos(n: u64, uno: &str, varios: &str) -> String {
     }
 }
 
+/// «añadir 5 archivos», para el menú.
+fn que_se_anadio(cola: &Cola, r: &ResultadoAnadir, efectos: &[Efecto]) -> String {
+    let nombre = r.id.as_deref().and_then(|i| {
+        let l = Lector::abrir(cola.carpeta_interna()).ok()?;
+        let ruta = l.ruta_de(&id(i).ok()?).ok()??;
+        Some(partir(&ruta).1.to_string())
+    });
+    let verbo = if r.del_pasado { "restaurar" } else { "añadir" };
+    match nombre {
+        Some(n) if efectos.len() == 1 || r.anadidos + r.sustituidos == 1 => {
+            format!("{verbo} «{n}»")
+        }
+        _ => format!(
+            "{verbo} {}",
+            cuantos(r.anadidos + r.sustituidos, "archivo", "archivos")
+        ),
+    }
+}
+
 /// La notificación del final.
 fn aviso(r: &ResultadoAnadir, iguales: u64) -> String {
     let mut p = Vec::new();
@@ -907,6 +935,8 @@ pub(super) struct Tanda<'a> {
     por_anotar: Vec<String>,
     desde: Instant,
     pub(super) res: ResultadoAnadir,
+    /// Lo que va cambiando en la lista, para «Deshacer».
+    efectos: Vec<Efecto>,
 }
 
 /// Renombra sin sustituir. En Windows, el antivirus o el indexador abren un momento lo que
@@ -1296,11 +1326,14 @@ impl Tanda<'_> {
             // Están en el disco: la vigilancia los verá. Se dice por si pasa algo más.
             self.a.vigilancia().apuntar_error(e);
         }
-        if self.res.id.is_none() {
-            self.res.id = Lector::abrir(self.cola.carpeta_interna())
-                .ok()
-                .and_then(|l| l.id_de_ruta(&rutas[0]).ok().flatten())
-                .map(|i| hex(&i));
+        if let Ok(l) = Lector::abrir(self.cola.carpeta_interna()) {
+            let seq = pasado::ultimo(l.conexion()).unwrap_or(i64::MAX);
+            for r in &rutas {
+                if let Ok(Some(id)) = l.id_de_ruta(r) {
+                    self.res.id.get_or_insert_with(|| hex(&id));
+                    self.efectos.push(Efecto::Nuevo { id, seq });
+                }
+            }
         }
         // La ventana ve que hay algo nuevo.
         self.a.vigilancia().grupos.fetch_add(1, Ordering::SeqCst);
@@ -1360,6 +1393,7 @@ impl Tanda<'_> {
                     if self.res.id.is_none() {
                         self.res.id = Some(hex(file_id));
                     }
+                    self.apuntar_version(file_id);
                     return Ok(Ok(()));
                 }
                 Ok(Sustituido::EnUso) => {
@@ -1394,6 +1428,24 @@ impl Tanda<'_> {
         ))
     }
 
+    /// Para «Deshacer»: la versión que se acaba de poner y la que había.
+    fn apuntar_version(&mut self, file_id: &[u8; 16]) {
+        let mut n: Vec<i64> = Lector::abrir(self.cola.carpeta_interna())
+            .and_then(|l| l.versiones(file_id))
+            .unwrap_or_default()
+            .iter()
+            .map(|v| v.numero)
+            .collect();
+        n.sort_unstable();
+        if let [.., antes, puesta] = n[..] {
+            self.efectos.push(Efecto::Version {
+                id: *file_id,
+                antes,
+                puesta,
+            });
+        }
+    }
+
     /// Sustituir un multimedia: el que hay, a la papelera; el nuevo, en su sitio (ARQ 6.9).
     fn a_la_papelera(&mut self, e: &Elemento, file_id: &[u8; 16], destino: &str) -> Hecho<()> {
         let c = match self.copiar(e, partir(destino).0)? {
@@ -1419,6 +1471,7 @@ impl Tanda<'_> {
                 self.cola.quitar_intencion(intento)?;
                 return Err(error.unwrap_or_else(|| "el que hay ya no está".into()));
             }
+            self.efectos.push(Efecto::Enviado { id: *file_id });
             // HU-1.30: el de antes en la papelera, el nuevo sin colocar.
             atmosphere_core::fallos::punto("anadir-hueco");
             let ruta = match self.colocar(&c.rel, destino) {
@@ -1444,7 +1497,7 @@ impl Tanda<'_> {
     /// A-05 «Renombrar la existente»: cambia de nombre sin moverse; no se copia nada.
     fn renombrar(&mut self, elemento: usize, file_id: &[u8; 16], nombre: &str) {
         self.anotar();
-        let r = (|| -> Resultado<()> {
+        let r = (|| -> Resultado<Efecto> {
             let l = Lector::abrir(self.cola.carpeta_interna()).map_err(texto)?;
             let c = l
                 .camino(file_id)
@@ -1452,16 +1505,22 @@ impl Tanda<'_> {
                 .filter(|c| c.len() > 1)
                 .ok_or("el que ya estaba ha desaparecido")?;
             let padre = c[c.len() - 2].0;
+            let antes = c[c.len() - 1].1.clone();
             super::organizar::mover(
                 l,
                 self.cola,
                 self.raiz,
                 &[(*file_id, padre, nombre.to_string())],
             )
-            .map(|_| ())
+            .map(|_| Efecto::Movido {
+                id: *file_id,
+                antes: (padre, antes),
+                ahora: (padre, nombre.to_string()),
+            })
         })();
         match r {
-            Ok(()) => {
+            Ok(e) => {
+                self.efectos.push(e);
                 self.res.renombrados += 1;
                 if self.res.id.is_none() {
                     self.res.id = Some(hex(file_id));

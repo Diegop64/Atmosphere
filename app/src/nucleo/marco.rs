@@ -69,6 +69,8 @@ pub struct AlDia {
     pub marco: Marco,
     /// Versiones nuevas de lo que se abrió desde la app.
     pub versiones: Vec<VersionGuardada>,
+    /// Lo que desharía `Ctrl+Z`.
+    pub deshacer: Option<super::PorDeshacer>,
 }
 
 /// Una versión nueva de un archivo que se abrió desde Atmosphere.
@@ -228,6 +230,13 @@ fn letra(ruta: &str) -> String {
     }
 }
 
+/// Todo lo que está en marcha, en palabras (para preguntar antes de salir).
+pub(super) fn en_marcha(espacios: &[InfoEspacio]) -> Vec<String> {
+    let mut v: Vec<(u8, TareaMarco)> = espacios.iter().flat_map(tareas).collect();
+    v.sort_by_key(|x| x.0);
+    v.into_iter().map(|x| x.1.texto).collect()
+}
+
 /// Resume las carpetas compartidas para el marco. `abierta`, la que se ve.
 pub fn marco(espacios: &[InfoEspacio], abierta: Option<&str>) -> Marco {
     let mut en_curso: Vec<(u8, TareaMarco)> = espacios.iter().flat_map(tareas).collect();
@@ -300,6 +309,7 @@ impl Nucleo {
             marco: marco(&espacios, abierta),
             espacios,
             versiones,
+            deshacer: self.por_deshacer(),
         }
     }
 

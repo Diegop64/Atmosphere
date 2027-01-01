@@ -22,16 +22,20 @@
 //!   sistema (set Q, HU-1.53).
 //! - [`discos`]: reconocer un disco y una carpeta aunque cambien de sitio, y enterarse de que
 //!   se quiere expulsar (set P, HU-1.41).
+//! - [`instancia`]: una sola Atmosphere a la vez (set S, HU-1.48).
+//! - [`arranque`]: abrir la app al iniciar sesión (set S, HU-1.48).
 //!
 //! Las llamadas directas a Windows usan `windows-sys` y van en módulos aparte con `unsafe`
 //! permitido solo allí (D-56).
 
 pub mod abrir;
+pub mod arranque;
 pub mod carpetas;
 pub mod claves;
 pub mod defender;
 pub mod discos;
 pub mod enlace;
+pub mod instancia;
 pub mod notificaciones;
 pub mod organizar;
 pub mod papelera;

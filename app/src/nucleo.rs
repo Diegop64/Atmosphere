@@ -26,6 +26,7 @@ mod arranque;
 mod buscar;
 mod coherencia;
 mod compartir;
+mod deshacer;
 mod discos;
 mod espacios;
 mod fondo;
@@ -40,6 +41,7 @@ mod proteger;
 mod puntos;
 mod restaurar;
 mod ritmo;
+mod segundo_plano;
 mod vigilancia;
 
 pub use abrir::{AbiertoVista, ComoAbrir};
@@ -53,6 +55,7 @@ pub use analisis::{
 pub use buscar::{BusquedaVista, Hallado};
 pub use coherencia::{DanadaVista, DiferenciaVista, InfoCoherencia, ResultadoCoherencia};
 pub use compartir::ReanudarVista;
+pub use deshacer::{PorDeshacer, MAXIMO as MAXIMO_DESHACER};
 pub use discos::FaltaVista;
 pub use espacios::{
     AvisoNombre, Candidatura, DetalleVista, Fila, InfoEspacio, InfoOcupacion, InfoPreparar, Tramo,
@@ -76,6 +79,7 @@ pub use pasado::{
 pub use proteger::ProtegidoVista;
 pub use puntos::{Comprobacion, ComprobacionVista, InfoRegistro};
 pub use restaurar::{PendienteVista, RestauracionVista};
+pub use segundo_plano::{icono, EstadoIcono, Icono, SegundoPlanoVista};
 pub use vigilancia::{AvisoSinRecuperar, InfoArranque, InfoVigilancia};
 
 /// Resultado de una operación, con el error como texto para mostrarlo.
@@ -253,8 +257,9 @@ pub struct Nucleo {
     creando: Mutex<()>,
     /// Carpetas compartidas (set B).
     espacios: espacios::Espacios,
-    /// La última acción de organizar de esta sesión, para «Deshacer» (set J).
-    deshacer: organizar::Deshacer,
+    /// Las últimas acciones de esta sesión, para «Deshacer» (HU-1.47). Compartida con el hilo
+    /// que añade archivos.
+    deshacer: Arc<deshacer::Deshacer>,
     /// Lo que se va a añadir, a la espera de las respuestas (set M).
     anadir: anadir::Espera,
     /// Discos desconectados y carpetas que cambian de sitio (HU-1.41).
@@ -308,11 +313,29 @@ impl Nucleo {
     /// Arranca con la carpeta de datos y la clave de identidad de verdad del equipo. La
     /// carpeta se pide a Windows (HU-1.54).
     pub fn arrancar() -> Self {
-        let base = atmosphere_platform::sistema::carpeta_local_de_aplicaciones();
-        match equipo::carpeta_de_datos(base.as_deref()) {
-            Ok(c) => Self::arrancar_en(&c, clave_identidad::NOMBRE_CLAVE),
-            Err(e) => Self::sin_datos(e.to_string()),
+        match Self::carpeta_del_equipo() {
+            Ok(c) => {
+                let clave = equipo::ACEPTA_VARIABLE_CARPETA
+                    .then(|| std::env::var(equipo::VARIABLE_CLAVE).ok())
+                    .flatten()
+                    .filter(|x| !x.is_empty());
+                Self::arrancar_en(
+                    &c,
+                    clave.as_deref().unwrap_or(clave_identidad::NOMBRE_CLAVE),
+                )
+            }
+            Err(e) => Self::sin_datos(e),
         }
+    }
+
+    /// La carpeta de datos de verdad de este equipo.
+    ///
+    /// # Errors
+    ///
+    /// Si el sistema no la da.
+    pub fn carpeta_del_equipo() -> Resultado<PathBuf> {
+        let base = atmosphere_platform::sistema::carpeta_local_de_aplicaciones();
+        equipo::carpeta_de_datos(base.as_deref()).map_err(texto)
     }
 
     /// Arranca con otra carpeta de datos y otro nombre de clave (en Windows). Es lo que usan
@@ -346,7 +369,7 @@ impl Nucleo {
             danado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios,
-            deshacer: organizar::Deshacer::default(),
+            deshacer: Arc::default(),
             anadir: anadir::Espera::default(),
             guardian,
             falta_vista: Mutex::default(),
@@ -427,7 +450,7 @@ impl Nucleo {
             danado_pospuesto: AtomicBool::new(false),
             creando: Mutex::new(()),
             espacios,
-            deshacer: organizar::Deshacer::default(),
+            deshacer: Arc::default(),
             anadir: anadir::Espera::default(),
             guardian,
             falta_vista: Mutex::default(),
